@@ -1,7 +1,7 @@
 //! The chat column: the conversation thread, composer and controls.
 
 use nsh_base::text_view::{MarkdownOptions, text_view};
-use nsh_base::{button, input, theme};
+use nsh_base::{SelectEntry, SelectGroup, SelectItem, button, input, select, theme};
 use nsh_core::prelude::*;
 use nsh_icon_tabler::{Tabler, icon};
 
@@ -134,6 +134,10 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 				)
 				.child(dynamic({
 					let ctrl = ctrl.clone();
+					move || model_selector(&ctrl)
+				}))
+				.child(dynamic({
+					let ctrl = ctrl.clone();
 					move || {
 						if ctrl.busy.get() {
 							button()
@@ -169,6 +173,130 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 					}
 				})),
 		)
+}
+
+/// Separates the provider and model inside a chat model-select value.
+const MODEL_KEY_SEPARATOR: char = '\u{1f}';
+
+fn model_key(provider: &str, model: &str) -> String {
+	format!("{provider}{MODEL_KEY_SEPARATOR}{model}")
+}
+
+fn text_width(text: &str, font_size: f32) -> f32 {
+	text.chars()
+		.map(|c| {
+			if c.is_ascii() {
+				font_size * 0.62
+			} else {
+				font_size
+			}
+		})
+		.sum()
+}
+
+/// Width of the model selector for its current label: grows with the
+/// character count (ASCII narrower than full-width characters), clamped so
+/// the composer still has room.
+fn model_selector_width(label: &str) -> f32 {
+	(text_width(label, 12.0) + 76.0).clamp(128.0, 280.0)
+}
+
+fn selector_label(ctrl: &Controller) -> String {
+	let provider = ctrl.selected_provider.get();
+	let model = ctrl.selected_model.get();
+	match provider {
+		Some(provider) if !model.is_empty() => format!("{provider} / {model}"),
+		_ => "モデルを選択".to_string(),
+	}
+}
+
+/// The composer's model selector: a grouped dropdown over every registered
+/// provider's models (provider name as the group header), shown next to the
+/// message input. Empty (not rendered) when no provider has models.
+fn model_selector(ctrl: &Controller) -> AnyElement {
+	let ctrl = ctrl.clone();
+	let profiles = ctrl.profiles.get();
+	let mut items = Vec::new();
+	let mut options_width: f32 = 0.0;
+	for profile in &profiles {
+		options_width = options_width.max(text_width(&profile.name, 11.0) + 32.0);
+		for model in &profile.models {
+			options_width = options_width.max(text_width(model, 12.0) + 40.0);
+			items.push(
+				SelectItem::new(model_key(&profile.name, model), model.clone())
+					.group(profile.name.clone()),
+			);
+		}
+	}
+	if items.is_empty() {
+		return view().into_element();
+	}
+	let popup_width = options_width.clamp(160.0, 320.0);
+	let change_ctrl = ctrl.clone();
+	let trigger_ctrl = ctrl.clone();
+	let width_ctrl = ctrl.clone();
+	select()
+		.test_id("chat-model-select")
+		.items(items)
+		.value({
+			let ctrl = ctrl.clone();
+			move || {
+				let provider = ctrl.selected_provider.get()?;
+				let model = ctrl.selected_model.get();
+				Some(SharedString::from(model_key(&provider, &model)))
+			}
+		})
+		.accessibility_label("モデル")
+		.trigger(
+			view()
+				.test_id("chat-model-trigger")
+				.w_full()
+				.flex_row()
+				.items_center()
+				.gap_2()
+				.px_3()
+				.py_2()
+				.rounded_md()
+				.border_1()
+				.border_color(move || theme().border)
+				.bg(move || theme().card)
+				.text_color(move || theme().foreground)
+				.child(icon(Tabler::Cpu).size(px(14.0)))
+				.child(
+					text(move || selector_label(&trigger_ctrl))
+						.text_size(px(12.0))
+						.number_of_lines(1),
+				)
+				.child(icon(Tabler::ChevronDown).size(px(14.0))),
+		)
+		.render_item(|entry: &SelectEntry| text(entry.title.clone()))
+		.render_group(|group: &SelectGroup| {
+			view().px_2().py_1().w_full().child(
+				text(group.title.clone())
+					.text_size(px(11.0))
+					.font_weight(FontWeight::SEMIBOLD)
+					.text_color(move || theme().muted_foreground),
+			)
+		})
+		.popup_style(move |style| {
+			style
+				.min_w(px(popup_width))
+				.bg(move || theme().popover)
+				.text_color(move || theme().popover_foreground)
+				.border_1()
+				.border_color(move || theme().border)
+				.rounded_md()
+				.p_1()
+		})
+		.on_change(move |value: &Option<SharedString>| {
+			if let Some(value) = value
+				&& let Some((provider, model)) = value.split_once(MODEL_KEY_SEPARATOR)
+			{
+				change_ctrl.select_provider_model(provider.to_string(), model.to_string());
+			}
+		})
+		.w(move || px(model_selector_width(&selector_label(&width_ctrl))))
+		.into_element()
 }
 
 /// One message of the conversation thread.

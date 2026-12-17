@@ -366,6 +366,89 @@ test("registers providers and switches models", async () => {
   expect(app.shows("id:provider-name-input")).toBe(false);
 });
 
+test("changes the model next to the message input with provider groups", async () => {
+  const app = await open(".", WINDOW);
+  // The Mock provider has no model selector.
+  expect(app.shows("id:chat-model-select")).toBe(false);
+
+  // Register a provider with a short and a long model name.
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-providers");
+  await app.waitFor("id:provider-mock");
+  await app.press("id:open-register-dialog");
+  await app.waitFor("id:provider-name-input");
+  await app.type("id:provider-name-input", "Chat Model");
+  await app.type("id:provider-base-url-input", "http://127.0.0.1:11434/v1");
+  await app.type("id:provider-models-input", "model-a, model-b-with-a-long-name");
+  await app.press("id:register-provider");
+  await app.waitFor("text:model-a");
+  await app.press("id:close-settings-dialog");
+  await app.waitUntil(() => !app.shows("id:settings-dialog"));
+
+  // The model selector sits next to the message input, before Send.
+  await app.waitFor("id:chat-model-select");
+  expect(app.texts()).toContain("Chat Model / model-a");
+  const inputLayout = app.layout("id:message-input");
+  const selectorLayout = app.layout("id:chat-model-select");
+  const sendLayout = app.layout("id:send");
+  expect(inputLayout !== null && selectorLayout !== null && sendLayout !== null).toBe(true);
+  let initialWidth = 0;
+  if (inputLayout && selectorLayout && sendLayout) {
+    expect(selectorLayout.x).toBeGreaterThan(inputLayout.x + inputLayout.width);
+    expect(Math.abs(selectorLayout.x + selectorLayout.width - sendLayout.x)).toBeLessThan(12);
+    expect(
+      Math.abs(
+        selectorLayout.y + selectorLayout.height / 2 - (inputLayout.y + inputLayout.height / 2),
+      ),
+    ).toBeLessThan(8);
+    initialWidth = selectorLayout.width;
+  }
+
+  // The dropdown groups models under their provider and its width grows with
+  // the selected provider/model label.
+  await app.press("role:combobox");
+  await app.waitFor("text:model-b-with-a-long-name");
+  expect(app.texts()).toContain("Chat Model");
+  await app.press("text:model-b-with-a-long-name");
+  await app.waitUntil(() =>
+    app.texts().some((t) => t === "Chat Model / model-b-with-a-long-name"),
+  );
+  await app.waitUntil(() => {
+    const layout = app.layout("id:chat-model-select");
+    return layout !== null && layout.width > initialWidth + 10;
+  });
+
+  // Register a second provider; both provider groups appear in the selector.
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-providers");
+  await app.waitUntil(() =>
+    app.texts().some((t) => t.includes("Chat Model / model-b-with-a-long-name")),
+  );
+  await app.press("id:open-register-dialog");
+  await app.waitFor("id:provider-name-input");
+  await app.type("id:provider-name-input", "Other");
+  await app.type("id:provider-base-url-input", "https://api.example.com/v1");
+  await app.type("id:provider-models-input", "other-1, other-2");
+  await app.press("id:register-provider");
+  await app.waitFor("text:other-1");
+  await app.press("id:close-settings-dialog");
+  await app.waitUntil(() => !app.shows("id:settings-dialog"));
+
+  await app.waitUntil(() => app.texts().some((t) => t === "Other / other-1"));
+  await app.press("role:combobox");
+  await app.waitUntil(() => app.texts().includes("Chat Model") && app.texts().includes("Other"));
+  await app.press("text:model-a");
+  await app.waitUntil(() => app.texts().some((t) => t === "Chat Model / model-a"));
+
+  // Switching provider + model from the chat selector updates settings too.
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-providers");
+  await app.waitUntil(() => app.texts().some((t) => t.includes("Chat Model / model-a")));
+});
+
 test("asks for a workspace before sending", async () => {
   const app = await open(".", WINDOW);
   await app.type("id:message-input", "こんにちは");

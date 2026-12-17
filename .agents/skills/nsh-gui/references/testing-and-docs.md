@@ -120,7 +120,7 @@ if (settingsButton) {
 - プロバイダ（「プロバイダー」タブ内）: `provider-mock`（ヘッドレステストのみ表示）, `provider-profile-{index}`, `edit-provider-{index}`, `model-{index}`
 - 登録/編集ダイアログ: `register-dialog`, `open-register-dialog`（タブ内）, `close-register-dialog`, `cancel-register-provider`, `register-provider`, `provider-name-input`, `provider-base-url-input`, `provider-token-input`, `provider-models-input`, `fetch-models`, `api-chat-completions`, `api-responses`, `delete-provider`（編集時のみ）
 - 削除確認ダイアログ: `confirm-delete-dialog`, `close-confirm-delete-dialog`, `cancel-delete-provider`, `confirm-delete-provider`
-- チャット/レビュー: `message-input`, `send`, `stop`, `new-conversation`, `approve`, `reject`
+- チャット/レビュー: `message-input`, `send`, `stop`, `new-conversation`, `approve`, `reject`、モデル選択 `chat-model-select`（トリガー `chat-model-trigger`）
 - レイアウト検証用: `register-dialog`（中央 ±4px）, `open-settings-dialog`（下端付近）
 
 ## Mock プロバイダの決定的応答（ヘッドレステスト専用）

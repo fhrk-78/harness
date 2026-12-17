@@ -34,6 +34,7 @@ cargo run          # Win32 バックエンドで直接起動
 - 設定ダイアログ: サイドバー下部の設定ボタン（レイアウト位置）、「全般」タブ（空）・「プロバイダー」タブ・「システムプロンプト」タブの切替、閉じる
 - システムプロンプト: デフォルトセグメントの表示とオン/オフ、タイトル・内容両方必須の追加（空入力・片方だけの入力は無視）、追加セグメントのオン/オフ・削除、タブ切替と設定ダイアログ再オープン後の保持
 - プロバイダ（設定の「プロバイダー」タブ内）: 登録（API 種類の選択）とモデル切替、編集（リネーム・API 切替・キャンセル）、削除確認（キャンセルで編集に戻る／確定で未選択、ヘッドレステストでは Mock へフォールバック）
+- モデル切替（入力欄の隣）: 全プロバイダのモデルをプロバイダごとにグループ表示し、ドロップダウンからプロバイダ・モデルを切り替えて設定ダイアログのプロバイダーサマリーに反映される。選択中ラベルの文字数に応じて選択エリアの幅が変わる。プロバイダが無い Mock 時は非表示
 - 送信/停止ボタンの排他切替
 - セッション一覧（サイドバー）: ワークスペースを開くとセッションが作られてフォルダ名が表示される、最初のメッセージがタイトルになる、「新しい会話」で同フォルダにセッションが増える、セッション選択で会話・提案・ワークスペースが復元される、別フォルダを開くと新セッション・同じフォルダを開き直すと既存セッションが選ばれる
 - サイドバーの整理: 「状態」「待機中」や「開いているフォルダ:」の行が表示されず、ワークスペース欄の入力値にパスが反映される
@@ -68,5 +69,5 @@ cargo run          # Win32 バックエンドで直接起動
 - プロバイダ（「プロバイダー」タブ内）: `provider-mock`（組み込み Mock。ヘッドレステストのみ表示）、`provider-profile-{index}`（登録プロファイル、0始まり）、`edit-provider-{index}`、`model-{index}`（選択中プロファイルのモデル）
 - 登録/編集ダイアログ: 開く `open-register-dialog`、閉じる `close-register-dialog` / `cancel-register-provider`、フィールド `provider-name-input`, `provider-base-url-input`, `provider-token-input`, `provider-models-input`、API 種類 `api-chat-completions` / `api-responses`、モデル取得 `fetch-models`、保存 `register-provider`、編集時のみ `delete-provider`
 - 削除確認ダイアログ: `confirm-delete-dialog`, キャンセル `cancel-delete-provider`、確定 `confirm-delete-provider`, 閉じる `close-confirm-delete-dialog`（キャンセルすると編集ダイアログに戻りフォーム内容は保持される）
-- チャット/レビュー: `message-input`, `send`, `stop`, `new-conversation`, `approve`, `reject`
+- チャット/レビュー: `message-input`, `send`, `stop`, `new-conversation`, `approve`, `reject`、モデル選択 `chat-model-select`（トリガー `chat-model-trigger`、選択肢は `role:combobox` から開き、グループ見出しはプロバイダ名）
 - レイアウト検証用: `register-dialog`（E2E でビューポート中央 ±4px を検証）、`open-settings-dialog`（E2E でウィンドウ下端付近にあることを検証）

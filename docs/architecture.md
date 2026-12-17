@@ -11,7 +11,7 @@ src/
     controller.rs       # Controller（シグナル状態、セッション/プロバイダ/ツール/承認フロー）
     sidebar.rs          # サイドバー（ワークスペース入力、セッション一覧、エラー表示、下部に固定した設定ボタン）
     settings_dialog.rs  # 設定モーダル（全般タブ・プロバイダータブ・システムプロンプトタブ）
-    chat.rs             # チャット欄（スレッド、メッセージ描画、コンポーザー、送信/停止の切替）
+    chat.rs             # チャット欄（スレッド、メッセージ描画、コンポーザーとモデル選択、送信/停止の切替）
     review.rs           # レビューペイン（DiffView / コマンド提案、承認・拒否、履歴）
     register_dialog.rs  # プロバイダ登録/編集モーダルと削除確認モーダル（設定モーダルの上に重なる）
     widgets.rs          # 共通ヘルパー（icon_label, label, field_caption, tool_icon, truncate, modal_frame 等）

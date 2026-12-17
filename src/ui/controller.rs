@@ -311,6 +311,21 @@ impl Controller {
 		self.save_session();
 	}
 
+	/// Selects a provider profile and one of its models in one step (used by
+	/// the chat composer's grouped model selector).
+	pub(super) fn select_provider_model(&self, provider: String, model: String) {
+		let profiles = self.profiles.get_untracked();
+		let Some(profile) = profiles.iter().find(|profile| profile.name == provider) else {
+			return;
+		};
+		let model = profile.resolve_model(&model);
+		batch(|| {
+			self.selected_provider.set(Some(profile.name.clone()));
+			self.selected_model.set(model);
+		});
+		self.save_session();
+	}
+
 	/// Clears the provider registration form to a default new profile.
 	fn clear_provider_form(&self) {
 		self.new_name.set(String::new());
