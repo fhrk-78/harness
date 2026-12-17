@@ -449,6 +449,36 @@ test("changes the model next to the message input with provider groups", async (
   await app.waitUntil(() => app.texts().some((t) => t.includes("Chat Model / model-a")));
 });
 
+test("shows estimated context usage at the bottom of the review pane", async () => {
+  const app = await open(".", WINDOW);
+  await app.waitFor("id:context-usage");
+  expect(app.texts()).toContain("コンテキスト");
+  expect(app.texts().some((t) => /^\d+%$/.test(t))).toBe(true);
+  expect(app.texts().some((t) => t.includes("推定") && t.includes("128k"))).toBe(true);
+
+  const usage = app.layout("id:context-usage");
+  expect(usage !== null).toBe(true);
+  if (usage) {
+    expect(usage.y + usage.height).toBeGreaterThan(WINDOW.height - 8);
+  }
+
+  // The footer stays pinned to the bottom when the workspace changes.
+  const dir = makeWorkspace("context");
+  await mkdir(dir, { recursive: true });
+  try {
+    await app.type("id:workspace-input", dir);
+    await app.submit("id:workspace-input");
+    await app.waitFor("id:context-usage");
+    const after = app.layout("id:context-usage");
+    expect(after !== null).toBe(true);
+    if (after) {
+      expect(after.y + after.height).toBeGreaterThan(WINDOW.height - 8);
+    }
+  } finally {
+    await removeWorkspace(dir);
+  }
+});
+
 test("asks for a workspace before sending", async () => {
   const app = await open(".", WINDOW);
   await app.type("id:message-input", "こんにちは");

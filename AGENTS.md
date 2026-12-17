@@ -8,6 +8,7 @@
 - プロバイダ非依存: OpenAI 互換 Chat Completions / Responses API と、テスト用の Mock プロバイダ（ヘッドレス E2E のみ）
 - スキル: `~/.agents/skills` とワークスペースの `.agents/skills` のカタログを毎ターン読み込み、`read_skill` で本文・同梱ファイルを読み込める
 - システムプロンプト: 基本セグメント（デフォルトはオン/オフ可）+ 設定の「システムプロンプト」タブで追加したタイトル・内容付きセグメント + `AGENTS.md` + スキルカタログを連結する。設定は `system_prompt.json` に保存
+- コンテキスト使用量: 右サイドパネル下部に推定トークン数（システムプロンプト + ツール定義 + 会話履歴）と 128k 基準の割合を表示
 - 正式名称は **fhrk-78/harness**。`/` を含められない技術名・パッケージ名は **fhrk78-harness**（`Cargo.toml` package name、`nsh.json` `"name"`、native module `fhrk78-harness/native`）
 
 ## 必ず読むドキュメント（作業前に該当するものを読むこと）

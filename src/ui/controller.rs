@@ -10,6 +10,7 @@ use std::time::Duration;
 use nsh_core::prelude::*;
 
 use crate::agent::{self, AgentProvider, ProviderConfig, ProviderEvent, ProviderMessage, ToolCall};
+use crate::context;
 use crate::providers::{self, ApiFlavor, ProviderProfile};
 use crate::session::{self, SessionData, SessionMeta};
 use crate::skills::SkillCatalog;
@@ -676,6 +677,26 @@ impl Controller {
 				Ok(provider)
 			}
 		}
+	}
+
+	/// Estimated token count of the system prompt for `settings` and
+	/// `workspace_root`: active segments, `AGENTS.md`, the skill catalog and
+	/// the tool definitions. Used by the review pane's context estimate.
+	pub(super) fn system_prompt_tokens(
+		&self,
+		workspace_root: Option<&str>,
+		settings: &system_prompt::PromptSettings,
+	) -> usize {
+		let workspace = workspace_root.and_then(|root| Workspace::open(root).ok());
+		let agents_md = workspace
+			.as_ref()
+			.and_then(Workspace::agents_md)
+			.map(|text| truncate(&text, 20_000));
+		let home = storage::home_dir();
+		let skills =
+			SkillCatalog::discover(home.as_deref(), workspace.as_ref().map(Workspace::root));
+		let skills_catalog = skills.prompt_section();
+		context::system_tokens(settings, agents_md.as_deref(), skills_catalog.as_deref())
 	}
 
 	/// Cancels the in-flight worker (if any) and ignores its late events.

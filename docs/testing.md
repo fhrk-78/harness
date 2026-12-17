@@ -17,6 +17,7 @@ cargo run          # Win32 バックエンドで直接起動
 ## 単体テスト（`cargo test`）
 
 - `workspace.rs`: パス検証・適用・競合・拒否、`AGENTS.md` の読み込み、コマンド実行・終了コード・タイムアウト
+- `context.rs`: 文字数ベースのトークン概算（ASCII / 非 ASCII）、メッセージ・ツール呼び出しのtoken計算、システムプロンプト + ツール定義の概算、割合の切り上げ・クランプ、トークン数の短縮表示
 - `skills.rs`: `~/.agents/skills` とワークスペースの `.agents/skills` からの探索、frontmatter 解析、無効スキルのスキップ、ワークスペース優先の上書き、カタログ生成、`read_skill` の読み込みとフォルダ外参照の拒否
 - `system_prompt.rs`: 有効なデフォルトセグメント + 有効なユーザーセグメント + `AGENTS.md` + スキルカタログの順序での連結、タイトル・内容・`enabled` と `disabled_defaults` の保存・復元、旧形式（文字列配列）の移行、不正ファイルのフォールバック、空白や必須項目の正規化
 - `agent::openai`: SSE チャンク解析、ツール呼び出し断片の結合、リクエスト生成（ユーザー追加セグメント・`AGENTS.md`・スキルカタログの system メッセージへの反映を含む）、ローカル互換サーバーとのストリーミング、`/models` の解析と取得
@@ -33,6 +34,7 @@ cargo run          # Win32 バックエンドで直接起動
 - コマンドの承認（出力表示）・拒否
 - 設定ダイアログ: サイドバー下部の設定ボタン（レイアウト位置）、「全般」タブ（空）・「プロバイダー」タブ・「システムプロンプト」タブの切替、閉じる
 - システムプロンプト: デフォルトセグメントの表示とオン/オフ、タイトル・内容両方必須の追加（空入力・片方だけの入力は無視）、追加セグメントのオン/オフ・削除、タブ切替と設定ダイアログ再オープン後の保持
+- コンテキスト使用量: 右レビューペイン下部に「コンテキスト」・割合・「推定 X / 128k トークン」が表示され、ワークスペース変更後も最下部に固定される
 - プロバイダ（設定の「プロバイダー」タブ内）: 登録（API 種類の選択）とモデル切替、編集（リネーム・API 切替・キャンセル）、削除確認（キャンセルで編集に戻る／確定で未選択、ヘッドレステストでは Mock へフォールバック）
 - モデル切替（入力欄の隣）: 全プロバイダのモデルをプロバイダごとにグループ表示し、ドロップダウンからプロバイダ・モデルを切り替えて設定ダイアログのプロバイダーサマリーに反映される。選択中ラベルの文字数に応じて選択エリアの幅が変わる。プロバイダが無い Mock 時は非表示
 - 送信/停止ボタンの排他切替
@@ -69,5 +71,5 @@ cargo run          # Win32 バックエンドで直接起動
 - プロバイダ（「プロバイダー」タブ内）: `provider-mock`（組み込み Mock。ヘッドレステストのみ表示）、`provider-profile-{index}`（登録プロファイル、0始まり）、`edit-provider-{index}`、`model-{index}`（選択中プロファイルのモデル）
 - 登録/編集ダイアログ: 開く `open-register-dialog`、閉じる `close-register-dialog` / `cancel-register-provider`、フィールド `provider-name-input`, `provider-base-url-input`, `provider-token-input`, `provider-models-input`、API 種類 `api-chat-completions` / `api-responses`、モデル取得 `fetch-models`、保存 `register-provider`、編集時のみ `delete-provider`
 - 削除確認ダイアログ: `confirm-delete-dialog`, キャンセル `cancel-delete-provider`、確定 `confirm-delete-provider`, 閉じる `close-confirm-delete-dialog`（キャンセルすると編集ダイアログに戻りフォーム内容は保持される）
-- チャット/レビュー: `message-input`, `send`, `stop`, `new-conversation`, `approve`, `reject`、モデル選択 `chat-model-select`（トリガー `chat-model-trigger`、選択肢は `role:combobox` から開き、グループ見出しはプロバイダ名）
+- チャット/レビュー: `message-input`, `send`, `stop`, `new-conversation`, `approve`, `reject`、モデル選択 `chat-model-select`（トリガー `chat-model-trigger`、選択肢は `role:combobox` から開き、グループ見出しはプロバイダ名）、コンテキスト使用量フッター `context-usage`
 - レイアウト検証用: `register-dialog`（E2E でビューポート中央 ±4px を検証）、`open-settings-dialog`（E2E でウィンドウ下端付近にあることを検証）

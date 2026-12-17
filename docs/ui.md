@@ -8,7 +8,7 @@ UI を変更する際の作業手順・デザインの基準・コードレシ�
 
 - **左サイドバー**（`sidebar.rs`）: 上部のスクロール領域にワークスペース入力・**セッション一覧**・エラー（あるときだけ）、**一番下に固定した「設定」ボタン**（`open-settings-dialog`）。「状態」セクションと「開いているフォルダ:」の補足行は置かない。プロバイダ系の設定も置かない
 - **中央チャット欄**（`chat.rs`）: ヘッダー（承認待ち件数・「新しい会話」）、スレッド（自動スクロール）、メッセージ描画、コンポーザー（入力欄・モデル選択・送信/停止ボタン）
-- **右レビューペイン**（`review.rs`）: 最初の `Pending` 提案（ファイル差分は `DiffView`、コマンドは `$ command`）、承認/拒否ボタン、決定済み提案の履歴
+- **右レビューペイン**（`review.rs`）: 最初の `Pending` 提案（ファイル差分は `DiffView`、コマンドは `$ command`）、承認/拒否ボタン、決定済み提案の履歴、最下部に固定したコンテキスト使用量フッター（推定）
 - **設定モーダル**（`settings_dialog.rs`）: サイドバー下部の設定ボタンで開く。「全般」タブ（`settings-tab-general`、現在は空で「全般の設定はまだありません。」を表示）、「プロバイダー」タブ（`settings-tab-providers`、プロバイダ一覧・選択中プロバイダのサマリー・モデル切替・「プロバイダを登録」ボタン）、「システムプロンプト」タブ（`settings-tab-system-prompt`、デフォルトセグメントのオン/オフ、タイトル・内容付き追加セグメントの追加・一覧・オン/オフ・削除）を切り替える。閉じるは `close-settings-dialog`
 - **モーダル**（`register_dialog.rs`）: プロバイダ登録/編集ダイアログと削除確認ダイアログ（App ルートの子として `when` で表示。設定モーダルの上に重なる）
 
@@ -23,6 +23,7 @@ UI を変更する際の作業手順・デザインの基準・コードレシ�
 - モデル（「プロバイダー」タブ内）: 選択中プロファイルの `models` を `model-{index}` ボタンで並べ、クリックで切替。未選択/Mock 時は非表示。選択中は `名前 / モデル` とベース URL・API 種別を表示
 - モデル（入力欄の隣）: 登録済みプロバイダの `models` を `chat-model-select`（トリガーは `chat-model-trigger`）のドロップダウンで選び、クリックでプロバイダとモデルをまとめて切替（`select_provider_model`）。文字入力欄の右隣・送信/停止ボタンの左隣に並ぶ。先頭に登録済みプロバイダが無い（Mock のみ等）場合は非表示。設定ダイアログ側のプロバイダ選択・モデル切替・選択中モデル表示と同期し、選択はセッションに保存される。トリガーは `プロバイダ / モデル`（未選択時は「モデルを選択」）を表示し、幅は文字数に応じて可変（ASCII は半角寄りで計算し 128〜280px に収める）。選択肢はプロバイダ名のグループ見出し（`render_group`）でグルーピングし、ポップアップは `theme().popover` 背景・`border` 枠の不透明なパネルで、選択肢の長さに応じた最小幅（160〜320px）を確保する
 - システムプロンプト（「システムプロンプト」タブ内）: デフォルトセグメント（基本の役割・ファイル変更の承認・編集前の確認・コマンド実行の承認）をタイトル・内容付きで並べ、`toggle-default-segment-{id}` でオン/オフを切り替える。追加セグメントは `system-prompt-title-input`（タイトル）と `system-prompt-content-input`（内容、複数行入力）の両方を入力して `add-system-prompt-segment` で追加する（空入力は無視）。追加済みはタイトル・内容と `toggle-system-prompt-segment-{index}`（オン/オフ）・`remove-system-prompt-segment-{index}`（削除）を表示し、有効時は `card`、無効時は `muted` 背景になる。デフォルトセグメントのオン/オフ状態と追加セグメントのタイトル・内容は `system_prompt.json` に保存され、有効なデフォルトセグメント → 有効な追加セグメントの順でプロンプトに連結される。追加が空のときは「追加されたセグメントはありません。「Reply in the user's language」や「Don't ask too much」などを追加できます。」を表示する
+- コンテキスト使用量（右レビューペイン最下部）: `context-usage` フッターに「コンテキスト」ラベル・割合（例: `2%`）・プログレスバー・「推定 X / 128k トークン」を表示する。システムプロンプト分（有効なセグメント + `AGENTS.md` + スキルカタログ + ツール定義）はワークスペースやプロンプト設定が変わったときに、会話分はメッセージ更新ごとに再計算する。90% 以上は割合とバーの色を destructive にする。提案が無いときもフッターが最下部に来るよう、提案領域は `flex_1` で伸びる
 - サイドバーは外側の `view()`（幅 280・高さ 100%）を `flex_col` にし、`scroll().flex_1().min_h_0()` の本文と、下部固定のフッター（`border_t_1` の区切り線付きの「設定」ボタン）を分けている
 - コンポーザー: 送信/停止は `busy` シグナルで排他切替する。`busy == false` のときだけ `send`（送信）、`busy == true`（応答待ち・承認待ち・コマンド実行中）のときだけ `stop`（停止）が描画される
 - モーダル: 登録/編集・削除確認は共通の `modal_frame` を使う。フェードイン（`ModalAnimation::Fade`）、半透明背景＋`backdrop_blur`、中央寄せ。詳細は [providers.md](providers.md) の「ダイアログ UI の実装メモ」を参照
@@ -58,5 +59,5 @@ labeled_icon(Tabler::X, "閉じる").size(px(16.0))
 
 - `icon()` は周囲の文字色を継承する。ボタン内でラベルだけに色を付けるとアイコンが別色になるため、`icon_label` か親の `.text_color(...)` でまとめて指定する
 - アイコンはテキストノードを増やさないので、`App.test.tsx` の `text:` セレクタや `texts()` には影響しない
-- 現在の使用箇所: サイドバー見出し（Robot / FolderOpen / Messages）と設定ボタン（Settings）、設定ダイアログのタブ（Adjustments / Plug / Message2）と見出し・閉じる（Settings / X）、プロバイダボタン（Flask / Api）、モデル見出し・入力欄の隣のモデル選択（Cpu / ChevronDown）、プロバイダ一覧の編集・システムプロンプトの追加（Pencil / Plus）、デフォルトセグメント見出し（ListDetails）、オン/オフ切替（Check / X）、フォルダ選択・送信・停止・新しい会話、チャット見出し（MessageDots）、レビュー見出し（FileDiff）、承認（Check）・拒否（X）、API 種類（Messages / Sparkles）、モデル取得（Refresh / Loader2）、削除（Trash）、削除確認（AlertTriangle）、ツール呼び出しカード、履歴（History）
+- 現在の使用箇所: サイドバー見出し（Robot / FolderOpen / Messages）と設定ボタン（Settings）、設定ダイアログのタブ（Adjustments / Plug / Message2）と見出し・閉じる（Settings / X）、プロバイダボタン（Flask / Api）、モデル見出し・入力欄の隣のモデル選択（Cpu / ChevronDown）、プロバイダ一覧の編集・システムプロンプトの追加（Pencil / Plus）、デフォルトセグメント見出し（ListDetails）、オン/オフ切替（Check / X）、フォルダ選択・送信・停止・新しい会話、チャット見出し（MessageDots）、レビュー見出し（FileDiff）、コンテキスト使用量（Gauge）、承認（Check）・拒否（X）、API 種類（Messages / Sparkles）、モデル取得（Refresh / Loader2）、削除（Trash）、削除確認（AlertTriangle）、ツール呼び出しカード、履歴（History）
 - テスト用の `test_id` 一覧は [testing.md](testing.md) を参照

@@ -1,0 +1,184 @@
+//! Best-effort context window usage estimation for the review pane footer.
+//!
+//! Exact token counts and context limits depend on the provider and model and
+//! are not available from every endpoint, so this module estimates tokens
+//! from character counts and compares them against a 128k baseline.
+
+use crate::agent::ProviderMessage;
+use crate::system_prompt::{self, PromptSettings};
+
+/// The baseline context window used for the percentage (tokens).
+pub const DEFAULT_CONTEXT_LIMIT_TOKENS: usize = 128_000;
+
+const MESSAGE_OVERHEAD_TOKENS: usize = 4;
+const TOOL_CALL_OVERHEAD_TOKENS: usize = 8;
+
+/// Rough token estimate: ASCII at about 4 characters per token, non-ASCII
+/// (Japanese, emoji, etc.) at about 1 character per token.
+pub fn estimate_tokens(text: &str) -> usize {
+	let mut ascii = 0usize;
+	let mut other = 0usize;
+	for ch in text.chars() {
+		if ch.is_ascii() {
+			ascii += 1;
+		} else {
+			other += 1;
+		}
+	}
+	ascii.div_ceil(4) + other
+}
+
+/// Estimated tokens of the conversation messages, including tool calls and
+/// per-message overhead.
+pub fn messages_tokens(messages: &[ProviderMessage]) -> usize {
+	messages
+		.iter()
+		.map(|message| match message {
+			ProviderMessage::User { content } => estimate_tokens(content) + MESSAGE_OVERHEAD_TOKENS,
+			ProviderMessage::Assistant {
+				content,
+				tool_calls,
+			} => {
+				let calls = tool_calls
+					.iter()
+					.map(|call| {
+						estimate_tokens(&call.name)
+							+ estimate_tokens(&call.arguments)
+							+ TOOL_CALL_OVERHEAD_TOKENS
+					})
+					.sum::<usize>();
+				estimate_tokens(content) + calls + MESSAGE_OVERHEAD_TOKENS
+			}
+			ProviderMessage::Tool { content, .. } => {
+				estimate_tokens(content) + MESSAGE_OVERHEAD_TOKENS
+			}
+		})
+		.sum()
+}
+
+/// Estimated tokens of the system prompt (the active segments, `AGENTS.md`,
+/// the skill catalog and the tool definitions).
+pub fn system_tokens(
+	settings: &PromptSettings,
+	agents_md: Option<&str>,
+	skills_catalog: Option<&str>,
+) -> usize {
+	let prompt = system_prompt::compose(agents_md, skills_catalog, settings);
+	let tools = crate::agent::openai::tool_specs().to_string();
+	estimate_tokens(&prompt) + estimate_tokens(&tools)
+}
+
+/// Percentage of `limit` used, rounded up so any non-zero usage shows at
+/// least 1%, clamped to 100.
+pub fn percent(used: usize, limit: usize) -> u32 {
+	if limit == 0 || used == 0 {
+		return 0;
+	}
+	let percent = (used as u128 * 100).div_ceil(limit as u128);
+	percent.min(100) as u32
+}
+
+/// Compact token count for display (e.g. `840`, `1.5k`, `128k`).
+pub fn format_tokens(tokens: usize) -> String {
+	if tokens < 1000 {
+		tokens.to_string()
+	} else {
+		let k = tokens as f32 / 1000.0;
+		if (k.fract() * 10.0).round() == 0.0 {
+			format!("{}k", k.round() as usize)
+		} else {
+			format!("{k:.1}k")
+		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::agent::ToolCall;
+
+	#[test]
+	fn estimates_ascii_and_non_ascii_tokens() {
+		assert_eq!(estimate_tokens(""), 0);
+		assert_eq!(estimate_tokens("abcd"), 1);
+		assert_eq!(estimate_tokens("abcde"), 2);
+		assert_eq!(estimate_tokens("あいう"), 3);
+		assert_eq!(estimate_tokens("あa"), 2);
+	}
+
+	#[test]
+	fn counts_messages_and_tool_calls() {
+		let messages = vec![
+			ProviderMessage::User {
+				content: "hello".into(),
+			},
+			ProviderMessage::Assistant {
+				content: "calling".into(),
+				tool_calls: vec![ToolCall {
+					id: "c1".into(),
+					name: "read_file".into(),
+					arguments: r#"{"path":"a.txt"}"#.into(),
+				}],
+			},
+			ProviderMessage::Tool {
+				call_id: "c1".into(),
+				content: "data".into(),
+			},
+		];
+		let user = estimate_tokens("hello") + MESSAGE_OVERHEAD_TOKENS;
+		let tool_result = estimate_tokens("data") + MESSAGE_OVERHEAD_TOKENS;
+		let assistant = estimate_tokens("calling")
+			+ estimate_tokens("read_file")
+			+ estimate_tokens(r#"{"path":"a.txt"}"#)
+			+ TOOL_CALL_OVERHEAD_TOKENS
+			+ MESSAGE_OVERHEAD_TOKENS;
+		assert_eq!(messages_tokens(&messages), user + assistant + tool_result);
+		assert!(messages_tokens(&messages) > 0);
+	}
+
+	#[test]
+	fn system_tokens_include_custom_segments_agents_and_skills() {
+		let base = system_tokens(&PromptSettings::default(), None, None);
+		assert!(base > 0);
+
+		let mut settings = PromptSettings::default();
+		settings.segments.push(
+			crate::system_prompt::new_segment("言語", "Reply in the user's language").unwrap(),
+		);
+		let with_custom = system_tokens(&settings, None, None);
+		assert!(with_custom > base);
+
+		let with_agents = system_tokens(&settings, Some("Workspace rules."), None);
+		assert!(with_agents > with_custom);
+
+		let with_skills = system_tokens(
+			&settings,
+			Some("Workspace rules."),
+			Some("# Skills\n\n<available_skills></available_skills>"),
+		);
+		assert!(with_skills > with_agents);
+
+		// Disabling a default segment lowers the estimate.
+		settings.toggle_default("role");
+		assert!(system_tokens(&settings, None, None) < with_custom);
+	}
+
+	#[test]
+	fn percent_rounds_up_and_clamps() {
+		assert_eq!(percent(0, 128_000), 0);
+		assert_eq!(percent(1, 128_000), 1);
+		assert_eq!(percent(1280, 128_000), 1);
+		assert_eq!(percent(1281, 128_000), 2);
+		assert_eq!(percent(128_000, 128_000), 100);
+		assert_eq!(percent(200_000, 128_000), 100);
+		assert_eq!(percent(10, 0), 0);
+	}
+
+	#[test]
+	fn formats_token_counts_compactly() {
+		assert_eq!(format_tokens(0), "0");
+		assert_eq!(format_tokens(999), "999");
+		assert_eq!(format_tokens(1500), "1.5k");
+		assert_eq!(format_tokens(128_000), "128k");
+	}
+}

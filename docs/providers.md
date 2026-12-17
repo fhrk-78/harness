@@ -79,6 +79,16 @@ pub struct ProviderProfile {
   - `response.function_call_arguments.delta` / `done` → `item_id` ごとに引数を結合・確定
   - `response.completed` / `response.incomplete` → 完了。`response.failed` / `error` → エラー
 
+## コンテキスト使用量の推定
+
+右レビューペイン下部（`context-usage`）に、次の合計から概算したトークン数と 128k トークン基準の使用率を表示する（プログレスバー付き、90% 以上は destructive 色）。
+
+- 有効なシステムプロンプトセグメント + ワークスペースの `AGENTS.md` + スキルカタログ（`system_prompt::compose` の結果）
+- ツール定義（`agent::openai::tool_specs()`）
+- 会話履歴（`ProviderMessage` の内容・ツール呼び出しの名前と引数・メッセージごとのオーバーヘッド）
+
+トークン数は `src/context.rs` の文字数ベースの概算（ASCII は約4文字で1トークン、非 ASCII は約1文字で1トークン）。正確なトークン数やコンテキスト上限はプロバイダやモデルに依存し、API から一律には取得できないため、表示は「推定」として扱う。割合は切り上げ（0 より大きければ最低 1%）、100% で上限。
+
 ## 環境変数（初期プロバイダ）
 
 `providers.json` が無い（読み込み結果が空の）ときだけ、`providers::seed_from_env()` が「OpenAI (env)」プロバイダを1件作る。`OPENAI_API_KEY` が無ければ空。

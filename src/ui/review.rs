@@ -5,6 +5,7 @@ use nsh_base::{DiffLayout, button, diff_view, theme};
 use nsh_core::prelude::*;
 use nsh_icon_tabler::{Tabler, icon};
 
+use crate::context;
 use crate::workspace::{ChangeProposal, ProposalKind, ProposalStatus};
 
 use super::controller::Controller;
@@ -47,13 +48,13 @@ pub(super) fn review_pane(ctrl: &Controller) -> impl IntoElement {
 						.iter()
 						.find(|p| p.status == ProposalStatus::Running)
 					{
-						return view().p_4().child(icon_label(
+						return view().flex_1().p_4().child(icon_label(
 							Tabler::Loader2,
 							&format!("実行中: {}", proposal_title(&running.kind)),
 							move || theme().muted_foreground,
 						));
 					}
-					return view().p_4().child(icon_label(
+					return view().flex_1().p_4().child(icon_label(
 						Tabler::CircleCheck,
 						"承認待ちの変更はありません。",
 						move || theme().muted_foreground,
@@ -215,4 +216,94 @@ pub(super) fn review_pane(ctrl: &Controller) -> impl IntoElement {
 					}
 				})),
 		)
+		.child(context_footer(&ctrl))
+}
+
+/// The bottom footer showing estimated context window usage. The system
+/// prompt part is recomputed only when the workspace or prompt settings
+/// change; the conversation part updates with each message.
+fn context_footer(ctrl: &Controller) -> impl IntoElement + use<> {
+	let ctrl = ctrl.clone();
+	view()
+		.test_id("context-usage")
+		.flex_col()
+		.gap_1()
+		.px_3()
+		.py_2()
+		.border_t_1()
+		.border_color(move || theme().border)
+		.child(dynamic({
+			let ctrl = ctrl.clone();
+			move || {
+				let workspace = ctrl.workspace.get();
+				let settings = ctrl.prompt_settings.get();
+				let system_tokens = ctrl.system_prompt_tokens(workspace.as_deref(), &settings);
+				let limit = context::DEFAULT_CONTEXT_LIMIT_TOKENS;
+				view().flex_col().gap_1().child(dynamic({
+					let ctrl = ctrl.clone();
+					move || {
+						let used = system_tokens
+							.saturating_add(context::messages_tokens(&ctrl.conversation.get()));
+						let percent = context::percent(used, limit);
+						let fraction = (used as f32 / limit as f32).clamp(0.0, 1.0);
+						let danger = percent >= 90;
+						view()
+							.flex_col()
+							.gap_1()
+							.child(
+								view()
+									.flex_row()
+									.items_center()
+									.justify_between()
+									.child(icon_label(
+										Tabler::Gauge,
+										"コンテキスト",
+										move || theme().muted_foreground,
+									))
+									.child(
+										text(format!("{percent}%"))
+											.text_size(px(12.0))
+											.font_weight(FontWeight::SEMIBOLD)
+											.text_color(move || {
+												if danger {
+													theme().destructive
+												} else {
+													theme().card_foreground
+												}
+											}),
+									),
+							)
+							.child(
+								view()
+									.w_full()
+									.h(px(6.0))
+									.rounded_md()
+									.bg(move || theme().muted)
+									.overflow_hidden()
+									.child(
+										view()
+											.h_full()
+											.w(move || Length::from(relative(fraction)))
+											.bg(move || {
+												if danger {
+													theme().destructive
+												} else {
+													theme().primary
+												}
+											}),
+									),
+							)
+							.child(
+								text(format!(
+									"推定 {} / {} トークン",
+									context::format_tokens(used),
+									context::format_tokens(limit)
+								))
+								.text_size(px(11.0))
+								.text_color(move || theme().muted_foreground),
+							)
+					}
+				}))
+			}
+		}))
 }
