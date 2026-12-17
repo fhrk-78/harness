@@ -12,6 +12,8 @@ use nsh_core::prelude::*;
 use crate::agent::{self, AgentProvider, ProviderConfig, ProviderEvent, ProviderMessage, ToolCall};
 use crate::providers::{self, ApiFlavor, ProviderProfile};
 use crate::session::{self, SessionData, SessionMeta};
+use crate::skills::SkillCatalog;
+use crate::storage;
 use crate::workspace::{ChangeProposal, CommandOutput, ProposalKind, ProposalStatus, Workspace};
 
 use super::widgets::{display_path, truncate};
@@ -538,8 +540,9 @@ impl Controller {
 	}
 
 	/// Builds the provider of the current selection. The workspace's
-	/// `AGENTS.md` is read here, before each turn, and passed to the model.
-	/// The built-in Mock provider is only available in headless tests.
+	/// `AGENTS.md` and the user/workspace skill catalog are read here, before
+	/// each turn, and passed to the model. The built-in Mock provider is only
+	/// available in headless tests.
 	fn active_provider(&self) -> Result<Box<dyn AgentProvider>, String> {
 		match self.selected_provider.get_untracked() {
 			None if self.mock_available => Ok(Box::new(agent::mock::MockProvider)),
@@ -554,17 +557,26 @@ impl Controller {
 					.find(|p| p.name == name)
 					.ok_or_else(|| format!("プロバイダが見つかりません: {name}"))?;
 				let model = profile.resolve_model(&self.selected_model.get_untracked());
-				let agents_md = self
+				let workspace = self
 					.workspace
 					.get_untracked()
-					.and_then(|root| Workspace::open(&root).ok())
-					.and_then(|workspace| workspace.agents_md())
+					.and_then(|root| Workspace::open(&root).ok());
+				let agents_md = workspace
+					.as_ref()
+					.and_then(Workspace::agents_md)
 					.map(|text| truncate(&text, 20_000));
+				let home = storage::home_dir();
+				let skills = SkillCatalog::discover(
+					home.as_deref(),
+					workspace.as_ref().map(Workspace::root),
+				);
+				let skills_catalog = skills.prompt_section();
 				let config = ProviderConfig {
 					base_url: profile.base_url.clone(),
 					api_key: profile.token.clone(),
 					model,
 					agents_md,
+					skills_catalog,
 				};
 				let provider: Box<dyn AgentProvider> = match profile.api {
 					ApiFlavor::ChatCompletions => {
@@ -937,6 +949,20 @@ impl Controller {
 					let output = match workspace.read(&path) {
 						Ok(Some(content)) => truncate(&content, 20_000),
 						Ok(None) => format!("Error: ファイルが見つかりません: {path}"),
+						Err(error) => format!("Error: {error}"),
+					};
+					results.push((call.id, output));
+				}
+				"read_skill" => {
+					let Some(name) = arg("name") else {
+						results.push((call.id, "Error: name が必要です".into()));
+						continue;
+					};
+					let path = arg("path");
+					let home = storage::home_dir();
+					let skills = SkillCatalog::discover(home.as_deref(), Some(workspace.root()));
+					let output = match skills.read(&name, path.as_deref()) {
+						Ok(content) => content,
 						Err(error) => format!("Error: {error}"),
 					};
 					results.push((call.id, output));

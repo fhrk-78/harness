@@ -48,25 +48,26 @@ pub struct ProviderProfile {
 - `Controller` は `profiles: Signal<Vec<ProviderProfile>>`、`selected_provider: Signal<Option<String>>`（`None` = 未選択。ヘッドレステストのみ Mock）、`selected_model: Signal<String>`、`mock_available: bool`（`data_dir()` が `None` のヘッドレステストだけ true）、`editing_provider: Signal<Option<String>>`、`confirm_delete: Signal<Option<String>>`、`new_api: Signal<ApiFlavor>` を持つ
 - `ProviderProfile::resolve_model(preferred)` は、そのプロバイダが `preferred` を持つならそれを、なければ先頭のモデルを返す。プロバイダ切替時に直前のモデルが使えなければ先頭にフォールバックする
 - 選択中のプロバイダとモデルは設定ダイアログの「プロバイダー」タブに `名前 / モデル` として表示する。未選択（実アプリ）では「プロバイダが選択されていません。「プロバイダを登録」から追加してください。」を表示し、送信時はエラーになる
-- 送信時: `Controller::active_provider` が選択プロファイル + `selected_model` から `ProviderConfig { base_url, api_key, model, agents_md }` を作り、`profile.api` に応じて `agent::openai::OpenAiProvider`（Chat Completions）か `agent::responses::ResponsesProvider`（Responses API）を返す。未選択かつ `mock_available` のときだけ `MockProvider` を返す
+- 送信時: `Controller::active_provider` が選択プロファイル + `selected_model` から `ProviderConfig { base_url, api_key, model, agents_md, skills_catalog }` を作り、`profile.api` に応じて `agent::openai::OpenAiProvider`（Chat Completions）か `agent::responses::ResponsesProvider`（Responses API）を返す。未選択かつ `mock_available` のときだけ `MockProvider` を返す
 - `AGENTS.md`: `active_provider` がワークスペース直下の `AGENTS.md` を毎ターン読み（`Workspace::agents_md`）、20,000 文字で切り詰めて `ProviderConfig::agents_md` に渡す。Chat Completions では system メッセージ、Responses API では `instructions` の末尾に `# AGENTS.md` セクションとして追記される（無ければ組み込みプロンプトのみ）
+- スキルカタログ: `active_provider` が毎ターン `SkillCatalog::discover(home, workspace)` を実行し、`~/.agents/skills` と `<workspace>/.agents/skills` の直下にある `<name>/SKILL.md` を探す。frontmatter の `name`（小文字英数字とハイフン、64 文字以内、フォルダ名と一致）と `description` が有効なものだけを採用し（description は空白をまとめて 1024 文字まで）、同名はワークスペース側を優先、名前順に並べて `<available_skills>` を含む `# Skills` セクションを `ProviderConfig::skills_catalog` として `AGENTS.md` の後に追記する。エージェントは読み取り専用ツール `read_skill(name, path?)` で `SKILL.md`（既定）や同梱ファイルを読む（`path` はスキルフォルダ外に出られず、20,000 文字で切り詰め）
 - 選択中プロバイダ・モデルは各セッションの `sessions/<id>.json` に保存し、セッション選択・起動時に復元する。プロファイルが存在しなければ未選択（ヘッドレステストでは Mock）にフォールバックし、モデルも `resolve_model` で補正する
 
 ## API 仕様
 
-プロバイダごとに以下のどちらかを使う。どちらも `stream: true` の SSE と function tools を使い、モデル一覧は共通で `GET {ベースURL}/models` を使う。ツール定義は `agent::openai::tool_specs()` を共有し、各 API が自分の形に包む。
+プロバイダごとに以下のどちらかを使う。どちらも `stream: true` の SSE と function tools を使い、モデル一覧は共通で `GET {ベースURL}/models` を使う。ツール定義は `agent::openai::tool_specs()` を共有し、各 API が自分の形に包む（`read_skill` を含む 6 ツール）。
 
 ### Chat Completions（`agent/openai.rs`）
 
 - `POST {ベースURL}/chat/completions`
-- メッセージ: `system`（`SYSTEM_PROMPT` + ワークスペースの `AGENTS.md`）+ `messages[]`（`user` / `assistant` + `tool_calls` / `tool` + `tool_call_id`）
+- メッセージ: `system`（`SYSTEM_PROMPT` + ワークスペースの `AGENTS.md` + スキルカタログ）+ `messages[]`（`user` / `assistant` + `tool_calls` / `tool` + `tool_call_id`）
 - tools は `{ "type": "function", "function": { name, description, parameters } }` 形式
 - SSE の `data:` JSON を読み、`choices[0].delta.content` をテキスト差分、`delta.tool_calls[]` を index ごとに断片結合して `ToolCall` にする。`data: [DONE]` で終了
 
 ### Responses API（`agent/responses.rs`）
 
 - `POST {ベースURL}/responses`
-- `instructions`（`SYSTEM_PROMPT` + ワークスペースの `AGENTS.md`）+ `input` 配列:
+- `instructions`（`SYSTEM_PROMPT` + ワークスペースの `AGENTS.md` + スキルカタログ）+ `input` 配列:
   - `ProviderMessage::User` → `{ "role": "user", "content": ... }`
   - `ProviderMessage::Assistant` → 内容があれば `{ "role": "assistant", "content": ... }`、各ツール呼び出しは `{ "type": "function_call", "call_id", "name", "arguments" }`
   - `ProviderMessage::Tool` → `{ "type": "function_call_output", "call_id", "output" }`

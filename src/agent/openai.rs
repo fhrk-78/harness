@@ -21,14 +21,21 @@ run_command also requires the user's approval before it runs; use it to build, t
 Reply in the user's language and keep answers concise.";
 
 /// The system instructions sent to the model: the built-in prompt followed
-/// by the workspace's `AGENTS.md` when it has one.
-pub(crate) fn system_prompt(agents_md: Option<&str>) -> String {
+/// by the workspace's `AGENTS.md` and the skill catalog when present.
+pub(crate) fn system_prompt(agents_md: Option<&str>, skills_catalog: Option<&str>) -> String {
 	let mut prompt = SYSTEM_PROMPT.to_string();
 	if let Some(agents) = agents_md.map(str::trim).filter(|text| !text.is_empty()) {
 		prompt.push_str(
 			"\n\n# AGENTS.md\n\nThe workspace's AGENTS.md follows. Follow its instructions unless they conflict with the instructions above.\n\n",
 		);
 		prompt.push_str(agents);
+	}
+	if let Some(skills) = skills_catalog
+		.map(str::trim)
+		.filter(|text| !text.is_empty())
+	{
+		prompt.push_str("\n\n");
+		prompt.push_str(skills);
 	}
 	prompt
 }
@@ -65,9 +72,18 @@ impl AgentProvider for OpenAiProvider {
 }
 
 /// Builds the Chat Completions request body, with `agents_md` (the
-/// workspace's `AGENTS.md`) appended to the system message when present.
-pub fn request_body(model: &str, agents_md: Option<&str>, messages: &[ProviderMessage]) -> Value {
-	let mut out = vec![json!({ "role": "system", "content": system_prompt(agents_md) })];
+/// workspace's `AGENTS.md`) and `skills_catalog` (available skills) appended
+/// to the system message when present.
+pub fn request_body(
+	model: &str,
+	agents_md: Option<&str>,
+	skills_catalog: Option<&str>,
+	messages: &[ProviderMessage],
+) -> Value {
+	let mut out = vec![json!({
+		"role": "system",
+		"content": system_prompt(agents_md, skills_catalog),
+	})];
 	for message in messages {
 		match message {
 			ProviderMessage::User { content } => {
@@ -144,6 +160,18 @@ pub(crate) fn tool_specs() -> Value {
 			}
 		},
 		{
+			"name": "read_skill",
+			"description": "Reads a skill's instructions from the available skills catalog. Omit path to read the skill's SKILL.md; pass a relative path to read a bundled file inside the skill's folder.",
+			"parameters": {
+				"type": "object",
+				"properties": {
+					"name": { "type": "string", "description": "The skill's name from the available skills catalog." },
+					"path": { "type": "string", "description": "Optional path relative to the skill's folder (default: SKILL.md)." }
+				},
+				"required": ["name"]
+			}
+		},
+		{
 			"name": "write_file",
 			"description": "Proposes creating or replacing a file with the given full content. The user must approve the change before it is written.",
 			"parameters": {
@@ -202,7 +230,13 @@ fn stream_openai(
 	cancel: &Arc<AtomicBool>,
 	tx: &UnboundedSender<ProviderEvent>,
 ) -> Result<(), String> {
-	let body = request_body(&config.model, config.agents_md.as_deref(), messages).to_string();
+	let body = request_body(
+		&config.model,
+		config.agents_md.as_deref(),
+		config.skills_catalog.as_deref(),
+		messages,
+	)
+	.to_string();
 	let url = format!("{}/chat/completions", config.base_url.trim_end_matches('/'));
 	let agent: ureq::Agent = ureq::Agent::config_builder()
 		.http_status_as_error(false)
@@ -521,6 +555,7 @@ mod tests {
 			api_key: "test-key".into(),
 			model: "test-model".into(),
 			agents_md: None,
+			skills_catalog: None,
 		});
 		let cancel = Arc::new(AtomicBool::new(false));
 		let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
@@ -610,7 +645,7 @@ mod tests {
 				content: "data".into(),
 			},
 		];
-		let body = request_body("test-model", None, &messages);
+		let body = request_body("test-model", None, None, &messages);
 		assert_eq!(body["model"], "test-model");
 		assert_eq!(body["stream"], true);
 		assert_eq!(body["messages"][0]["role"], "system");
@@ -619,12 +654,36 @@ mod tests {
 			"read_file"
 		);
 		assert_eq!(body["messages"][3]["tool_call_id"], "c1");
-		assert_eq!(body["tools"].as_array().unwrap().len(), 5);
+		assert_eq!(body["tools"].as_array().unwrap().len(), 6);
+		assert!(
+			body["tools"]
+				.as_array()
+				.unwrap()
+				.iter()
+				.any(|tool| tool["function"]["name"] == "read_skill")
+		);
 
 		// The workspace's AGENTS.md is appended to the system message.
-		let with_agents = request_body("test-model", Some("Always run the tests."), &messages);
+		let with_agents =
+			request_body("test-model", Some("Always run the tests."), None, &messages);
 		let system = with_agents["messages"][0]["content"].as_str().unwrap();
 		assert!(system.contains("Always run the tests."), "{system}");
 		assert!(system.contains("# AGENTS.md"), "{system}");
+
+		// The skill catalog follows AGENTS.md in the system message.
+		let with_skills = request_body(
+			"test-model",
+			Some("Always run the tests."),
+			Some("# Skills\n\n<available_skills></available_skills>"),
+			&messages,
+		);
+		let system = with_skills["messages"][0]["content"].as_str().unwrap();
+		let agents_at = system.find("# AGENTS.md").unwrap();
+		let skills_at = system.find("# Skills").unwrap();
+		assert!(agents_at < skills_at, "{system}");
+		assert!(
+			system.contains("<available_skills></available_skills>"),
+			"{system}"
+		);
 	}
 }

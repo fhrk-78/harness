@@ -25,11 +25,19 @@
 |---|---|---|
 | `list_files` | `path?` | 自動実行。`.git` / `target` / `.nsh` / `node_modules` は除外、最大 200 件 |
 | `read_file` | `path` | 自動実行（20,000 文字で切り詰め） |
+| `read_skill` | `name`, `path?` | 自動実行。スキルカタログの `name` の `SKILL.md`（既定）または同梱ファイル（`path` はスキルフォルダ相対）を読む。フォルダ外への `..`・絶対パス・シンボリックリンク逸脱は拒否、20,000 文字で切り詰め |
 | `write_file` | `path`, `content` | 提案を作成（要承認） |
 | `replace_in_file` | `path`, `old_text`, `new_text` | 提案を作成（要承認）。`old_text` は一意に一致すること |
 | `run_command` | `command` | 提案を作成（要承認）。ワークスペースルートで `cmd /C`（非 Windows は `sh -c`）、120 秒タイムアウト、stdout/stderr は各 8,000 文字で切り詰め |
 
 ツール定義は `agent::openai::tool_specs()` に集約している。新しいツールを追加したら `tool_specs()`、`Controller::handle_tool_calls`、`src/ui/widgets.rs` の `tool_icon` を更新する。
+
+## スキル（`.agents/skills`）
+
+- 探索場所はユーザーフォルダの `~/.agents/skills/<name>/SKILL.md` とワークスペースの `.agents/skills/<name>/SKILL.md`（`src/skills.rs`）。`Controller::active_provider` が毎ターン探索し、`# Skills` カタログとしてモデルに渡す
+- 有効なスキルは frontmatter の `name`（小文字英数字とハイフン、64 文字以内、フォルダ名と一致）と `description` を持つものだけ。同名はワークスペース側を優先する
+- エージェントは読み取り専用ツール `read_skill` で `SKILL.md` や同梱ファイルを読む。`path` はスキルフォルダ内に正規化後も収まることを確認する（ワークスペース外のユーザースキルも読めるが、スキルフォルダ外へは出られない）
+- `read_skill` は読み取り専用なので承認なしで自動実行してよい
 
 ## パス安全性
 

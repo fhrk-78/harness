@@ -4,12 +4,13 @@
 //! module). The UI lives in [`ui`]: `controller` holds all state and
 //! actions, and `sidebar` / `chat` / `review` / `register_dialog` draw each
 //! region. The agent layer (`agent`), provider profiles (`providers`),
-//! session storage (`session`) and workspace (`workspace`) do not depend on
-//! NSH.
+//! session storage (`session`), skills (`skills`) and workspace
+//! (`workspace`) do not depend on NSH.
 
 mod agent;
 mod providers;
 mod session;
+mod skills;
 pub mod storage;
 mod ui;
 mod workspace;

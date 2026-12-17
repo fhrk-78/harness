@@ -12,14 +12,19 @@ use std::path::PathBuf;
 /// The directory name under the user's home used for `nsh.json` `"dataDir"`.
 pub const DATA_DIR_NAME: &str = ".fhrk78-harness";
 
+/// The user's home directory (`USERPROFILE` on Windows, else `HOME`).
+pub fn home_dir() -> Option<PathBuf> {
+	std::env::var_os("USERPROFILE")
+		.filter(|value| !value.is_empty())
+		.or_else(|| std::env::var_os("HOME").filter(|value| !value.is_empty()))
+		.map(PathBuf::from)
+}
+
 /// Resolves `~/.fhrk78-harness` for the native runner (`cargo run`), so it
 /// uses the same data directory as `nsh run` (which reads `nsh.json`).
 /// Headless tests keep `data_dir()` as `None` and do not touch this path.
 pub fn default_data_dir() -> Option<PathBuf> {
-	let home = std::env::var_os("USERPROFILE")
-		.filter(|value| !value.is_empty())
-		.or_else(|| std::env::var_os("HOME").filter(|value| !value.is_empty()))?;
-	Some(PathBuf::from(home).join(DATA_DIR_NAME))
+	Some(home_dir()?.join(DATA_DIR_NAME))
 }
 
 #[cfg(test)]

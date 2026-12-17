@@ -137,10 +137,12 @@ if (settingsButton) {
 - ヘッドレスエンジンでは `data_dir()` が `None`。セッション/`providers.json` の保存はテスト間で共有されない
 - `nsh.json` の `capabilities`（`homeDir` と `${homeDir}` の fs read/write）は、テストが `fs/promises` で一時ワークスペースを作るためのもの。Rust 側のファイルアクセスは capability の対象外
 - 実アプリの保存先は `~/.fhrk78-harness`（`nsh.json` の `dataDir`、`src/storage.rs`）。ヘッドレスでは `data_dir()` が `None` だが、セッションの一覧・切替はインメモリで動く
+- スキル（`~/.agents/skills` / ワークスペースの `.agents/skills`）の探索は `src/skills.rs` の `SkillCatalog`。単体テストは一時フォルダを渡して検証し、実ユーザーのホームには依存しない。E2E の Mock はプロンプトを使わないため、テスト環境の実スキルの有無で結果が変わらない
 - ヘッドレステストではプロバイダの選択状態は既定で Mock（`selected_provider = None` + `mock_available`）。実アプリでは未選択が既定で、送信時にプロバイダ選択エラーになる。環境変数 `OPENAI_API_KEY` があっても Mock 前提のテストには影響しない
 - ビルドがデバッグだと、チャットの自動スクロール effect により
   `a signal was written in an effect...` の警告がテストログに出ることがある（テスト結果には影響しない）
 - テスト環境では実際の OpenAPI などネットワークに繋がない。`fetch_models` 等の挙動をテストするときは既存の単体テスト（ローカル TCP サーバー）を真似する
+- スキル探索・カタログ注入・`read_skill` は `src/skills.rs` と `agent::openai` / `agent::responses` の単体テストで確認する。E2E は Mock のためスキル本文を消費しない
 
 ## 典型的なテスト失敗と対処
 
@@ -160,6 +162,7 @@ if (settingsButton) {
 | 追加/変更した E2E、`test_id` 一覧、テスト環境の注意、Mock の仕様 | `docs/testing.md` |
 | 新しいモジュール（`src/ui/<name>.rs` など）、依存の向き、非同期の注意 | `docs/architecture.md` |
 | プロバイダの登録/編集/削除、モデル切替、API 仕様、ダイアログ実装メモ | `docs/providers.md` |
+| ツール語彙・スキル（`.agents/skills`, `read_skill`）・パス安全性・承認フロー | `docs/tools-and-safety.md` |
 | ユーザーに見える機能・使い方・制限・ロードマップ | `docs/overview.md` |
 | エージェント向けの作業ルール・必読ドキュメント表 | `AGENTS.md` |
 

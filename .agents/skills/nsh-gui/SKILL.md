@@ -101,6 +101,7 @@ cargo test                             # UI 以外の純 Rust の単体テスト
 | プロバイダ UI・API・登録/編集/削除の挙動 | `docs/providers.md` |
 | ユーザーに見える機能・使い方・制限 | `docs/overview.md` |
 | エージェント向けの作業ルール自体 | `AGENTS.md` |
+| ツール語彙・`read_skill`・スキル探索・パス安全性 | `docs/tools-and-safety.md` |
 
 ## 仕上げのチェックリスト
 

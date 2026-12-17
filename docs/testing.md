@@ -17,11 +17,12 @@ cargo run          # Win32 バックエンドで直接起動
 ## 単体テスト（`cargo test`）
 
 - `workspace.rs`: パス検証・適用・競合・拒否、`AGENTS.md` の読み込み、コマンド実行・終了コード・タイムアウト
-- `agent::openai`: SSE チャンク解析、ツール呼び出し断片の結合、リクエスト生成（`AGENTS.md` の system メッセージへの追記を含む）、ローカル互換サーバーとのストリーミング、`/models` の解析と取得
-- `agent::responses`: リクエストの input 変換、`AGENTS.md` の instructions への追記、SSE イベント蓄積、エラーイベント、ローカル互換サーバーとのストリーミング
+- `skills.rs`: `~/.agents/skills` とワークスペースの `.agents/skills` からの探索、frontmatter 解析、無効スキルのスキップ、ワークスペース優先の上書き、カタログ生成、`read_skill` の読み込みとフォルダ外参照の拒否
+- `agent::openai`: SSE チャンク解析、ツール呼び出し断片の結合、リクエスト生成（`AGENTS.md` とスキルカタログの system メッセージへの追記を含む）、ローカル互換サーバーとのストリーミング、`/models` の解析と取得
+- `agent::responses`: リクエストの input 変換、`AGENTS.md` とスキルカタログの instructions への追記、SSE イベント蓄積、エラーイベント、ローカル互換サーバーとのストリーミング
 - `providers.rs`: モデル文字列パース、フォーム検証、upsert/remove、`resolve_model`、保存/復元、旧形式（`api` なし）のデフォルト
 - `session.rs`: 複数セッションとフォルダ対応（`sessions/index.json`）の保存・復元、旧 `session.json` からの移行、不正ID・破損ファイルの扱い、タイトル生成
-- `storage.rs`: `default_data_dir()` は `%USERPROFILE%` / `$HOME` 配下の `.fhrk78-harness` を返す（`nsh.json` の `dataDir` と同じパス）
+- `storage.rs`: `home_dir()`（`USERPROFILE` → `HOME`）と `default_data_dir()` が `%USERPROFILE%` / `$HOME` 配下の `.fhrk78-harness` を返す（`nsh.json` の `dataDir` と同じパス）
 
 ## E2E テスト（`App.test.tsx`）
 
@@ -44,6 +45,7 @@ cargo run          # Win32 バックエンドで直接起動
 - `nsh.json` の `capabilities`（`homeDir` と `${homeDir}` の fs read/write）は `App.test.tsx` が `fs/promises` で一時ワークスペースを作るためのもの。Rust 側のファイルアクセスは capability の対象外（ゲートされない）
 - `data_dir()` はヘッドレスでは `None` なので、セッション/プロバイダの永続化はテストに影響しない
 - ヘッドレスの既定は Mock（`selected_provider = None` + `mock_available`）。環境変数に `OPENAI_API_KEY` があっても Mock 前提の既存テストは影響を受けない
+- 実プロバイダ送信時のみ `~/.agents/skills` とワークスペースの `.agents/skills` が読まれる（Mock はプロンプトやスキルを使わない）。スキル探索は `skills.rs` の単体テストで一時フォルダを使って検証する
 
 ## Mock プロバイダ（決定論的・ヘッドレステスト専用）
 

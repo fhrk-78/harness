@@ -42,6 +42,7 @@ pub(super) fn tool_icon(name: &str) -> Icon {
 		"write_file" | "replace_in_file" => Tabler::FilePlus,
 		"run_command" => Tabler::Terminal,
 		"read_file" => Tabler::FileText,
+		"read_skill" => Tabler::Book,
 		"list_files" => Tabler::Folder,
 		_ => Tabler::Code,
 	}

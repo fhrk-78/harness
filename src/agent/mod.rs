@@ -71,4 +71,7 @@ pub struct ProviderConfig {
 	/// The workspace's `AGENTS.md` instructions, appended to the system
 	/// prompt (`None` when the workspace has no `AGENTS.md`).
 	pub agents_md: Option<String>,
+	/// The `# Skills` catalog section (user + workspace skills), appended to
+	/// the system prompt (`None` when no skills are available).
+	pub skills_catalog: Option<String>,
 }

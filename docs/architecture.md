@@ -22,6 +22,7 @@ src/
     responses.rs        # OpenAI 互換 Responses API アダプタ（/responses、SSE イベントの蓄積）
   storage.rs            # 半永続保存ディレクトリ `~/.fhrk78-harness` の解決（main.rs 用、NSH 非依存）
   providers.rs          # ProviderProfile の登録・検証・providers.json 保存、環境変数シード（NSH 非依存）
+  skills.rs             # ~/.agents/skills とワークスペースの .agents/skills の探索・frontmatter 解析・カタログ生成・read_skill 用の読み込み（NSH 非依存）
   workspace.rs          # パス検証、読み書き、ChangeProposal、適用・競合検出、コマンド実行（NSH 非依存）
   session.rs            # セッションの保存・復元（sessions/index.json + sessions/<id>.json、旧 session.json 移行、NSH 非依存）
 App.test.tsx            # ヘッドレステスト（nsh test）
@@ -31,7 +32,7 @@ AGENTS.md               # エージェント向けの入口（読むべき docs 
 
 ## 依存の向きと可視性
 
-- `agent/`・`storage.rs`・`providers.rs`・`workspace.rs`・`session.rs` は NSH UI に依存させない（`cargo test` で検証するため）
+- `agent/`・`skills.rs`・`storage.rs`・`providers.rs`・`workspace.rs`・`session.rs` は NSH UI に依存させない（`cargo test` で検証するため）
 - `ui/controller.rs` は状態とアクションだけを持ち、NSH のウィジェット（`button` / `input` / `diff_view` など）は描画しない。各 view モジュールは `Controller` のシグナルを読み、`pub(super)` のアクションメソッドを呼ぶ
 - `Controller` のフィールドと UI から使うメソッドは `pub(super)`（`ui` サブツリー内で共有）、`Controller::new` と `ui::shell` は `pub(crate)`（`lib.rs` から利用）
 - UI（`src/ui/`）は `Controller` 経由で状態を更新し、プロバイダ固有の型を持ち込まない
@@ -53,6 +54,7 @@ UI とコアは `AgentProvider` trait と共通イベント（`TextDelta` / `Too
 - プロバイダのターンは「テキスト差分 → `ToolCalls` か `Done` か `Error`」。ツール呼び出し後は承認/読み取り結果を `Tool` メッセージとして追加し、すべて決着したら次のターンを自動で開始する
 - 各アダプタは `stream_turn(&self, messages, cancel, tx)` を実装し、専用スレッドでブロッキング I/O を行いながら `tokio::sync::mpsc::UnboundedSender<ProviderEvent>` にイベントを送る
 - ワークスペース直下の `AGENTS.md` は `Controller::active_provider` が毎ターン読み込み（`Workspace::agents_md`、20,000 文字で切り詰め）、`ProviderConfig::agents_md` として両アダプタのシステムプロンプト末尾に追記する（[providers.md](providers.md) 参照）
+- スキルも `Controller::active_provider` が毎ターン探索する（`SkillCatalog::discover`）。`~/.agents/skills/<name>/SKILL.md` とワークスペースの `.agents/skills/<name>/SKILL.md` を読み、`# Skills` セクションを `ProviderConfig::skills_catalog` として `AGENTS.md` の後に追記する。本文の読み込みは `read_skill` ツールが `SkillCatalog::read` で行う（[tools-and-safety.md](tools-and-safety.md) 参照）
 
 ## 非同期・スレッドモデルと NSH の作法（`src/ui/`）
 

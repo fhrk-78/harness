@@ -66,8 +66,14 @@ fn tools() -> Value {
 }
 
 /// Builds the Responses API request body, with `agents_md` (the workspace's
-/// `AGENTS.md`) appended to `instructions` when present.
-pub fn request_body(model: &str, agents_md: Option<&str>, messages: &[ProviderMessage]) -> Value {
+/// `AGENTS.md`) and `skills_catalog` (available skills) appended to
+/// `instructions` when present.
+pub fn request_body(
+	model: &str,
+	agents_md: Option<&str>,
+	skills_catalog: Option<&str>,
+	messages: &[ProviderMessage],
+) -> Value {
 	let mut input = Vec::new();
 	for message in messages {
 		match message {
@@ -101,7 +107,7 @@ pub fn request_body(model: &str, agents_md: Option<&str>, messages: &[ProviderMe
 	}
 	json!({
 		"model": model,
-		"instructions": system_prompt(agents_md),
+		"instructions": system_prompt(agents_md, skills_catalog),
 		"input": input,
 		"tools": tools(),
 		"stream": true,
@@ -114,7 +120,13 @@ fn stream_responses(
 	cancel: &Arc<AtomicBool>,
 	tx: &UnboundedSender<ProviderEvent>,
 ) -> Result<(), String> {
-	let body = request_body(&config.model, config.agents_md.as_deref(), messages).to_string();
+	let body = request_body(
+		&config.model,
+		config.agents_md.as_deref(),
+		config.skills_catalog.as_deref(),
+		messages,
+	)
+	.to_string();
 	let url = format!("{}/responses", config.base_url.trim_end_matches('/'));
 	let agent: ureq::Agent = ureq::Agent::config_builder()
 		.http_status_as_error(false)
@@ -373,7 +385,7 @@ mod tests {
 				content: "data".into(),
 			},
 		];
-		let body = request_body("test-model", None, &messages);
+		let body = request_body("test-model", None, None, &messages);
 		assert_eq!(body["model"], "test-model");
 		assert_eq!(body["stream"], true);
 		assert!(body["instructions"].as_str().is_some());
@@ -385,13 +397,37 @@ mod tests {
 		assert_eq!(body["input"][3]["output"], "data");
 		assert_eq!(body["tools"][0]["type"], "function");
 		assert_eq!(body["tools"][0]["name"], "list_files");
-		assert_eq!(body["tools"].as_array().unwrap().len(), 5);
+		assert_eq!(body["tools"].as_array().unwrap().len(), 6);
+		assert!(
+			body["tools"]
+				.as_array()
+				.unwrap()
+				.iter()
+				.any(|tool| tool["name"] == "read_skill")
+		);
 
 		// The workspace's AGENTS.md is appended to the instructions.
-		let with_agents = request_body("test-model", Some("Follow AGENTS.md."), &messages);
+		let with_agents = request_body("test-model", Some("Follow AGENTS.md."), None, &messages);
 		let instructions = with_agents["instructions"].as_str().unwrap();
 		assert!(instructions.contains("Follow AGENTS.md."), "{instructions}");
 		assert!(instructions.contains("# AGENTS.md"), "{instructions}");
+
+		// The skill catalog follows AGENTS.md in the instructions.
+		let with_skills = request_body(
+			"test-model",
+			Some("Follow AGENTS.md."),
+			Some("# Skills\n\n<available_skills></available_skills>"),
+			&messages,
+		);
+		let instructions = with_skills["instructions"].as_str().unwrap();
+		assert!(
+			instructions.find("# AGENTS.md") < instructions.find("# Skills"),
+			"{instructions}"
+		);
+		assert!(
+			instructions.contains("<available_skills></available_skills>"),
+			"{instructions}"
+		);
 	}
 
 	#[test]
@@ -500,6 +536,7 @@ mod tests {
 			api_key: "test-key".into(),
 			model: "test-model".into(),
 			agents_md: None,
+			skills_catalog: None,
 		});
 		let cancel = Arc::new(AtomicBool::new(false));
 		let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
