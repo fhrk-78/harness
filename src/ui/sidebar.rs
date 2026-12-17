@@ -63,7 +63,7 @@ pub(super) fn sidebar(ctrl: &Controller) -> impl IntoElement {
 										.text_color(move || theme().primary),
 								)
 								.child(
-									text("harness")
+									text("fhrk-78/harness")
 										.text_size(px(20.0))
 										.font_weight(FontWeight::SEMIBOLD),
 								),
@@ -152,8 +152,8 @@ pub(super) fn sidebar(ctrl: &Controller) -> impl IntoElement {
 									"provider-mock",
 								));
 								for (index, profile) in profiles.iter().enumerate() {
-									let delete_ctrl = ctrl.clone();
-									let delete_name = profile.name.clone();
+									let edit_ctrl = ctrl.clone();
+									let edit_name = profile.name.clone();
 									column = column.child(
 										view()
 											.flex_row()
@@ -167,7 +167,7 @@ pub(super) fn sidebar(ctrl: &Controller) -> impl IntoElement {
 											)))
 											.child(
 												button()
-													.test_id(&format!("delete-provider-{index}"))
+													.test_id(&format!("edit-provider-{index}"))
 													.px_2()
 													.py_2()
 													.rounded_md()
@@ -175,10 +175,10 @@ pub(super) fn sidebar(ctrl: &Controller) -> impl IntoElement {
 													.border_color(move || theme().border)
 													.bg(move || theme().card)
 													.on_press(move || {
-														delete_ctrl.remove_provider(&delete_name)
+														edit_ctrl.open_edit(&edit_name)
 													})
 													.child(
-														labeled_icon(Tabler::Trash, "削除")
+														labeled_icon(Tabler::Pencil, "編集")
 															.size(px(14.0))
 															.text_color(move || {
 																theme().muted_foreground
@@ -198,10 +198,11 @@ pub(super) fn sidebar(ctrl: &Controller) -> impl IntoElement {
 								});
 								let summary = match profile {
 									Some(profile) => format!(
-										"{} / {}\n{}",
+										"{} / {}\n{} · {}",
 										profile.name,
 										ctrl.selected_model.get(),
-										profile.base_url
+										profile.base_url,
+										profile.api.label()
 									),
 									None => "テスト・デモ用の応答を返します".to_string(),
 								};

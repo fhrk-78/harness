@@ -1,11 +1,12 @@
-# harness
+# fhrk-78/harness
 
 AI コーディングエージェントとチャットし、ファイル変更を**差分で確認・承認してから適用**できるデスクトップアプリです。Rust + [NSH](https://nsh.dev) で書かれており、UI は Rust（`src/lib.rs` の `App`）です。
 
 現在は **Windows 向け MVP** として、以下を実装しています。
 
-- OpenAI 互換 API（Chat Completions / SSE ストリーミング / ツール呼び出し）によるチャット
-- プロバイダの複数登録（名前 / ベース URL / トークン / モデル名の配列）と、プロバイダ・モデルの実行時切替
+- OpenAI 互換 API（**Chat Completions** と **Responses API** をプロバイダごとに選択可能、SSE ストリーミング / ツール呼び出し）によるチャット
+- プロバイダの複数登録（名前 / ベース URL / トークン / モデル名の配列 / API の種類）と、プロバイダ・モデルの実行時切替
+- プロバイダの編集・削除（削除は確認ダイアログ付き）
 - ストリーミング表示（Markdown として描画）と自動スクロール
 - ワークスペース（フォルダ）の選択とオープン
 - エージェントのファイル変更提案を `DiffView` で表示し、承認して適用 / 拒否
@@ -37,9 +38,11 @@ cargo run     # Win32 バックエンドで直接起動
 | ベース URL | `http://` または `https://` で始まる URL。`{base}/chat/completions` に POST します |
 | トークン | `Authorization: Bearer <token>` に使うトークン。ローカルサーバーなど不要なら空で可 |
 | モデル名 | カンマまたは改行区切りのモデル名（例: `gpt-4o-mini, gpt-4o`）。重複は除去されます。右の「モデルを取得」で `GET {ベースURL}/models` から自動入力できます |
+| API の種類 | **Chat Completions**（`/chat/completions`）または **Responses API**（`/responses`） |
 
 - 「モデルを取得」はベース URL とトークンを使って OpenAI 互換の `/models` エンドポイントに問い合わせ、返ってきたモデル ID を並べ替えてモデル名欄に反映します（対応していないサーバーでは手入力してください）
-- 同じ名前で再登録すると上書き、各プロバイダ右のゴミ箱ボタンで削除できます
+- 同じ名前で再登録すると上書き。各プロバイダ右の鉛筆ボタンで編集ダイアログを開き、内容の変更や削除ができます
+- 編集ダイアログの「削除」を押すと確認ダイアログが開き、「削除する」を選んだ場合だけ削除されます。削除したプロバイダが選択中だった場合は Mock に戻ります
 - 登録したプロバイダはサイドバーに並び、クリックで切り替えられます
 - プロバイダを選ぶと「モデル」欄にそのプロバイダのモデルが並び、クリックで送信に使うモデルを切り替えられます
 - 選択中のプロバイダとモデルは `名前 / モデル` として表示されます。別プロバイダへ切り替えたとき、直前のモデルが切り替え先にも存在すれば維持し、なければ先頭のモデルになります
@@ -95,7 +98,8 @@ src/
   ui/widgets.rs         # 共通ヘルパー（アイコン付きラベル、ステータス表示など）
   agent/mod.rs          # プロバイダ非依存の型・AgentProvider trait・設定
   agent/mock.rs         # MockProvider
-  agent/openai.rs       # OpenAI 互換 API アダプタ（SSE ストリーミング、tools）
+  agent/openai.rs       # OpenAI 互換 Chat Completions アダプタ（SSE ストリーミング、tools、/models 取得）
+  agent/responses.rs    # OpenAI 互換 Responses API アダプタ（/responses、SSE ストリーミング、function tools）
   providers.rs          # プロバイダ登録（名前 / ベースURL / トークン / モデル配列）と providers.json
   workspace.rs          # パス検証、読み書き、ChangeProposal、適用・競合検出、コマンド実行
   session.rs            # セッションの保存・復元（data_dir/session.json）
@@ -104,7 +108,7 @@ App.test.tsx            # ヘッドレス E2E テスト（nsh test）
 
 - **プロバイダ非依存**: UI とコアは `AgentProvider` trait と共通イベント（`TextDelta` / `ToolCalls` / `Done` / `Error`）だけを扱います。新しいバックエンドはアダプタを追加するだけです
 - **提案 → 承認 → 適用**: エージェントのファイル変更・コマンド実行は提案として保留され、承認されるまで実行されません。ファイルのパスはワークスペース内に正規化され、`..` や絶対パスは拒否されます
-- **API 仕様**: OpenAI 互換プロバイダは **Chat Completions API**（`POST {ベースURL}/chat/completions`、`stream: true`、SSE、function tools）を使います。OpenAI の **Responses API**（`/responses`）ではありません。モデル一覧のみ `GET {ベースURL}/models` を使います
+- **API 仕様**: プロバイダごとに **Chat Completions API**（`POST {ベースURL}/chat/completions`）か **Responses API**（`POST {ベースURL}/responses`）を選べます。どちらも `stream: true` の SSE と function tools を使い、モデル一覧は共通で `GET {ベースURL}/models` を使います
 - **ツール**: `list_files` / `read_file` は自動実行、`write_file` / `replace_in_file` / `run_command` は承認待ちの提案になります
 - **非同期**: HTTP と SSE の読み取り、コマンド実行は専用スレッドで行い、イベントをチャネル経由で UI スレッド（NSH エンジン）に渡してシグナルを更新します
 

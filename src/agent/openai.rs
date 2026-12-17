@@ -12,7 +12,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use super::{AgentProvider, ProviderConfig, ProviderEvent, ProviderMessage, ToolCall};
 
-const SYSTEM_PROMPT: &str = "You are a coding agent working in the user's open workspace. \
+pub(crate) const SYSTEM_PROMPT: &str = "You are a coding agent working in the user's open workspace. \
 Use the tools to inspect and change files; every path is relative to the workspace root. \
 Changes made with write_file or replace_in_file are only proposals: the user must approve them \
 before they are written, and you receive the result as the tool output. \
@@ -101,87 +101,87 @@ pub fn request_body(model: &str, messages: &[ProviderMessage]) -> Value {
 	})
 }
 
-/// The function tools every OpenAI-compatible model is offered.
-fn tools() -> Value {
+/// The function tools every OpenAI-compatible model is offered, in the flat
+/// shape (name, description, parameters); each API wraps them as it needs.
+pub(crate) fn tool_specs() -> Value {
 	json!([
 		{
-			"type": "function",
-			"function": {
-				"name": "list_files",
-				"description": "Lists files in the workspace, up to 200 entries.",
-				"parameters": {
-					"type": "object",
-					"properties": {
-						"path": {
-							"type": "string",
-							"description": "Folder relative to the workspace root (omit for the root)."
-						}
+			"name": "list_files",
+			"description": "Lists files in the workspace, up to 200 entries.",
+			"parameters": {
+				"type": "object",
+				"properties": {
+					"path": {
+						"type": "string",
+						"description": "Folder relative to the workspace root (omit for the root)."
 					}
 				}
 			}
 		},
 		{
-			"type": "function",
-			"function": {
-				"name": "read_file",
-				"description": "Reads a text file from the workspace.",
-				"parameters": {
-					"type": "object",
-					"properties": {
-						"path": { "type": "string", "description": "Path relative to the workspace root." }
-					},
-					"required": ["path"]
-				}
+			"name": "read_file",
+			"description": "Reads a text file from the workspace.",
+			"parameters": {
+				"type": "object",
+				"properties": {
+					"path": { "type": "string", "description": "Path relative to the workspace root." }
+				},
+				"required": ["path"]
 			}
 		},
 		{
-			"type": "function",
-			"function": {
-				"name": "write_file",
-				"description": "Proposes creating or replacing a file with the given full content. The user must approve the change before it is written.",
-				"parameters": {
-					"type": "object",
-					"properties": {
-						"path": { "type": "string", "description": "Path relative to the workspace root." },
-						"content": { "type": "string", "description": "The file's full new content." }
-					},
-					"required": ["path", "content"]
-				}
+			"name": "write_file",
+			"description": "Proposes creating or replacing a file with the given full content. The user must approve the change before it is written.",
+			"parameters": {
+				"type": "object",
+				"properties": {
+					"path": { "type": "string", "description": "Path relative to the workspace root." },
+					"content": { "type": "string", "description": "The file's full new content." }
+				},
+				"required": ["path", "content"]
 			}
 		},
 		{
-			"type": "function",
-			"function": {
-				"name": "replace_in_file",
-				"description": "Proposes replacing one exact occurrence of old_text with new_text in an existing file. The user must approve the change before it is written.",
-				"parameters": {
-					"type": "object",
-					"properties": {
-						"path": { "type": "string", "description": "Path relative to the workspace root." },
-						"old_text": { "type": "string", "description": "The exact text to replace; it must occur exactly once." },
-						"new_text": { "type": "string", "description": "The replacement text." }
-					},
-					"required": ["path", "old_text", "new_text"]
-				}
+			"name": "replace_in_file",
+			"description": "Proposes replacing one exact occurrence of old_text with new_text in an existing file. The user must approve the change before it is written.",
+			"parameters": {
+				"type": "object",
+				"properties": {
+					"path": { "type": "string", "description": "Path relative to the workspace root." },
+					"old_text": { "type": "string", "description": "The exact text to replace; it must occur exactly once." },
+					"new_text": { "type": "string", "description": "The replacement text." }
+				},
+				"required": ["path", "old_text", "new_text"]
 			}
 		},
 		{
-			"type": "function",
-			"function": {
-				"name": "run_command",
-				"description": "Proposes running a shell command in the workspace root (cmd /C on Windows, sh -c elsewhere). The user must approve it before it runs; its exit code, stdout and stderr are returned.",
-				"parameters": {
-					"type": "object",
-					"properties": {
-						"command": { "type": "string", "description": "The command line to run." }
-					},
-					"required": ["command"]
-				}
+			"name": "run_command",
+			"description": "Proposes running a shell command in the workspace root (cmd /C on Windows, sh -c elsewhere). The user must approve it before it runs; its exit code, stdout and stderr are returned.",
+			"parameters": {
+				"type": "object",
+				"properties": {
+					"command": { "type": "string", "description": "The command line to run." }
+				},
+				"required": ["command"]
 			}
 		}
 	])
 }
 
+/// The Chat Completions tools: each spec nested under `function`.
+fn tools() -> Value {
+	Value::Array(
+		tool_specs()
+			.as_array()
+			.map(|specs| {
+				specs
+					.iter()
+					.map(|spec| json!({ "type": "function", "function": spec }))
+					.collect()
+			})
+			.unwrap_or_default(),
+	)
+}
 fn stream_openai(
 	config: &ProviderConfig,
 	messages: &[ProviderMessage],

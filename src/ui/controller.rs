@@ -10,7 +10,7 @@ use std::time::Duration;
 use nsh_core::prelude::*;
 
 use crate::agent::{self, AgentProvider, ProviderConfig, ProviderEvent, ProviderMessage, ToolCall};
-use crate::providers::{self, ProviderProfile};
+use crate::providers::{self, ApiFlavor, ProviderProfile};
 use crate::session;
 use crate::workspace::{ChangeProposal, CommandOutput, ProposalKind, ProposalStatus, Workspace};
 
@@ -31,6 +31,11 @@ pub(crate) struct Controller {
 	pub(super) show_register: Signal<bool>,
 	/// Whether the form is fetching the endpoint's model list.
 	pub(super) fetching_models: Signal<bool>,
+	/// The provider profile being edited (`None`: registering a new one).
+	pub(super) editing_provider: Signal<Option<String>>,
+	/// The provider profile awaiting delete confirmation.
+	pub(super) confirm_delete: Signal<Option<String>>,
+	pub(super) new_api: Signal<ApiFlavor>,
 	pub(super) new_name: Signal<String>,
 	pub(super) new_base_url: Signal<String>,
 	pub(super) new_token: Signal<String>,
@@ -66,6 +71,9 @@ impl Controller {
 			selected_model: signal(String::new()),
 			show_register: signal(false),
 			fetching_models: signal(false),
+			editing_provider: signal(None),
+			confirm_delete: signal(None),
+			new_api: signal(ApiFlavor::ChatCompletions),
 			new_name: signal(String::new()),
 			new_base_url: signal(String::new()),
 			new_token: signal(String::new()),
@@ -175,10 +183,99 @@ impl Controller {
 		self.save_session();
 	}
 
-	/// Opens the provider registration dialog with a clean error state.
+	/// Clears the provider registration form to a default new profile.
+	fn clear_provider_form(&self) {
+		self.new_name.set(String::new());
+		self.new_base_url.set(String::new());
+		self.new_token.set(String::new());
+		self.new_models.set(String::new());
+		self.new_api.set(ApiFlavor::ChatCompletions);
+	}
+
+	/// Opens the provider registration dialog for a new profile with an
+	/// empty form and a clean error state.
 	pub(super) fn open_register(&self) {
-		self.error.set(None);
+		batch(|| {
+			self.editing_provider.set(None);
+			self.confirm_delete.set(None);
+			self.clear_provider_form();
+			self.error.set(None);
+		});
 		self.show_register.set(true);
+	}
+
+	/// Opens the registration dialog in edit mode, filled with the profile
+	/// named `name`.
+	pub(super) fn open_edit(&self, name: &str) {
+		let profiles = self.profiles.get_untracked();
+		let Some(profile) = profiles.iter().find(|p| p.name == name) else {
+			return;
+		};
+		batch(|| {
+			self.editing_provider.set(Some(profile.name.clone()));
+			self.confirm_delete.set(None);
+			self.new_name.set(profile.name.clone());
+			self.new_base_url.set(profile.base_url.clone());
+			self.new_token.set(profile.token.clone());
+			self.new_models.set(profile.models.join(", "));
+			self.new_api.set(profile.api);
+			self.error.set(None);
+		});
+		self.show_register.set(true);
+	}
+
+	/// Asks to delete the profile being edited: closes the edit dialog and
+	/// opens the confirmation dialog.
+	pub(super) fn ask_delete_provider(&self) {
+		let Some(name) = self.editing_provider.get_untracked() else {
+			return;
+		};
+		batch(|| {
+			self.confirm_delete.set(Some(name));
+			self.error.set(None);
+		});
+		self.show_register.set(false);
+	}
+
+	/// Cancels the delete confirmation and returns to the edit dialog with
+	/// the form as it was.
+	pub(super) fn cancel_delete_provider(&self) {
+		batch(|| {
+			self.confirm_delete.set(None);
+			self.error.set(None);
+		});
+		if self.editing_provider.get_untracked().is_some() {
+			self.show_register.set(true);
+		}
+	}
+
+	/// Confirms deleting the profile, falling back to Mock if it was
+	/// selected, and closes both dialogs.
+	pub(super) fn confirm_delete_provider(&self) {
+		let Some(name) = self.confirm_delete.get_untracked() else {
+			return;
+		};
+		let mut list = self.profiles.get_untracked();
+		let removed = providers::remove(&mut list, &name);
+		let was_selected = self.selected_provider.get_untracked().as_deref() == Some(name.as_str());
+		batch(|| {
+			if removed {
+				self.profiles.set(list);
+				if was_selected {
+					self.selected_provider.set(None);
+					self.selected_model.set(String::new());
+				}
+			}
+			self.confirm_delete.set(None);
+			self.editing_provider.set(None);
+			self.show_register.set(false);
+			self.clear_provider_form();
+			self.error.set(None);
+		});
+		if removed {
+			self.save_profiles();
+			self.save_session();
+		}
 	}
 
 	/// Fetches the model ids from the form's base URL and token
@@ -235,33 +332,75 @@ impl Controller {
 		});
 	}
 
-	/// Closes the provider registration dialog.
+	/// Closes the provider registration dialog, discarding the form.
 	pub(super) fn close_register(&self) {
-		self.show_register.set(false);
-		self.error.set(None);
+		batch(|| {
+			self.show_register.set(false);
+			self.editing_provider.set(None);
+			self.confirm_delete.set(None);
+			self.clear_provider_form();
+			self.error.set(None);
+		});
 	}
 
-	/// Registers (or updates) a provider profile from the form, selects it
-	/// and saves the profiles. Closes the dialog on success.
+	/// Registers a new provider profile (or saves the edited one) from the
+	/// form, updates the selection and saves the profiles. Closes the dialog
+	/// on success.
 	pub(super) fn register_provider(&self) {
 		let name = self.new_name.get_untracked();
 		let base_url = self.new_base_url.get_untracked();
 		let token = self.new_token.get_untracked();
 		let models = self.new_models.get_untracked();
-		match providers::profile_from_form(&name, &base_url, &token, &models) {
+		let api = self.new_api.get_untracked();
+		match providers::profile_from_form(&name, &base_url, &token, &models, api) {
 			Ok(profile) => {
+				let editing = self.editing_provider.get_untracked();
 				let mut list = self.profiles.get_untracked();
-				providers::upsert(&mut list, profile.clone());
-				let default_model = profile.models.first().cloned().unwrap_or_default();
+				if let Some(old_name) = &editing {
+					let renamed = !old_name.eq_ignore_ascii_case(&profile.name);
+					if renamed
+						&& list
+							.iter()
+							.any(|p| p.name.eq_ignore_ascii_case(&profile.name))
+					{
+						self.error.set(Some(format!(
+							"「{}」は既に登録されています",
+							profile.name.trim()
+						)));
+						return;
+					}
+					// Replace in place so renaming keeps the provider's position.
+					if let Some(index) = list
+						.iter()
+						.position(|p| p.name.eq_ignore_ascii_case(old_name))
+					{
+						list[index] = profile.clone();
+					} else {
+						providers::upsert(&mut list, profile.clone());
+					}
+				} else {
+					providers::upsert(&mut list, profile.clone());
+				}
+				let selected = self.selected_provider.get_untracked();
+				let editing_selected = editing
+					.as_deref()
+					.is_some_and(|old_name| selected.as_deref() == Some(old_name));
 				batch(|| {
 					self.profiles.set(list);
-					self.selected_provider.set(Some(profile.name.clone()));
-					self.selected_model.set(default_model);
+					if editing_selected {
+						self.selected_provider.set(Some(profile.name.clone()));
+						let model = profile.resolve_model(&self.selected_model.get_untracked());
+						self.selected_model.set(model);
+					} else if editing.is_none() {
+						// A newly registered provider is selected with its first model.
+						self.selected_provider.set(Some(profile.name.clone()));
+						self.selected_model
+							.set(profile.models.first().cloned().unwrap_or_default());
+					}
 					self.show_register.set(false);
-					self.new_name.set(String::new());
-					self.new_base_url.set(String::new());
-					self.new_token.set(String::new());
-					self.new_models.set(String::new());
+					self.editing_provider.set(None);
+					self.confirm_delete.set(None);
+					self.clear_provider_form();
 					self.error.set(None);
 				});
 				self.save_profiles();
@@ -269,25 +408,6 @@ impl Controller {
 			}
 			Err(error) => self.error.set(Some(error)),
 		}
-	}
-
-	/// Removes the profile named `name`; if it was selected, falls back to
-	/// the built-in Mock provider.
-	pub(super) fn remove_provider(&self, name: &str) {
-		let mut list = self.profiles.get_untracked();
-		if !providers::remove(&mut list, name) {
-			return;
-		}
-		let was_selected = self.selected_provider.get_untracked().as_deref() == Some(name);
-		batch(|| {
-			self.profiles.set(list);
-			if was_selected {
-				self.selected_provider.set(None);
-				self.selected_model.set(String::new());
-			}
-		});
-		self.save_profiles();
-		self.save_session();
 	}
 
 	/// Builds the provider of the current selection.
@@ -301,13 +421,20 @@ impl Controller {
 					.find(|p| p.name == name)
 					.ok_or_else(|| format!("プロバイダが見つかりません: {name}"))?;
 				let model = profile.resolve_model(&self.selected_model.get_untracked());
-				Ok(Box::new(agent::openai::OpenAiProvider::new(
-					ProviderConfig {
-						base_url: profile.base_url.clone(),
-						api_key: profile.token.clone(),
-						model,
-					},
-				)))
+				let config = ProviderConfig {
+					base_url: profile.base_url.clone(),
+					api_key: profile.token.clone(),
+					model,
+				};
+				let provider: Box<dyn AgentProvider> = match profile.api {
+					ApiFlavor::ChatCompletions => {
+						Box::new(agent::openai::OpenAiProvider::new(config))
+					}
+					ApiFlavor::Responses => {
+						Box::new(agent::responses::ResponsesProvider::new(config))
+					}
+				};
+				Ok(provider)
 			}
 		}
 	}

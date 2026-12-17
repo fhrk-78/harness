@@ -1,6 +1,6 @@
 {
-  "name": "harness",
-  "id": "com.example.harness",
+  "name": "fhrk78-harness",
+  "id": "dev.hapichan.harness",
   "version": "1.0.0",
   "build": 1,
   "rust": ".",

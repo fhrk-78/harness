@@ -12,12 +12,34 @@ const FILE_NAME: &str = "providers.json";
 /// The name the built-in, key-less Mock provider uses in the UI.
 pub const MOCK_NAME: &str = "Mock";
 
-/// One registered provider: a set of name, base URL, token and model names.
+/// Which OpenAI API a provider speaks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ApiFlavor {
+	/// The Chat Completions API (`/chat/completions`).
+	#[default]
+	ChatCompletions,
+	/// The Responses API (`/responses`).
+	Responses,
+}
+
+impl ApiFlavor {
+	/// The label shown in the UI.
+	pub fn label(self) -> &'static str {
+		match self {
+			ApiFlavor::ChatCompletions => "Chat Completions",
+			ApiFlavor::Responses => "Responses API",
+		}
+	}
+}
+
+/// One registered provider: a set of name, base URL, token, API flavor and
+/// model names.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProviderProfile {
 	/// The unique display name; also the key the session stores.
 	pub name: String,
-	/// The base URL an OpenAI-compatible endpoint hangs `/chat/completions` on.
+	/// The base URL an OpenAI-compatible endpoint hangs its API paths on.
 	pub base_url: String,
 	/// The Bearer token; may be empty for a local endpoint that needs none.
 	#[serde(default)]
@@ -25,6 +47,10 @@ pub struct ProviderProfile {
 	/// The models the provider offers, in order.
 	#[serde(default)]
 	pub models: Vec<String>,
+	/// Which API the provider speaks; older `providers.json` files without
+	/// it default to Chat Completions.
+	#[serde(default)]
+	pub api: ApiFlavor,
 }
 
 impl ProviderProfile {
@@ -58,6 +84,7 @@ pub fn profile_from_form(
 	base_url: &str,
 	token: &str,
 	models: &str,
+	api: ApiFlavor,
 ) -> Result<ProviderProfile, String> {
 	let name = name.trim();
 	if name.is_empty() {
@@ -82,6 +109,7 @@ pub fn profile_from_form(
 		base_url,
 		token: token.trim().to_string(),
 		models,
+		api,
 	})
 }
 
@@ -123,6 +151,7 @@ pub fn seed_from_env() -> Vec<ProviderProfile> {
 			.to_string(),
 		token,
 		models: vec![env("OPENAI_MODEL").unwrap_or_else(|| "gpt-4o-mini".into())],
+		api: ApiFlavor::ChatCompletions,
 	}]
 }
 
@@ -176,31 +205,60 @@ mod tests {
 
 	#[test]
 	fn validates_the_registration_form() {
-		let profile =
-			profile_from_form(" Local ", " http://localhost:11434/v1/ ", " tok ", "m1, m2")
-				.unwrap();
+		let profile = profile_from_form(
+			" Local ",
+			" http://localhost:11434/v1/ ",
+			" tok ",
+			"m1, m2",
+			ApiFlavor::ChatCompletions,
+		)
+		.unwrap();
 		assert_eq!(profile.name, "Local");
 		assert_eq!(profile.base_url, "http://localhost:11434/v1");
 		assert_eq!(profile.token, "tok");
 		assert_eq!(profile.models, vec!["m1", "m2"]);
 
-		assert!(profile_from_form("", "https://x/v1", "", "m").is_err());
-		assert!(profile_from_form("mock", "https://x/v1", "", "m").is_err());
-		assert!(profile_from_form("A", "ftp://x", "", "m").is_err());
-		assert!(profile_from_form("A", "https://x/v1", "", " , ").is_err());
+		assert!(
+			profile_from_form("", "https://x/v1", "", "m", ApiFlavor::ChatCompletions).is_err()
+		);
+		assert!(
+			profile_from_form("mock", "https://x/v1", "", "m", ApiFlavor::ChatCompletions).is_err()
+		);
+		assert!(profile_from_form("A", "ftp://x", "", "m", ApiFlavor::ChatCompletions).is_err());
+		assert!(
+			profile_from_form("A", "https://x/v1", "", " , ", ApiFlavor::ChatCompletions).is_err()
+		);
 		// An empty token is allowed for local endpoints.
-		assert!(profile_from_form("Local", "http://localhost:1234/v1", "", "m").is_ok());
+		assert!(
+			profile_from_form(
+				"Local",
+				"http://localhost:1234/v1",
+				"",
+				"m",
+				ApiFlavor::ChatCompletions
+			)
+			.is_ok()
+		);
 	}
 
 	#[test]
 	fn upserts_by_name_and_removes() {
 		let mut profiles = Vec::new();
-		let first = profile_from_form("A", "https://a/v1", "", "m1").unwrap();
-		let second = profile_from_form("B", "https://b/v1", "", "m2").unwrap();
+		let first =
+			profile_from_form("A", "https://a/v1", "", "m1", ApiFlavor::ChatCompletions).unwrap();
+		let second =
+			profile_from_form("B", "https://b/v1", "", "m2", ApiFlavor::ChatCompletions).unwrap();
 		upsert(&mut profiles, first);
 		upsert(&mut profiles, second);
 		assert_eq!(profiles.len(), 2);
-		let updated = profile_from_form("a", "https://a2/v1", "t", "m1, m3").unwrap();
+		let updated = profile_from_form(
+			"a",
+			"https://a2/v1",
+			"t",
+			"m1, m3",
+			ApiFlavor::ChatCompletions,
+		)
+		.unwrap();
 		upsert(&mut profiles, updated);
 		assert_eq!(profiles.len(), 2);
 		assert_eq!(profiles[0].base_url, "https://a2/v1");
@@ -213,7 +271,14 @@ mod tests {
 
 	#[test]
 	fn resolves_the_model_to_use() {
-		let profile = profile_from_form("A", "https://a/v1", "", "m1, m2").unwrap();
+		let profile = profile_from_form(
+			"A",
+			"https://a/v1",
+			"",
+			"m1, m2",
+			ApiFlavor::ChatCompletions,
+		)
+		.unwrap();
 		assert_eq!(profile.resolve_model("m2"), "m2");
 		assert_eq!(profile.resolve_model("other"), "m1");
 		assert_eq!(profile.resolve_model(""), "m1");
@@ -223,9 +288,28 @@ mod tests {
 	fn round_trips_profiles() {
 		let dir = temp_dir("roundtrip");
 		assert!(load(&dir).is_empty());
-		let profiles = vec![profile_from_form("A", "https://a/v1", "tok", "m1, m2").unwrap()];
+		let profiles = vec![
+			profile_from_form(
+				"A",
+				"https://a/v1",
+				"tok",
+				"m1, m2",
+				ApiFlavor::ChatCompletions,
+			)
+			.unwrap(),
+			profile_from_form("R", "https://r/v1", "", "m1", ApiFlavor::Responses).unwrap(),
+		];
 		save(&dir, &profiles).unwrap();
 		assert_eq!(load(&dir), profiles);
+		// Old files without `api` default to Chat Completions.
+		std::fs::write(
+			path(&dir),
+			r#"[{"name":"Old","base_url":"https://o/v1","token":"","models":["m"]}]"#,
+		)
+		.unwrap();
+		let old = load(&dir);
+		assert_eq!(old.len(), 1);
+		assert_eq!(old[0].api, ApiFlavor::ChatCompletions);
 		std::fs::write(path(&dir), "not json").unwrap();
 		assert!(load(&dir).is_empty());
 		let _ = std::fs::remove_dir_all(&dir);

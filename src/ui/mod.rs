@@ -27,6 +27,7 @@ pub(crate) fn shell(ctrl: &Controller) -> impl IntoElement + use<> {
 		.child(sidebar::sidebar(ctrl))
 		.child(main_pane(ctrl))
 		.child(register_dialog::register_dialog(ctrl))
+		.child(register_dialog::confirm_delete_dialog(ctrl))
 }
 
 /// The middle column (chat) and the right review pane.

@@ -2,7 +2,7 @@
 
 ## このプロジェクトは何か
 
-**harness** は、AI コーディングエージェントと対話し、ファイル変更を差分で確認・承認してから適用するためのデスクトップ GUI アプリです。
+**fhrk-78/harness** は、AI コーディングエージェントと対話し、ファイル変更を差分で確認・承認してから適用するためのデスクトップ GUI アプリです。
 
 - 技術構成: Rust + [NSH](https://nsh.dev) 0.10.0（ネイティブ UI フレームワーク）
 - UI は **Rust 優先**（`src/lib.rs` の `App` コンポーネント）。TSX はテストと必要時のみ
@@ -40,19 +40,28 @@ cargo run          # Win32 バックエンドで直接起動
 - UI を変更したら `nsh check` と `nsh test` の両方を通す
 - ビルドが重い場合、`nsh check` 初回は数分かかることがある
 
+## ブランディング
+
+アプリの正式名称は **fhrk-78/harness**（ウィンドウタイトル `src/main.rs`、サイドバー `src/ui/sidebar.rs`、README / AGENTS の見出し）。`/` を含められない技術名・パッケージ名には **fhrk78-harness** を使う:
+
+- `Cargo.toml` の package name: `fhrk78-harness`（Rust のクレート識別子は `fhrk78_harness`、`src/main.rs` は `fhrk78_harness::App` を参照）
+- `nsh.json` の `"name"`: `fhrk78-harness`（`/` を含めると NSH がパッケージ名として使えず無視する）
+- native module 名（`src/lib.rs`）: `fhrk78-harness/native`
+
 ## プロバイダ登録とモデル切替
 
-プロバイダは「名前 / ベース URL / トークン / モデル名の配列」を1セットとする `ProviderProfile`（`src/providers.rs`）として複数登録できる。
+プロバイダは「名前 / ベース URL / トークン / モデル名の配列 / API の種類（`ApiFlavor`: `ChatCompletions` または `Responses`）」を1セットとする `ProviderProfile`（`src/providers.rs`）として複数登録できる。`providers.json` の旧形式（`api` なし）は `serde(default)` で `ChatCompletions` になる。
 
 - 保存先: `data_dir()/providers.json`（`providers::load` / `providers::save`）。`data_dir()` が `None` のヘッドレステストでは保存されない
-- 登録・上書き: サイドバーのフォーム（`profile_from_form`）→ `providers::upsert`（名前は大文字小文字を無視して同一視）。`Mock` は予約名
+- 登録・上書き: 登録ダイアログのフォーム（`profile_from_form`）→ `providers::upsert`（名前は大文字小文字を無視して同一視）。`Mock` は予約名
+- 編集: 一覧の鉛筆ボタン → `Controller::open_edit(name)` がフォームにプロファイルを読み込み `editing_provider` に元の名前を入れてダイアログを開く。保存時は同じ位置で置換（リネームしても並び順を保つ）。別の既存名へのリネームは拒否。選択中プロバイダを編集した場合、名前とモデル選択を追従させる（`resolve_model`）
+- 削除: 編集ダイアログの「削除」（`delete-provider`）→ `confirm_delete` に名前を入れて確認ダイアログへ。`cancel_delete_provider` で編集ダイアログに戻り、`confirm_delete_provider` で `providers::remove`。選択中のプロバイダを削除すると Mock に戻る
 - 検証: 名前必須 / ベース URL は `http://` か `https://` / モデルはカンマ・改行区切りで重複除去し1件以上 / トークンは空可（空なら `Authorization` ヘッダを付けない）
-- 削除: `providers::remove`。選択中のプロバイダを削除すると Mock に戻る
-- 状態: `Controller` は `profiles: Signal<Vec<ProviderProfile>>`、`selected_provider: Signal<Option<String>>`（`None` = 組み込み Mock）、`selected_model: Signal<String>` を持つ
+- 状態: `Controller` は `profiles: Signal<Vec<ProviderProfile>>`、`selected_provider: Signal<Option<String>>`（`None` = 組み込み Mock）、`selected_model: Signal<String>`、`editing_provider: Signal<Option<String>>`、`confirm_delete: Signal<Option<String>>`、`new_api: Signal<ApiFlavor>` を持つ
 - モデル解決: `ProviderProfile::resolve_model(preferred)` は、そのプロバイダが `preferred` を持つならそれを、なければ先頭のモデルを返す。プロバイダ切替時に直前のモデルが使えなければ先頭にフォールバックする
-- 送信時: `Controller::active_provider` が選択プロファイル + `selected_model` から `ProviderConfig { base_url, api_key, model }` を作り、`OpenAiProvider` か `MockProvider` を返す
+- 送信時: `Controller::active_provider` が選択プロファイル + `selected_model` から `ProviderConfig { base_url, api_key, model }` を作り、`profile.api` に応じて `agent::openai::OpenAiProvider`（Chat Completions）か `agent::responses::ResponsesProvider`（Responses API）を返す。Mock 選択時は `MockProvider`
 - モデル自動取得: 登録ダイアログの「モデルを取得」（`fetch-models`）→ `Controller::fetch_models` がバックグラウンドスレッドで `agent::openai::fetch_models(base_url, token)` を呼ぶ。`GET {base_url}/models` の `data[].id`（`models[].id` / `name` も可）をソート・重複除去してモデル名欄へカンマ区切りで反映。取得中は `fetching_models` シグナルで「取得中…」表示、エラーはダイアログ内に表示
-- **API 仕様**: `agent/openai.rs` は Chat Completions API（`/chat/completions` + SSE）のアダプタであり、OpenAI Responses API（`/responses`）ではない。モデル一覧だけ `GET /models` を使う
+- **API 仕様**: Chat Completions は `agent/openai.rs`（`POST /chat/completions`、`tools[].function` 形式、`data:` の delta を `choices[0].delta` から読む）、Responses API は `agent/responses.rs`（`POST /responses`、`instructions` + `input` 配列、フラットな `tools`、`function_call` / `function_call_output` アイテム、SSE の `response.output_text.delta` / `response.output_item.*` / `response.function_call_arguments.*` / `response.completed` を読む）。ツール定義は `agent::openai::tool_specs()` を共有し、各 API が自分の形に包む
 - 永続化: `session.json` に `selected_provider` と `selected_model` を保存。起動時にプロファイルが存在しなければ Mock にフォールバックし、モデルも `resolve_model` で補正する
 - トークンは `providers.json` に平文で保存される（ローカル PC 前提）。ログ・会話・`session.json` には書き出さない
 
@@ -84,7 +93,8 @@ src/
   agent/
     mod.rs            # プロバイダ非依存の型・trait・設定（NSH 非依存）
     mock.rs           # 決定論的 MockProvider（テスト・デモ用）
-    openai.rs         # OpenAI 互換 API アダプタ（ureq + SSE パース）
+    openai.rs         # OpenAI 互換 Chat Completions アダプタ（ureq + SSE パース、tool_specs、/models 取得）
+    responses.rs      # OpenAI 互換 Responses API アダプタ（/responses、SSE イベントの蓄積）
   providers.rs        # ProviderProfile の登録・検証・providers.json 保存、環境変数シード（NSH 非依存）
   workspace.rs        # パス検証、読み書き、ChangeProposal、適用・競合検出、コマンド実行（NSH 非依存）
   session.rs          # セッションの保存・復元（data_dir/session.json、NSH 非依存）
@@ -160,15 +170,16 @@ labeled_icon(Tabler::X, "閉じる").size(px(16.0))
 
 ## テスト方針
 
-- `cargo test`: `workspace.rs`（パス検証・適用・競合・拒否、コマンド実行・タイムアウト）、`agent::openai`（SSE チャンク解析・ツール呼び出し断片の結合・ローカル互換サーバーとのストリーミング・`/models` の解析と取得）、`providers.rs`（モデル文字列パース・フォーム検証・upsert/remove・resolve_model・保存/復元）、`session.rs`（保存・復元・旧形式/破損ファイル）
-- `App.test.tsx`: Mock プロバイダを選び、一時フォルダをワークスペースとして開き、送信 → ストリーミング表示 → 差分表示 → 承認でファイル反映 / 拒否で未反映、コマンドの承認・拒否、プロバイダ登録とモデル切替、停止、新しい会話、を検証
+- `cargo test`: `workspace.rs`（パス検証・適用・競合・拒否、コマンド実行・タイムアウト）、`agent::openai`（SSE チャンク解析・ツール呼び出し断片の結合・ローカル互換サーバーとのストリーミング・`/models` の解析と取得）、`agent::responses`（リクエストの input 変換・SSE イベント蓄積・エラーイベント・ローカル互換サーバーとのストリーミング）、`providers.rs`（モデル文字列パース・フォーム検証・upsert/remove・resolve_model・保存/復元・旧形式の `api` デフォルト）、`session.rs`（保存・復元・旧形式/破損ファイル）
+- `App.test.tsx`: Mock プロバイダを選び、一時フォルダをワークスペースとして開き、送信 → ストリーミング表示 → 差分表示 → 承認でファイル反映 / 拒否で未反映、コマンドの承認・拒否、プロバイダ登録（API 種類の選択）とモデル切替、編集（リネーム・API 切替）・削除確認（キャンセルで編集に戻る／確定で Mock へフォールバック）、停止、新しい会話、を検証
 - UI 要素には `test_id` を付け、テストは `id:` セレクタで操作する
   - ワークスペース: `workspace-input`（パスを直接編集し Enter = `on_submit` で適用。「開く」ボタンは無い）、`pick-folder`（フォルダ選択ダイアログ）
-  - プロバイダ: `provider-mock`（組み込み Mock）、`provider-profile-{index}`（登録プロファイル、0始まり）、`delete-provider-{index}`、`model-{index}`（選択中プロファイルのモデル）
-  - 登録ダイアログ: 開く `open-register-dialog`、閉じる `close-register-dialog` / `cancel-register-provider`、フィールド `provider-name-input`, `provider-base-url-input`, `provider-token-input`, `provider-models-input`、モデル取得 `fetch-models`、登録 `register-provider`
+  - プロバイダ: `provider-mock`（組み込み Mock）、`provider-profile-{index}`（登録プロファイル、0始まり）、`edit-provider-{index}`、`model-{index}`（選択中プロファイルのモデル）
+  - 登録/編集ダイアログ: 開く `open-register-dialog`、閉じる `close-register-dialog` / `cancel-register-provider`、フィールド `provider-name-input`, `provider-base-url-input`, `provider-token-input`, `provider-models-input`、API 種類 `api-chat-completions` / `api-responses`、モデル取得 `fetch-models`、保存 `register-provider`、編集時のみ `delete-provider`
+  - 削除確認ダイアログ: `confirm-delete-dialog`, キャンセル `cancel-delete-provider`、確定 `confirm-delete-provider`、閉じる `close-confirm-delete-dialog`（キャンセルすると編集ダイアログに戻りフォーム内容は保持される）
   - チャット/レビュー: `message-input`, `send`, `stop`, `new-conversation`, `approve`, `reject`
 - コンポーザーの送信/停止は `busy` シグナルで排他切替: `busy == false` のときだけ `send`、`busy == true`（応答待ち・承認待ち・コマンド実行中）のときだけ `stop` が描画される。テストで両方が同時に出ていないことを確認している
-- プロバイダ登録画面は `Controller::show_register` で開閉するモーダル（`register_dialog`）。`when(show_register, ...)` を App ルートの子に置き、`dialog().label("プロバイダを登録").animation(ModalAnimation::Fade)`（既定のスライドではなくフェードイン）の子に `w(window().width)` / `h(window().height)` のフルサイズ view（半透明背景 `rgba(0x00000073)` + `.backdrop_blur(px(12.0))`、`flex_col + items_center + justify_center`、`on_press(|| {})` で背面のクリックを遮る）を置き、その中央にパネル（`test_id("register-dialog")`, 幅 460）を入れる
+- プロバイダ登録/編集モーダル（`register_dialog`）と削除確認モーダル（`confirm_delete_dialog`）は共通の `modal_frame(label, panel)` を使う。`dialog().label(label).animation(ModalAnimation::Fade)`（既定のスライドではなくフェードイン）の子に `w(window().width)` / `h(window().height)` のフルサイズ view（半透明背景 `rgba(0x00000073)` + `.backdrop_blur(px(12.0))`、`flex_col + items_center + justify_center`、`on_press(|| {})` で背面のクリックを遮る）を置き、その中央にパネル（登録/編集 `test_id("register-dialog")` 幅 460、削除確認 `test_id("confirm-delete-dialog")` 幅 420）を入れる。登録/編集ダイアログは `editing_provider` の有無でタイトル・アイコン・保存ラベル・削除ボタンの表示を切り替える
   - 注意: `overlay()` や `absolute().inset_0()` を `when` の内側や `dialog()` の外側に置くと、モーダルルート／リージョンの都合で左上 (0,0) に寄る。中央寄せは必ず `dialog()` の子として行い、E2E で `app.layout("id:register-dialog")` がビューポート中央（±4px）にあることを検証している
   - 登録成功で閉じ、検証エラー時は開いたままダイアログ内にエラーを表示する。ダイアログ内の入力はサイドバーから削除済みなので、同じ `test_id` が重複しない
 - Mock プロバイダは決定論的:

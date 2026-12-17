@@ -13,11 +13,11 @@ use nsh_platform_windows as platform;
 fn main() -> impl std::process::Termination {
 	env_logger::init();
 	platform::run_app(
-		platform::AppSource::Rust(platform::Root::of::<nsh_app_harness::App>()),
+		platform::AppSource::Rust(platform::Root::of::<fhrk78_harness::App>()),
 		platform::AppOptions {
-			title: "harness".to_owned(),
+			title: "fhrk-78/harness".to_owned(),
 			#[cfg(any(target_os = "linux", target_os = "windows"))]
-			app_id: "com.example.harness".to_owned(),
+			app_id: "dev.hapichan.harness".to_owned(),
 			size: (1280, 800),
 			..Default::default()
 		},

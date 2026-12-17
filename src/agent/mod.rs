@@ -4,6 +4,7 @@
 
 pub mod mock;
 pub mod openai;
+pub mod responses;
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;

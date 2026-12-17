@@ -162,11 +162,13 @@ test("registers providers and switches models", async () => {
   await app.type("id:provider-base-url-input", "http://127.0.0.1:11434/v1");
   await app.type("id:provider-token-input", "test-token");
   await app.type("id:provider-models-input", "model-a, model-b");
+  await app.press("id:api-responses");
   await app.press("id:register-provider");
   await app.waitFor("text:model-a");
   await app.waitUntil(() => !app.shows("id:provider-name-input"));
   expect(app.texts()).toContain("model-b");
   await app.waitUntil(() => app.texts().some((t) => t.includes("Local Test / model-a")));
+  expect(app.texts().some((t) => t.includes("Responses API"))).toBe(true);
 
   // Switch the model.
   await app.press("id:model-1");
@@ -196,11 +198,50 @@ test("registers providers and switches models", async () => {
   await app.press("id:provider-profile-0");
   await app.waitUntil(() => app.texts().some((t) => t.includes("Local Test / model-b")));
 
-  // Deleting the selected provider falls back to Mock.
-  await app.press("id:delete-provider-0");
+  // Editing the selected provider: the dialog is prefilled, can rename and
+  // switch the API flavor while keeping the selected model. Cancel changes
+  // nothing.
+  await app.press("id:edit-provider-0");
+  await app.waitFor("id:provider-name-input");
+  expect(app.value("id:provider-name-input")).toBe("Local Test");
+  expect(app.value("id:provider-base-url-input")).toBe("http://127.0.0.1:11434/v1");
+  expect(app.value("id:provider-models-input")).toBe("model-a, model-b");
+  expect(app.texts()).toContain("保存");
+  await app.press("id:cancel-register-provider");
+  await app.waitUntil(() => !app.shows("id:provider-name-input"));
+  expect(app.texts().some((t) => t.includes("Local Test / model-b"))).toBe(true);
+
+  await app.press("id:edit-provider-0");
+  await app.waitFor("id:provider-name-input");
+  await app.clear("id:provider-name-input");
+  await app.type("id:provider-name-input", "Local Edited");
+  await app.press("id:api-chat-completions");
+  await app.press("id:register-provider");
+  await app.waitUntil(() => !app.shows("id:provider-name-input"));
+  await app.waitUntil(() => app.texts().some((t) => t.includes("Local Edited / model-b")));
+  expect(app.texts().some((t) => t.includes("Chat Completions"))).toBe(true);
+
+  // Deleting asks for confirmation; cancelling returns to the edit dialog
+  // with its fields intact.
+  await app.press("id:edit-provider-0");
+  await app.waitFor("id:provider-name-input");
+  await app.press("id:delete-provider");
+  await app.waitFor("id:confirm-delete-dialog");
+  expect(app.texts().some((t) => t.includes("「Local Edited」を削除しますか？"))).toBe(true);
+  expect(app.shows("id:provider-name-input")).toBe(false);
+  await app.press("id:cancel-delete-provider");
+  await app.waitFor("id:provider-name-input");
+  expect(app.value("id:provider-name-input")).toBe("Local Edited");
+
+  // Confirming deletes the selected provider and falls back to Mock.
+  await app.press("id:delete-provider");
+  await app.waitFor("id:confirm-delete-dialog");
+  await app.press("id:confirm-delete-provider");
+  await app.waitUntil(() => !app.shows("id:confirm-delete-dialog"));
   await app.waitUntil(() => app.texts().some((t) => t.includes("テスト・デモ用の応答を返します")));
-  expect(app.texts().some((t) => t.includes("Local Test"))).toBe(false);
+  expect(app.texts().some((t) => t.includes("Local Edited"))).toBe(false);
   expect(app.texts().some((t) => t.includes("Other"))).toBe(true);
+  expect(app.shows("id:provider-name-input")).toBe(false);
 });
 
 test("asks for a workspace before sending", async () => {
