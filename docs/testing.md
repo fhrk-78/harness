@@ -23,7 +23,9 @@ cargo run          # Win32 バックエンドで直接起動
 - `agent::openai`: SSE チャンク解析、ツール呼び出し断片の結合、リクエスト生成（ユーザー追加セグメント・`AGENTS.md`・スキルカタログの system メッセージへの反映、Action は `tools` / `tool_choice` 付き・Chat は両方なしを含む）、ローカル互換サーバーとのストリーミング、`/models` の解析と取得
 - `agent::responses`: リクエストの input 変換、ユーザー追加セグメント・`AGENTS.md`・スキルカタログの instructions への反映と Action のみ `tools` を含めること、Chat モードの instructions、SSE イベント蓄積、エラーイベント、ローカル互換サーバーとのストリーミング
 - `providers.rs`: モデル文字列パース、フォーム検証、upsert/remove、`resolve_model`、保存/復元、旧形式（`api` なし）のデフォルト
-- `session.rs`: 複数セッションとフォルダ対応（`sessions/index.json`）の保存・復元、`mode`（Action/Chat）の保存・復元、旧 `session.json` からの移行（旧ファイルは Action）、不正ID・破損ファイルの扱い、タイトル生成
+- `settings.rs`: `AppSettings` / `TitleModel` の `settings.json` 保存・復元、空白の正規化、不正ファイルのデフォルトフォールバック
+- `title.rs`: ミニモデルへのタイトル生成プロンプト、返答の整形（`Title:` 接頭辞・囲み引用符の除去、最初の非空行、空白まとめ、28 文字切り詰め）、Chat モード（ツールなし）でローカル互換サーバーからタイトルを取得するテスト
+- `session.rs`: 複数セッションとフォルダ対応（`sessions/index.json`）の保存・復元、`mode`（Action/Chat）の保存・復元、旧 `session.json` からの移行（旧ファイルは Action）、不正ID・破損ファイルの扱い、タイトル生成（`short_title` / `title_from_messages`）
 - `storage.rs`: `home_dir()`（`USERPROFILE` → `HOME`）と `default_data_dir()` が `%USERPROFILE%` / `$HOME` 配下の `.fhrk78-harness` を返す（`nsh.json` の `dataDir` と同じパス）
 
 ## E2E テスト（`App.test.tsx`）
@@ -32,7 +34,8 @@ cargo run          # Win32 バックエンドで直接起動
 
 - 送信 → ストリーミング表示 → 差分表示 → 承認でファイル反映 / 拒否で未反映
 - コマンドの承認（出力表示）・拒否
-- 設定ダイアログ: サイドバー下部の設定ボタン（レイアウト位置）、「全般」タブ（空）・「プロバイダー」タブ・「システムプロンプト」タブの切替、閉じる
+- 設定ダイアログ: サイドバー下部の設定ボタン（レイアウト位置）、「全般」タブ（タイトル生成モデル）・「プロバイダー」タブ・「システムプロンプト」タブの切替、閉じる
+- セッションタイトル生成モデル: 「全般」タブでプロバイダごとにグループ化されたミニモデルを選択し、設定ダイアログを閉じて開き直しても保持されること、「使用しない（先頭のメッセージから生成）」に戻せること
 - システムプロンプト: デフォルトセグメントの表示とオン/オフ、タイトル・内容両方必須の追加（空入力・片方だけの入力は無視）、追加セグメントのオン/オフ・削除、タブ切替と設定ダイアログ再オープン後の保持
 - コンテキスト使用量: 右レビューペイン下部に「コンテキスト」・割合・「推定 X / 128k トークン」が表示され、ワークスペース変更後も最下部に固定される
 - プロバイダ（設定の「プロバイダー」タブ内）: 登録（API 種類の選択）とモデル切替、編集（リネーム・API 切替・キャンセル）、削除確認（キャンセルで編集に戻る／確定で未選択、ヘッドレステストでは Mock へフォールバック）
@@ -49,7 +52,7 @@ cargo run          # Win32 バックエンドで直接起動
 
 - ヘッドレスの既定ビューポートはスマホサイズ（390×844）なので、`open(".", { width: 1280, height: 800 })` でデスクトップサイズを指定する
 - `nsh.json` の `capabilities`（`homeDir` と `${homeDir}` の fs read/write）は `App.test.tsx` が `fs/promises` で一時ワークスペースを作るためのもの。Rust 側のファイルアクセスは capability の対象外（ゲートされない）
-- `data_dir()` はヘッドレスでは `None` なので、セッション/プロバイダ/`system_prompt.json` の永続化はテストに影響しない（システムプロンプトの設定はヘッドレスではインメモリのシグナルとして保持される）
+- `data_dir()` はヘッドレスでは `None` なので、セッション/プロバイダ/`settings.json`/`system_prompt.json` の永続化はテストに影響しない（設定はヘッドレスではインメモリのシグナルとして保持される）
 - ヘッドレスの既定は Mock（`selected_provider = None` + `mock_available`）。既定モードは Action。環境変数に `OPENAI_API_KEY` があっても Mock 前提の既存テストは影響を受けない
 - 実プロバイダ送信時のみ `~/.agents/skills` とワークスペースの `.agents/skills` が読まれる（Mock はプロンプトやスキルを使わない）。スキル探索は `skills.rs` の単体テストで一時フォルダを使って検証する
 
@@ -69,6 +72,7 @@ cargo run          # Win32 バックエンドで直接起動
 
 - サイドバー: `workspace-input`（パスを直接編集し Enter = `on_submit` で適用。「開く」ボタンは無い）、`pick-folder`（フォルダ選択ダイアログ）、`session-{index}`（セッション一覧、0始まり・新しい順）、`open-settings-dialog`（サイドバー最下部に固定）
 - 設定ダイアログ: `settings-dialog`, `close-settings-dialog`, タブ `settings-tab-general` / `settings-tab-providers` / `settings-tab-system-prompt`
+- セッションタイトル生成モデル（「全般」タブ内）: `title-model-select`, `title-model-trigger`（選択肢の「使用しない（先頭のメッセージから生成）」は `role:option[...]` で選べる）
 - システムプロンプト（「システムプロンプト」タブ内）: `toggle-default-segment-{id}`（デフォルトセグメントのオン/オフ。`id` は `role` / `edit-approval` / `read-before-edit` / `command-approval`）、`system-prompt-title-input`, `system-prompt-content-input`, `add-system-prompt-segment`, `toggle-system-prompt-segment-{index}`, `remove-system-prompt-segment-{index}`（追加済みセグメント、0始まり）
 - プロバイダ（「プロバイダー」タブ内）: `provider-mock`（組み込み Mock。ヘッドレステストのみ表示）、`provider-profile-{index}`（登録プロファイル、0始まり）、`edit-provider-{index}`、`model-{index}`（選択中プロファイルのモデル）
 - 登録/編集ダイアログ: 開く `open-register-dialog`、閉じる `close-register-dialog` / `cancel-register-provider`、フィールド `provider-name-input`, `provider-base-url-input`, `provider-token-input`, `provider-models-input`、API 種類 `api-chat-completions` / `api-responses`、モデル取得 `fetch-models`、保存 `register-provider`、編集時のみ `delete-provider`

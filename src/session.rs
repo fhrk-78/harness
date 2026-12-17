@@ -152,18 +152,28 @@ fn valid_id(id: &str) -> bool {
 pub fn title_from_messages(messages: &[ProviderMessage]) -> String {
 	for message in messages {
 		if let ProviderMessage::User { content } = message {
-			let line = content.split_whitespace().collect::<Vec<_>>().join(" ");
-			if !line.is_empty() {
-				let count = line.chars().count();
-				let mut title: String = line.chars().take(TITLE_MAX_CHARS).collect();
-				if count > TITLE_MAX_CHARS {
-					title.push('…');
-				}
+			let title = short_title(content);
+			if title != DEFAULT_TITLE {
 				return title;
 			}
 		}
 	}
 	default_title()
+}
+
+/// Collapses whitespace and truncates `text` to the session-title limit
+/// (`DEFAULT_TITLE` when only whitespace).
+pub fn short_title(text: &str) -> String {
+	let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+	if line.is_empty() {
+		return default_title();
+	}
+	let count = line.chars().count();
+	let mut title: String = line.chars().take(TITLE_MAX_CHARS).collect();
+	if count > TITLE_MAX_CHARS {
+		title.push('…');
+	}
+	title
 }
 
 /// The `sessions/` directory under `data_dir`.

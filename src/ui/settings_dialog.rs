@@ -2,11 +2,12 @@
 //! (provider profiles, model switching and registration) and
 //! "システムプロンプト" (user-added prompt segments).
 
-use nsh_base::{button, input, theme};
+use nsh_base::{SelectEntry, SelectGroup, SelectItem, button, input, select, theme};
 use nsh_core::prelude::*;
-use nsh_icon_tabler::{Icon, Tabler, labeled_icon};
+use nsh_icon_tabler::{Icon, Tabler, icon, labeled_icon};
 
 use crate::providers;
+use crate::settings::TitleModel;
 use crate::system_prompt;
 
 use super::controller::{Controller, SettingsTab};
@@ -173,13 +174,110 @@ pub(super) fn settings_dialog(ctrl: &Controller) -> impl IntoElement {
 	)
 }
 
-/// The "全般" tab (empty for now).
-fn general_panel(_ctrl: &Controller) -> impl IntoElement + use<> {
-	view().flex_col().gap_2().child(
-		text("全般の設定はまだありません。")
-			.text_size(px(13.0))
-			.text_color(move || theme().muted_foreground),
-	)
+/// The "全般" tab: the mini model used for session titles.
+fn general_panel(ctrl: &Controller) -> impl IntoElement + use<> {
+	let ctrl = ctrl.clone();
+	view()
+		.flex_col()
+		.gap_2()
+		.child(label(Tabler::Sparkles, "セッションタイトル"))
+		.child(
+			text("セッションタイトルを生成するミニモデルを選択します。未設定の場合は最初のユーザーメッセージから生成します。")
+				.text_size(px(12.0))
+				.text_color(move || theme().muted_foreground),
+		)
+		.child(dynamic({
+			let ctrl = ctrl.clone();
+			move || title_model_select(&ctrl)
+		}))
+}
+
+const TITLE_MODEL_SEPARATOR: char = '\u{1f}';
+
+fn title_model_key(provider: &str, model: &str) -> String {
+	format!("{provider}{TITLE_MODEL_SEPARATOR}{model}")
+}
+
+fn title_model_select(ctrl: &Controller) -> AnyElement {
+	let profiles = ctrl.profiles.get();
+	let selected = ctrl.title_model.get();
+	let mut items = vec![SelectItem::new(
+		"",
+		"使用しない（先頭のメッセージから生成）",
+	)];
+	for profile in &profiles {
+		for model in &profile.models {
+			items.push(
+				SelectItem::new(title_model_key(&profile.name, model), model.clone())
+					.group(profile.name.clone()),
+			);
+		}
+	}
+	let selected_value = selected
+		.as_ref()
+		.map(|choice| SharedString::from(title_model_key(&choice.provider, &choice.model)))
+		.unwrap_or_else(|| SharedString::from(""));
+	let label = selected
+		.as_ref()
+		.map(|choice| format!("{} / {}", choice.provider, choice.model))
+		.unwrap_or_else(|| "使用しない（先頭のメッセージから生成）".to_string());
+	let change_ctrl = ctrl.clone();
+	select()
+		.test_id("title-model-select")
+		.items(items)
+		.value(move || Some(selected_value.clone()))
+		.accessibility_label("タイトル生成モデル")
+		.trigger(
+			view()
+				.test_id("title-model-trigger")
+				.w_full()
+				.flex_row()
+				.items_center()
+				.gap_2()
+				.px_3()
+				.py_2()
+				.rounded_md()
+				.border_1()
+				.border_color(move || theme().border)
+				.bg(move || theme().card)
+				.text_color(move || theme().foreground)
+				.child(icon(Tabler::Sparkles).size(px(14.0)))
+				.child(text(label).text_size(px(12.0)).number_of_lines(1))
+				.child(icon(Tabler::ChevronDown).size(px(14.0))),
+		)
+		.render_item(|entry: &SelectEntry| text(entry.title.clone()))
+		.render_group(|group: &SelectGroup| {
+			view().px_2().py_1().w_full().child(
+				text(group.title.clone())
+					.text_size(px(11.0))
+					.font_weight(FontWeight::SEMIBOLD)
+					.text_color(move || theme().muted_foreground),
+			)
+		})
+		.popup_style(|style| {
+			style
+				.bg(move || theme().popover)
+				.text_color(move || theme().popover_foreground)
+				.border_1()
+				.border_color(move || theme().border)
+				.rounded_md()
+				.p_1()
+		})
+		.on_change(move |value: &Option<SharedString>| {
+			let Some(value) = value else {
+				return;
+			};
+			if value.is_empty() {
+				change_ctrl.select_title_model(None);
+			} else if let Some((provider, model)) = value.split_once(TITLE_MODEL_SEPARATOR) {
+				change_ctrl.select_title_model(Some(TitleModel {
+					provider: provider.to_string(),
+					model: model.to_string(),
+				}));
+			}
+		})
+		.w_full()
+		.into_element()
 }
 
 /// An on/off button for a system prompt segment.

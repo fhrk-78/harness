@@ -11,9 +11,11 @@ mod agent;
 mod context;
 mod providers;
 mod session;
+mod settings;
 mod skills;
 pub mod storage;
 mod system_prompt;
+mod title;
 mod ui;
 mod workspace;
 

@@ -240,7 +240,7 @@ when(
 ```
 
 - 設定モーダルのパネルは `w(px(560.0)).h(px(520.0)).overflow_hidden().flex_col()` で、コンテンツを `view().flex_1().min_h_0().child(scroll().flex_1().child(view().flex_col().gap_3().p_4()...))` にする
-- 設定モーダルへの項目追加は `src/ui/settings_dialog.rs` のパネル関数へ: 全般タブは `general_panel(ctrl)`、プロバイダータブは `providers_panel(ctrl)`、システムプロンプトタブは `system_prompt_panel(ctrl)`。各パネルは `impl IntoElement + use<>` を付け、中は `view().flex_col().gap_2()` に設定行を並べる。タブの enum は `controller::SettingsTab`
+- 設定モーダルへの項目追加は `src/ui/settings_dialog.rs` のパネル関数へ: 全般タブは `general_panel(ctrl)`（タイトル生成モデル選択）、プロバイダータブは `providers_panel(ctrl)`、システムプロンプトタブは `system_prompt_panel(ctrl)`。各パネルは `impl IntoElement + use<>` を付け、中は `view().flex_col().gap_2()` に設定行を並べる。タブの enum は `controller::SettingsTab`
 - モーダルは `src/ui/mod.rs` の `shell()` に子として追加する。現在の順序は `settings_dialog` → `register_dialog` → `confirm_delete_dialog` で、後ろほど上に重なる
 - 開閉状態は `Controller` の `Signal<bool>`（例: `show_settings`, `show_register`, `show_help`）と `Signal<Option<String>>`（編集対象、削除確認対象）。開くメソッドでフォームやエラーをリセットし、閉じるメソッドで後始末する
 

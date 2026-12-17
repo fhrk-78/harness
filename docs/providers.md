@@ -45,7 +45,7 @@ pub struct ProviderProfile {
 
 ## 選択状態とモデル解決
 
-- `Controller` は `profiles: Signal<Vec<ProviderProfile>>`、`selected_provider: Signal<Option<String>>`（`None` = 未選択。ヘッドレステストのみ Mock）、`selected_model: Signal<String>`、`mode: Signal<AgentMode>`（`Action` = 既定、`Chat` = ツールなし）、`mock_available: bool`（`data_dir()` が `None` のヘッドレステストだけ true）、`editing_provider: Signal<Option<String>>`、`confirm_delete: Signal<Option<String>>`、`new_api: Signal<ApiFlavor>` を持つ
+- `Controller` は `profiles: Signal<Vec<ProviderProfile>>`、`selected_provider: Signal<Option<String>>`（`None` = 未選択。ヘッドレステストのみ Mock）、`selected_model: Signal<String>`、`mode: Signal<AgentMode>`（`Action` = 既定、`Chat` = ツールなし）、`title_model: Signal<Option<TitleModel>>`（タイトル生成用ミニモデル、`None` = 先頭メッセージから生成）、`mock_available: bool`（`data_dir()` が `None` のヘッドレステストだけ true）、`editing_provider: Signal<Option<String>>`、`confirm_delete: Signal<Option<String>>`、`new_api: Signal<ApiFlavor>` を持つ
 - `ProviderProfile::resolve_model(preferred)` は、そのプロバイダが `preferred` を持つならそれを、なければ先頭のモデルを返す。プロバイダ切替時に直前のモデルが使えなければ先頭にフォールバックする
 - 選択中のプロバイダとモデルは設定ダイアログの「プロバイダー」タブに `名前 / モデル` として表示し、チャット入力欄の下の段のモデル選択ドロップダウンからもプロバイダ・モデルを切り替えられる（選択肢はプロバイダごとにグループ化され、設定側のモデルボタンと同期。`Controller::select_provider_model` で両方まとめて更新）。未選択（実プロバイダが無い／Mock のみ）では設定側に「プロバイダが選択されていません。「プロバイダを登録」から追加してください。」を表示し、入力欄の下のモデル選択は非表示、送信時はエラーになる
 - 送信時: `Controller::active_provider` が選択プロファイル + `selected_model` + `mode` から `ProviderConfig { base_url, api_key, model, agents_md, skills_catalog, prompt_settings, mode }` を作り、`profile.api` に応じて `agent::openai::OpenAiProvider`（Chat Completions）か `agent::responses::ResponsesProvider`（Responses API）を返す。未選択かつ `mock_available` のときだけ `MockProvider::new(mode)` を返す
@@ -87,6 +87,14 @@ pub struct ProviderProfile {
   - `response.function_call_arguments.delta` / `done` → `item_id` ごとに引数を結合・確定
   - `response.completed` / `response.incomplete` → 完了。`response.failed` / `error` → エラー
 
+## セッションタイトルの生成モデル
+
+- 設定の「全般」タブ（`settings-tab-general`）の `title-model-select` で、登録済みプロバイダ・モデルの中からセッションタイトル生成用のミニモデルを選ぶ（先頭に「使用しない（先頭のメッセージから生成）」。プロバイダごとのグループ表示）
+- 設定は `Controller::title_model` に保持し、`AppSettings { title_model: Some(TitleModel { provider, model }) }` として `settings.json`（`{ "title_model": { "provider": "...", "model": "..." } }`、未設定は `null`）に保存する。`Controller::select_title_model` は存在するプロバイダ・モデルだけを受け付け、プロバイダ編集・削除で参照先が消えた場合は `reconcile_title_model` が未設定に戻す。起動時も存在しない参照は `None` として読み込む
+- セッションの最初のユーザーメッセージ送信時に、`Controller::request_session_title` がバックグラウンドスレッドで `title::generate_title` を呼ぶ。選択プロバイダの `ApiFlavor` / `base_url` / `token` と指定モデルを使い、`AgentMode::Chat`（ツールなし、スキルカタログなし、デフォルトのチャット用システムプロンプト）で「28文字以内・引用符や末尾の句読点なし・依頼と同じ言語」のタイトルを依頼する
+- 返答は `clean_title` で最初の非空行を取り、`Title:` / `タイトル:` 接頭辞・囲み引用符を除き、空白をまとめて 28 文字に切り詰める。結果は `apply_generated_title` がセッション ID で保存先を探してタイトルを更新し、サイドバー（`sessions` シグナル）とセッションファイルを更新する（別セッション表示中でも正しいセッションに反映）
+- 未設定・プロバイダ削除・API エラー・空応答の場合は、従来どおり最初のユーザーメッセージから生成したタイトル（28 文字で切り詰め）を使う。設定変更は新規セッションの最初のメッセージから適用される
+
 ## コンテキスト使用量の推定
 
 右レビューペイン下部（`context-usage`）に、次の合計から概算したトークン数と 128k トークン基準の使用率を表示する（プログレスバー付き、90% 以上は destructive 色）。
@@ -117,7 +125,7 @@ nsh run
 
 ## セキュリティ上の注意
 
-- 登録内容（トークンを含む）は `providers.json` に、システムプロンプトのセグメント設定（タイトル・内容・オン/オフ）は `system_prompt.json` に**平文**で保存される（ローカル PC 前提。OS の資格情報ストアは未使用）
+- 登録内容（トークンを含む）は `providers.json` に、アプリ設定（タイトル生成モデル）は `settings.json` に、システムプロンプトのセグメント設定（タイトル・内容・オン/オフ）は `system_prompt.json` に**平文**で保存される（ローカル PC 前提。OS の資格情報ストアは未使用）
 - トークンはログ・会話・セッションファイル（`sessions/*.json`）には書き出さない
 - 実アプリではプロバイダ未選択が既定（送信時にエラー）。ヘッドレステストのみ Mock が既定（`selected_provider = None` + `mock_available`）なので、環境変数に `OPENAI_API_KEY` があっても Mock 前提の既存テストは影響を受けない
 

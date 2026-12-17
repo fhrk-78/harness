@@ -15,9 +15,11 @@ use crate::agent::{
 use crate::context;
 use crate::providers::{self, ApiFlavor, ProviderProfile};
 use crate::session::{self, SessionData, SessionMeta};
+use crate::settings::{self, AppSettings, TitleModel};
 use crate::skills::SkillCatalog;
 use crate::storage;
 use crate::system_prompt;
+use crate::title;
 use crate::workspace::{ChangeProposal, CommandOutput, ProposalKind, ProposalStatus, Workspace};
 
 use super::widgets::{display_path, truncate};
@@ -76,6 +78,9 @@ pub(crate) struct Controller {
 	pub(super) input_text: Signal<String>,
 	/// System prompt settings: user-added segments and disabled defaults.
 	pub(super) prompt_settings: Signal<system_prompt::PromptSettings>,
+	/// The provider/model used to generate session titles (`None`: derive
+	/// titles from the first user message).
+	pub(super) title_model: Signal<Option<TitleModel>>,
 	/// Draft title of the new system prompt segment.
 	pub(super) new_prompt_segment_title: Signal<String>,
 	/// Draft content of the new system prompt segment.
@@ -107,6 +112,13 @@ impl Controller {
 			.as_deref()
 			.map(system_prompt::load)
 			.unwrap_or_default();
+		let app_settings = data_dir.as_deref().map(settings::load).unwrap_or_default();
+		let title_model = app_settings.title_model.filter(|choice| {
+			profiles.iter().any(|profile| {
+				profile.name == choice.provider
+					&& profile.models.iter().any(|model| model == &choice.model)
+			})
+		});
 		let loaded = data_dir
 			.as_deref()
 			.map(session::load_all)
@@ -138,6 +150,7 @@ impl Controller {
 			new_models: signal(String::new()),
 			input_text: signal(String::new()),
 			prompt_settings: signal(prompt_settings),
+			title_model: signal(title_model),
 			new_prompt_segment_title: signal(String::new()),
 			new_prompt_segment_content: signal(String::new()),
 			conversation: signal(Vec::new()),
@@ -345,6 +358,65 @@ impl Controller {
 		self.save_session();
 	}
 
+	/// Selects the mini model used for session titles (`None`: derive from
+	/// the first user message) and saves the setting.
+	pub(super) fn select_title_model(&self, selection: Option<TitleModel>) {
+		let selection = selection.filter(|choice| {
+			self.profiles.get_untracked().iter().any(|profile| {
+				profile.name == choice.provider
+					&& profile.models.iter().any(|model| model == &choice.model)
+			})
+		});
+		self.title_model.set(selection);
+		self.save_settings();
+	}
+
+	/// The configured title model when its provider and model still exist.
+	fn effective_title_model(&self) -> Option<TitleModel> {
+		let selection = self.title_model.get_untracked()?;
+		let profiles = self.profiles.get_untracked();
+		let profile = profiles
+			.iter()
+			.find(|profile| profile.name == selection.provider)?;
+		if profile.models.iter().any(|model| model == &selection.model) {
+			Some(selection)
+		} else {
+			None
+		}
+	}
+
+	/// Clears the configured title model when its provider/model was removed
+	/// or renamed by a provider edit.
+	fn reconcile_title_model(&self) {
+		let current = self.title_model.get_untracked();
+		let valid = current
+			.as_ref()
+			.filter(|choice| {
+				self.profiles.get_untracked().iter().any(|profile| {
+					profile.name == choice.provider
+						&& profile.models.iter().any(|model| model == &choice.model)
+				})
+			})
+			.cloned();
+		if valid != current {
+			self.title_model.set(valid);
+			self.save_settings();
+		}
+	}
+
+	/// Saves the app-wide settings into the data directory.
+	fn save_settings(&self) {
+		let Some(dir) = &self.data_dir else {
+			return;
+		};
+		let settings = AppSettings {
+			title_model: self.title_model.get_untracked(),
+		};
+		if let Err(error) = settings::save(dir, &settings) {
+			self.error.set(Some(error));
+		}
+	}
+
 	/// Clears the provider registration form to a default new profile.
 	fn clear_provider_form(&self) {
 		self.new_name.set(String::new());
@@ -509,6 +581,7 @@ impl Controller {
 		if removed {
 			self.save_profiles();
 			self.save_session();
+			self.reconcile_title_model();
 		}
 	}
 
@@ -639,6 +712,7 @@ impl Controller {
 				});
 				self.save_profiles();
 				self.save_session();
+				self.reconcile_title_model();
 			}
 			Err(error) => self.error.set(Some(error)),
 		}
@@ -870,16 +944,88 @@ impl Controller {
 		}
 		self.input_text.set(String::new());
 		self.error.set(None);
+		let first_user_message = !self
+			.conversation
+			.get_untracked()
+			.iter()
+			.any(|message| matches!(message, ProviderMessage::User { .. }));
 		if self.active_session.get_untracked().is_none() {
 			let session = self.new_session_data(self.workspace.get_untracked());
 			self.active_session.set(Some(session.id.clone()));
 			self.store.borrow_mut().insert(0, session);
 		}
+		let user_text = text.clone();
 		self.conversation
 			.update(|messages| messages.push(ProviderMessage::User { content: text }));
 		let messages = self.conversation.get_untracked();
 		self.start_turn(messages);
 		self.save_session();
+		if first_user_message {
+			self.request_session_title(user_text);
+		}
+	}
+
+	/// Starts a background mini-model request for a session title. The
+	/// result updates the stored session by id (even if the user switched
+	/// sessions meanwhile); failures leave the fallback title in place.
+	fn request_session_title(&self, user_text: String) {
+		let Some(selection) = self.effective_title_model() else {
+			return;
+		};
+		let Some(session_id) = self.active_session.get_untracked() else {
+			return;
+		};
+		let profiles = self.profiles.get_untracked();
+		let Some(profile) = profiles
+			.iter()
+			.find(|profile| profile.name == selection.provider)
+		else {
+			return;
+		};
+		let api = profile.api;
+		let base_url = profile.base_url.clone();
+		let api_key = profile.token.clone();
+		let model = selection.model;
+		let (tx, rx) = tokio::sync::oneshot::channel();
+		std::thread::spawn(move || {
+			let result = title::generate_title(api, &base_url, &api_key, &model, &user_text);
+			let _ = tx.send(result);
+		});
+		let ctrl = self.clone();
+		let owner = self.owner;
+		owner.run(move || {
+			spawn(async move {
+				if let Ok(Ok(generated)) = rx.await {
+					ctrl.apply_generated_title(&session_id, generated);
+				}
+			});
+		});
+	}
+
+	/// Replaces a session's fallback title with the mini model's title and
+	/// persists the sidebar/session file.
+	fn apply_generated_title(&self, session_id: &str, title: String) {
+		let mut store = self.store.borrow_mut();
+		let Some(index) = store.iter().position(|session| session.id == session_id) else {
+			return;
+		};
+		{
+			let session = &mut store[index];
+			let fallback = session::title_from_messages(&session.conversation);
+			if session.title != session::DEFAULT_TITLE && session.title != fallback {
+				return;
+			}
+			session.title = title;
+			session.updated_at = session::now_millis();
+		}
+		let metas: Vec<SessionMeta> = store.iter().map(SessionData::meta).collect();
+		let active = self.active_session.get_untracked();
+		if let Some(dir) = &self.data_dir {
+			let _ = session::save_one(dir, &store[index]);
+			let _ = session::save_index(dir, active.as_deref(), &store);
+		}
+		drop(store);
+		self.sessions.set(metas);
 	}
 
 	/// Stops the current turn. Pending proposals are rejected without being

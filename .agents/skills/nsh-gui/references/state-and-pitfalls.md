@@ -107,7 +107,7 @@ owner.run(move || {
 
 複数モーダルが重なる場合の状態は `Controller` のシグナルで管理する。
 
-- 設定ダイアログ: `show_settings: bool`, `settings_tab: SettingsTab`（`General` / `Providers` / `SystemPrompt`）、システムプロンプトの `prompt_settings: Signal<PromptSettings>`、追加フォームの `new_prompt_segment_title: Signal<String>` と `new_prompt_segment_content: Signal<String>`
+- 設定ダイアログ: `show_settings: bool`, `settings_tab: SettingsTab`（`General` / `Providers` / `SystemPrompt`）、システムプロンプトの `prompt_settings: Signal<PromptSettings>`、追加フォームの `new_prompt_segment_title: Signal<String>` と `new_prompt_segment_content: Signal<String>`、タイトル生成モデルの `title_model: Signal<Option<TitleModel>>`
 - 登録/編集モーダル: `show_register: bool`, `editing_provider: Option<String>`, フォーム値各種, `fetching_models: bool`
 - 削除確認: `confirm_delete: Option<String>`
 - 例: 編集ダイアログの「削除」→ `show_register = false; confirm_delete = Some(name)`。確認のキャンセル → `confirm_delete = None; show_register = true`（フォームは保持）。確定 → `confirm_delete = None; editing_provider = None; show_register = false` でフォームをクリア
@@ -139,6 +139,7 @@ fn providers_panel(ctrl: &Controller) -> impl IntoElement + use<> { ... }
 - システムプロンプトは `src/system_prompt.rs` で、デフォルトセグメント（`DEFAULT_SEGMENTS`、`PromptSettings::disabled_defaults` でオン/オフ）とタイトル・内容・`enabled` を持つユーザーセグメント（`Controller::prompt_settings`、設定タブで追加・削除・オン/オフ、`data_dir/system_prompt.json` に保存）を有効な順に連結し、その後ろに `AGENTS.md` とスキルカタログを付ける。`Controller::active_provider` が毎ターン `ProviderConfig` に載せる
 - 右レビューペイン下部のコンテキスト使用量は `src/context.rs` の文字数ベース概算（128k 基準）。`Controller::system_prompt_tokens` はワークスペース・プロンプト設定・Action/Chat モードが変わったときだけ外側の `dynamic` で再計算し、会話分は内側の `dynamic` で `Ctrl.conversation` を追って足す（毎チャンクのファイル再読を避ける）。提案が無いときも履歴とフッターが最下部に来るよう、提案領域は `flex_1` で伸ばす
 - `AgentMode`（`Action` / `Chat`）は `Controller::mode` に保持し、`SessionData::mode` としてセッションごとに保存する（旧ファイルは `Action`）。Action は `tools` / `tool_choice`・スキルカタログ・デフォルトセグメントを送り、Chat はそれらを送らず `CHAT_MODE_SEGMENT` + ユーザーセグメント + `AGENTS.md` だけを使う。Chat モードで `ProviderEvent::ToolCalls` が来ても実行せずエラーで止める。UI はコンポーザー下段の `chat-mode-toggle`（上段の入力欄・送信ボタンの下、モデル選択の左隣）
+- セッションタイトル生成モデルは `src/settings.rs` の `AppSettings` / `TitleModel` として `data_dir/settings.json` に保存し、`Controller::title_model` に保持する。`Controller::send` の最初のユーザーメッセージで `request_session_title` が `src/title.rs::generate_title` をバックグラウンド実行（`AgentMode::Chat`・ツールなし・選択プロバイダの API 種別を使用）し、結果を `apply_generated_title` がセッション ID で保存先を探してサイドバーとセッションファイルへ反映する。未設定・失敗時は `session::title_from_messages` のフォールバックのまま。プロバイダ編集・削除で参照が消えたら `reconcile_title_model` が未設定に戻す
 - ワークスペース直下の `AGENTS.md` は `Controller::active_provider` が毎ターン読み（`Workspace::agents_md`、20,000 文字で切り詰め）、`ProviderConfig::agents_md` として Chat Completions の system メッセージ / Responses API の `instructions` に `# AGENTS.md` セクションとして追記する
 - スキルは `src/skills.rs` の `SkillCatalog::discover(home, workspace)` が `~/.agents/skills` とワークスペースの `.agents/skills` を毎ターン探索する（`storage::home_dir()` は `USERPROFILE` → `HOME`）。frontmatter の `name` / `description` が有効なものだけを名前順で採用し、同名はワークスペース側を優先する。`# Skills` セクションは `ProviderConfig::skills_catalog` として `AGENTS.md` の後に追記し、本文は読み取り専用ツール `read_skill(name, path?)` が `SkillCatalog::read` で読む（`path` はスキルフォルダ外に出られず、20,000 文字上限）
 - 画面の一時状態（開いているタブ、モーダルの開閉、フォーム下書き、取得中フラグ、エラー）は保存しない

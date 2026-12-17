@@ -4,6 +4,7 @@
 //! `%USERPROFILE%\.fhrk78-harness`, matching `nsh.json` `"dataDir":
 //! "${homeDir}/.fhrk78-harness"`). It holds:
 //! - `providers.json`: registered provider profiles
+//! - `settings.json`: app settings (the mini model used for session titles)
 //! - `system_prompt.json`: system prompt segments (titles/content/default toggles)
 //! - `sessions/index.json`: sessions and their workspace folder mapping
 //! - `sessions/<id>.json`: each session's conversation and proposals

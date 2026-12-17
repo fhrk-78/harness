@@ -144,17 +144,18 @@ test("settings dialog opens from the bottom of the sidebar with tabs", async () 
 
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
-  // The general tab is shown first and is empty for now.
-  expect(app.texts().some((t) => t.includes("全般の設定はまだありません。"))).toBe(true);
+  // The general tab is shown first and holds the title-model setting.
+  await app.waitFor("id:title-model-select");
+  expect(app.texts()).toContain("セッションタイトル");
   expect(app.shows("id:provider-mock")).toBe(false);
 
   await app.press("id:settings-tab-providers");
   await app.waitFor("id:provider-mock");
   expect(app.shows("id:open-register-dialog")).toBe(true);
-  expect(app.texts().some((t) => t.includes("全般の設定はまだありません。"))).toBe(false);
+  expect(app.shows("id:title-model-select")).toBe(false);
 
   await app.press("id:settings-tab-general");
-  await app.waitFor("text:全般の設定はまだありません。");
+  await app.waitFor("id:title-model-select");
 
   await app.press("id:close-settings-dialog");
   await app.waitUntil(() => !app.shows("id:settings-dialog"));
@@ -217,9 +218,7 @@ test("manages titled system prompt segments and default toggles", async () => {
   await app.waitUntil(() => !app.shows("id:settings-dialog"));
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
-  expect(
-    app.texts().some((t) => t.includes("全般の設定はまだありません。")),
-  ).toBe(true);
+  expect(app.shows("id:title-model-select")).toBe(true);
   await app.press("id:settings-tab-system-prompt");
   await app.waitFor("id:remove-system-prompt-segment-1");
   expect(app.texts()).toContain("応答言語");
@@ -494,6 +493,52 @@ test("switches between Action and Chat modes next to the model selector", async 
   } finally {
     await removeWorkspace(dir);
   }
+});
+
+test("configures the mini model for session titles", async () => {
+  const app = await open(".", WINDOW);
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.waitFor("id:title-model-trigger");
+  expect(app.texts()).toContain("使用しない（先頭のメッセージから生成）");
+
+  // Register a provider with two models to choose a title model from.
+  await app.press("id:settings-tab-providers");
+  await app.waitFor("id:provider-mock");
+  await app.press("id:open-register-dialog");
+  await app.waitFor("id:provider-name-input");
+  await app.type("id:provider-name-input", "Title Provider");
+  await app.type("id:provider-base-url-input", "http://127.0.0.1:11434/v1");
+  await app.type("id:provider-models-input", "mini-1, mini-2");
+  await app.press("id:register-provider");
+  await app.waitFor("text:mini-1");
+  await app.press("id:settings-tab-general");
+  await app.waitFor("id:title-model-trigger");
+
+  // Select the mini model from the provider-grouped dropdown.
+  await app.press("id:title-model-trigger");
+  await app.waitFor("text:mini-2");
+  expect(app.texts()).toContain("Title Provider");
+  await app.press("text:mini-2");
+  await app.waitUntil(() =>
+    app.texts().some((t) => t === "Title Provider / mini-2"),
+  );
+
+  // The setting survives closing and reopening the settings dialog.
+  await app.press("id:close-settings-dialog");
+  await app.waitUntil(() => !app.shows("id:settings-dialog"));
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.waitFor("id:title-model-trigger");
+  expect(app.texts()).toContain("Title Provider / mini-2");
+
+  // Selecting "不使用" restores the default fallback title behavior.
+  await app.press("id:title-model-trigger");
+  await app.waitFor("role:option[使用しない（先頭のメッセージから生成）]");
+  await app.press("role:option[使用しない（先頭のメッセージから生成）]");
+  await app.waitUntil(() =>
+    app.texts().some((t) => t === "使用しない（先頭のメッセージから生成）"),
+  );
 });
 
 test("shows estimated context usage at the bottom of the review pane", async () => {
