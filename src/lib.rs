@@ -22,6 +22,7 @@ use nsh_base::{DiffLayout, button, diff_view, input, theme};
 use nsh_core::element::desktop::window as app_window;
 use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
+use nsh_icon_tabler::{Icon, Tabler, icon};
 
 use agent::{
 	ProviderConfig, ProviderEvent, ProviderKind, ProviderMessage, ToolCall, build_provider,
@@ -669,6 +670,33 @@ fn display_path(path: &str) -> String {
 	path.strip_prefix(r"\\?\").unwrap_or(path).to_string()
 }
 
+/// An icon beside its label, both in `color`. Icons come from
+/// `nsh-icon-tabler` and are drawn in the current text color.
+fn icon_label<T: IntoReactive<AdaptiveColor> + 'static>(
+	glyph: Icon,
+	label: &str,
+	color: T,
+) -> impl IntoElement + use<T> {
+	view()
+		.flex_row()
+		.items_center()
+		.gap_2()
+		.text_color(color)
+		.child(icon(glyph).size(px(16.0)))
+		.child(text(label.to_string()))
+}
+
+/// A tool call's icon, by its name.
+fn tool_icon(name: &str) -> Icon {
+	match name {
+		"write_file" | "replace_in_file" => Tabler::FilePlus,
+		"run_command" => Tabler::Terminal,
+		"read_file" => Tabler::FileText,
+		"list_files" => Tabler::Folder,
+		_ => Tabler::Code,
+	}
+}
+
 fn status_text(ctrl: &Controller) -> String {
 	if ctrl.busy.get() {
 		let proposals = ctrl.proposals.get();
@@ -764,9 +792,20 @@ fn sidebar(ctrl: &Controller) -> impl IntoElement {
 				.flex_col()
 				.gap_1()
 				.child(
-					text("harness")
-						.text_size(px(20.0))
-						.font_weight(FontWeight::SEMIBOLD),
+					view()
+						.flex_row()
+						.items_center()
+						.gap_2()
+						.child(
+							icon(Tabler::Robot)
+								.size(px(22.0))
+								.text_color(move || theme().primary),
+						)
+						.child(
+							text("harness")
+								.text_size(px(20.0))
+								.font_weight(FontWeight::SEMIBOLD),
+						),
 				)
 				.child(
 					text("AI コーディングハーネス")
@@ -779,7 +818,7 @@ fn sidebar(ctrl: &Controller) -> impl IntoElement {
 			view()
 				.flex_col()
 				.gap_2()
-				.child(label("ワークスペース"))
+				.child(label(Tabler::FolderOpen, "ワークスペース"))
 				.child(
 					input()
 						.test_id("workspace-input")
@@ -806,7 +845,9 @@ fn sidebar(ctrl: &Controller) -> impl IntoElement {
 									let ctrl = ctrl.clone();
 									move || ctrl.open_workspace()
 								})
-								.child(text("開く").text_color(move || theme().primary_foreground)),
+								.child(icon_label(Tabler::FolderOpen, "開く", move || {
+									theme().primary_foreground
+								})),
 						)
 						.child(
 							button()
@@ -818,7 +859,9 @@ fn sidebar(ctrl: &Controller) -> impl IntoElement {
 								.border_color(move || theme().border)
 								.bg(move || theme().card)
 								.on_press(pick_folder)
-								.child(text("参照...").text_color(move || theme().foreground)),
+								.child(icon_label(Tabler::FolderSearch, "参照...", move || {
+									theme().foreground
+								})),
 						),
 				)
 				.child(dynamic({
@@ -838,7 +881,7 @@ fn sidebar(ctrl: &Controller) -> impl IntoElement {
 			view()
 				.flex_col()
 				.gap_2()
-				.child(label("プロバイダ"))
+				.child(label(Tabler::Plug, "プロバイダ"))
 				.child(
 					view()
 						.flex_row()
@@ -876,7 +919,7 @@ fn sidebar(ctrl: &Controller) -> impl IntoElement {
 			view()
 				.flex_col()
 				.gap_1()
-				.child(label("状態"))
+				.child(label(Tabler::Activity, "状態"))
 				.child(dynamic({
 					let ctrl = ctrl.clone();
 					move || {
@@ -904,15 +947,26 @@ fn sidebar(ctrl: &Controller) -> impl IntoElement {
 		)
 }
 
-fn label(text_value: &str) -> impl IntoElement {
-	text(text_value.to_string())
-		.text_size(px(12.0))
-		.font_weight(FontWeight::SEMIBOLD)
+fn label(glyph: Icon, text_value: &str) -> impl IntoElement {
+	view()
+		.flex_row()
+		.items_center()
+		.gap_2()
 		.text_color(move || theme().muted_foreground)
+		.child(icon(glyph).size(px(14.0)))
+		.child(
+			text(text_value.to_string())
+				.text_size(px(12.0))
+				.font_weight(FontWeight::SEMIBOLD),
+		)
 }
 
 fn provider_button(ctrl: &Controller, kind: ProviderKind, test_id: &str) -> impl IntoElement {
 	let ctrl = ctrl.clone();
+	let glyph = match kind {
+		ProviderKind::Mock => Tabler::Flask,
+		ProviderKind::OpenAi => Tabler::Api,
+	};
 	button()
 		.test_id(test_id)
 		.px_3()
@@ -931,7 +985,7 @@ fn provider_button(ctrl: &Controller, kind: ProviderKind, test_id: &str) -> impl
 			let ctrl = ctrl.clone();
 			move || ctrl.provider.set(kind)
 		})
-		.child(text(kind.label()).text_color(move || {
+		.child(icon_label(glyph, kind.label(), move || {
 			if ctrl.provider.get() == kind {
 				theme().primary_foreground
 			} else {
@@ -977,7 +1031,9 @@ fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 				.py_3()
 				.border_b_1()
 				.border_color(move || theme().border)
-				.child(text("チャット").font_weight(FontWeight::SEMIBOLD))
+				.child(icon_label(Tabler::MessageDots, "チャット", move || {
+					theme().foreground
+				}))
 				.child(
 					view()
 						.flex_row()
@@ -992,9 +1048,11 @@ fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 									.iter()
 									.filter(|p| p.status == ProposalStatus::Pending)
 									.count();
-								text(format!("承認待ち: {count} 件"))
-									.text_size(px(12.0))
-									.text_color(move || theme().muted_foreground)
+								icon_label(
+									Tabler::FileDiff,
+									&format!("承認待ち: {count} 件"),
+									move || theme().muted_foreground,
+								)
 							}
 						}))
 						.child(
@@ -1011,9 +1069,13 @@ fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 									move || ctrl.new_conversation()
 								})
 								.child(
-									text("新しい会話")
-										.text_size(px(12.0))
-										.text_color(move || theme().foreground),
+									view()
+										.flex_row()
+										.items_center()
+										.gap_2()
+										.text_color(move || theme().foreground)
+										.child(icon(Tabler::MessagePlus).size(px(14.0)))
+										.child(text("新しい会話").text_size(px(12.0))),
 								),
 						),
 				),
@@ -1076,7 +1138,9 @@ fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 							let ctrl = ctrl.clone();
 							move || ctrl.send()
 						})
-						.child(text("送信").text_color(move || theme().primary_foreground)),
+						.child(icon_label(Tabler::Send, "送信", move || {
+							theme().primary_foreground
+						})),
 				)
 				.child(
 					button()
@@ -1091,7 +1155,9 @@ fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 							let ctrl = ctrl.clone();
 							move || ctrl.stop()
 						})
-						.child(text("停止").text_color(move || theme().foreground)),
+						.child(icon_label(Tabler::PlayerStop, "停止", move || {
+							theme().foreground
+						})),
 				),
 		)
 }
@@ -1136,39 +1202,50 @@ fn render_message(message: ProviderMessage) -> AnyElement {
 			}
 			for call in &tool_calls {
 				let summary = format!("ツール: {} {}", call.name, truncate(&call.arguments, 300));
+				let glyph = tool_icon(&call.name);
 				column = column.child(
 					view()
 						.w_full()
+						.flex_row()
+						.items_center()
+						.gap_2()
 						.rounded_md()
 						.p_3()
 						.bg(move || theme().muted)
-						.child(
-							text(summary)
-								.text_size(px(12.0))
-								.text_color(move || theme().muted_foreground),
-						),
+						.text_color(move || theme().muted_foreground)
+						.child(icon(glyph).size(px(14.0)))
+						.child(text(summary).text_size(px(12.0))),
 				);
 			}
 			if empty {
-				column = column.child(
-					text("応答を待っています…")
-						.text_size(px(12.0))
-						.text_color(move || theme().muted_foreground),
-				);
+				column = column.child(icon_label(
+					Tabler::Loader2,
+					"応答を待っています…",
+					move || theme().muted_foreground,
+				));
 			}
 			column.into_element()
 		}
-		ProviderMessage::Tool { content, .. } => view()
-			.w_full()
-			.rounded_md()
-			.p_3()
-			.bg(move || theme().muted)
-			.child(
-				text(format!("ツール結果: {}", truncate(&content, 400)))
-					.text_size(px(12.0))
-					.text_color(move || theme().muted_foreground),
-			)
-			.into_element(),
+		ProviderMessage::Tool { content, .. } => {
+			let ok = content.starts_with("Applied") || content.starts_with("Command finished");
+			let glyph = if ok {
+				Tabler::CircleCheck
+			} else {
+				Tabler::CircleX
+			};
+			view()
+				.w_full()
+				.flex_row()
+				.items_center()
+				.gap_2()
+				.rounded_md()
+				.p_3()
+				.bg(move || theme().muted)
+				.text_color(move || theme().muted_foreground)
+				.child(icon(glyph).size(px(14.0)))
+				.child(text(format!("ツール結果: {}", truncate(&content, 400))).text_size(px(12.0)))
+				.into_element()
+		}
 	}
 }
 
@@ -1190,11 +1267,11 @@ fn review_pane(ctrl: &Controller) -> impl IntoElement {
 				.py_3()
 				.border_b_1()
 				.border_color(move || theme().border)
-				.child(
-					text("変更のレビュー")
-						.font_weight(FontWeight::SEMIBOLD)
-						.text_color(move || theme().card_foreground),
-				),
+				.child(icon_label(
+					Tabler::FileDiff,
+					"変更のレビュー",
+					move || theme().card_foreground,
+				)),
 		)
 		.child(dynamic({
 			let ctrl = ctrl.clone();
@@ -1209,17 +1286,17 @@ fn review_pane(ctrl: &Controller) -> impl IntoElement {
 						.iter()
 						.find(|p| p.status == ProposalStatus::Running)
 					{
-						return view().p_4().child(
-							text(format!("実行中: {}", proposal_title(&running.kind)))
-								.text_size(px(13.0))
-								.text_color(move || theme().muted_foreground),
-						);
+						return view().p_4().child(icon_label(
+							Tabler::Loader2,
+							&format!("実行中: {}", proposal_title(&running.kind)),
+							move || theme().muted_foreground,
+						));
 					}
-					return view().p_4().child(
-						text("承認待ちの変更はありません。")
-							.text_size(px(13.0))
-							.text_color(move || theme().muted_foreground),
-					);
+					return view().p_4().child(icon_label(
+						Tabler::CircleCheck,
+						"承認待ちの変更はありません。",
+						move || theme().muted_foreground,
+					));
 				};
 				let id = proposal.id;
 				let (title, note, approve_label) = match &proposal.kind {
@@ -1259,16 +1336,21 @@ fn review_pane(ctrl: &Controller) -> impl IntoElement {
 					ProposalKind::Command { command } => view()
 						.flex_1()
 						.min_h_0()
+						.flex_row()
+						.items_center()
+						.gap_2()
 						.rounded_md()
 						.border_1()
 						.border_color(move || theme().border)
 						.p_3()
-						.child(
-							text(format!("$ {command}"))
-								.font_weight(FontWeight::SEMIBOLD)
-								.text_color(move || theme().card_foreground),
-						)
+						.text_color(move || theme().card_foreground)
+						.child(icon(Tabler::Terminal).size(px(16.0)))
+						.child(text(format!("$ {command}")).font_weight(FontWeight::SEMIBOLD))
 						.into_element(),
+				};
+				let proposal_icon = match &proposal.kind {
+					ProposalKind::File { .. } => Tabler::FileDiff,
+					ProposalKind::Command { .. } => Tabler::Terminal,
 				};
 				let approve_ctrl = ctrl.clone();
 				let reject_ctrl = ctrl.clone();
@@ -1283,11 +1365,9 @@ fn review_pane(ctrl: &Controller) -> impl IntoElement {
 							.flex_row()
 							.gap_2()
 							.items_center()
-							.child(
-								text(title)
-									.font_weight(FontWeight::SEMIBOLD)
-									.text_color(move || theme().card_foreground),
-							)
+							.text_color(move || theme().card_foreground)
+							.child(icon(proposal_icon).size(px(16.0)))
+							.child(text(title).font_weight(FontWeight::SEMIBOLD))
 							.child(
 								text(note)
 									.text_size(px(12.0))
@@ -1307,10 +1387,9 @@ fn review_pane(ctrl: &Controller) -> impl IntoElement {
 									.rounded_md()
 									.bg(move || theme().primary)
 									.on_press(move || approve_ctrl.resolve_proposal(id, true))
-									.child(
-										text(approve_label)
-											.text_color(move || theme().primary_foreground),
-									),
+									.child(icon_label(Tabler::Check, approve_label, move || {
+										theme().primary_foreground
+									})),
 							)
 							.child(
 								button()
@@ -1322,10 +1401,9 @@ fn review_pane(ctrl: &Controller) -> impl IntoElement {
 									.border_color(move || theme().border)
 									.bg(move || theme().secondary)
 									.on_press(move || reject_ctrl.resolve_proposal(id, false))
-									.child(
-										text("拒否")
-											.text_color(move || theme().secondary_foreground),
-									),
+									.child(icon_label(Tabler::X, "拒否", move || {
+										theme().secondary_foreground
+									})),
 							),
 					)
 			}
@@ -1337,7 +1415,7 @@ fn review_pane(ctrl: &Controller) -> impl IntoElement {
 				.p_3()
 				.border_t_1()
 				.border_color(move || theme().border)
-				.child(label("履歴"))
+				.child(label(Tabler::History, "履歴"))
 				.child(dynamic({
 					let ctrl = ctrl.clone();
 					move || {

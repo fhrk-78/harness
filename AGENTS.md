@@ -82,6 +82,39 @@ App.test.tsx        # ヘッドレステスト（nsh test）
 - セッションは `data_dir()/session.json` に保存し、起動時にワークスペースが存在すれば復元する（ヘッドレスの `data_dir()` は `None` なのでテストには影響しない）
 - チャットの自動スクロールは `element_ref()` + `effect` で `scroll_to_end(false)` を呼ぶ
 
+### アイコン（`nsh-icon-tabler` 0.2.5）
+
+UI のアイコンは `Tabler`（[Tabler Icons](https://tabler.io/icons)）から描く。`nsh-icon-tabler` は `Cargo.toml` に導入済みで、コードが名前を挙げた定数だけがバイナリに入る（`all` feature は使わない）。名前は Tabler のアイコン名を PascalCase にしたもの（`folder-open` → `Tabler::FolderOpen`、`file-diff` → `Tabler::FileDiff`、`player-stop` → `Tabler::PlayerStop`）。塗りつぶし版は `...Filled` 接尾辞。定数一覧は `~/.cargo/registry/src/*/nsh-icon-tabler-0.2.5/src/icons.rs` で確認できる。
+
+```rust
+use nsh_icon_tabler::{Icon, Tabler, icon, labeled_icon}; // Icon は nsh_icon::Icon の再エクスポート
+
+// 装飾アイコン: 既定 16pt、周囲の text_color を継承、スクリーンリーダーには隠される
+view()
+    .flex_row()
+    .items_center()
+    .gap_2()
+    .text_color(move || theme().muted_foreground)
+    .child(icon(Tabler::FolderOpen).size(px(16.0))) // size で変更可、色は .text_color(...) を直接付けてもよい
+    .child(text("ワークスペース"))
+
+// アイコンだけの操作（意味を持つ場合）: ラベルを付ける
+labeled_icon(Tabler::X, "閉じる").size(px(16.0))
+```
+
+このリポジトリの `src/lib.rs` にあるヘルパー:
+
+- `icon_label(glyph, label, color)` — アイコン＋ラベルを `gap_2` で並べ、両方に `text_color(color)` を適用する。ボタンの子にそのまま渡せる（例: `.child(icon_label(Tabler::Send, "送信", move || theme().primary_foreground))`）。色には `move || theme().xxx` のクロージャを渡す。
+  - 戻り値は `impl IntoElement + use<T>`。シグネチャを変えるときは `use<T>` を外さないこと（`&format!(...)` のような一時文字列をラベルに渡すと借用エラーになるため）
+- `label(glyph, text)` — サイドバー等の小見出し（14pt アイコン＋12pt semibold、muted 色）
+- `tool_icon(name)` — ツール名 → アイコンの対応（`write_file` → `FilePlus`、`run_command` → `Terminal` など）。新しいツールを追加したらここにもアイコンを割り当てる
+
+注意点:
+
+- `icon()` は周囲の文字色を継承する。ボタン内でラベルだけに色を付けるとアイコンが別色になるため、`icon_label` か親の `.text_color(...)` でまとめて指定する
+- アイコンはテキストノードを増やさないので、`App.test.tsx` の `text:` セレクタや `texts()` には影響しない
+- 現在の使用箇所: サイドバー見出し（Robot / FolderOpen / Plug / Activity）、プロバイダボタン（Flask / Api）、開く・参照・送信・停止・新しい会話、チャット見出し、レビュー見出し、承認（Check）・拒否（X）、ツール呼び出しカード、履歴
+
 ### ツール語彙（プロバイダ非依存）
 
 | ツール | 引数 | 扱い |
