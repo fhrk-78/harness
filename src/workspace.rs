@@ -1,0 +1,419 @@
+//! The workspace a coding agent works in: path validation, reads and writes,
+//! and the change proposals that wait for the user's approval.
+
+use std::io::Read;
+use std::path::{Component, Path, PathBuf};
+use std::process::Stdio;
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+
+/// A change an agent proposed, waiting for the user's decision: a file edit
+/// or a shell command.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangeProposal {
+	/// The proposal's id in the UI.
+	pub id: u64,
+	/// The tool call that asked for it, to answer once it is decided.
+	pub call_id: String,
+	/// What the proposal would do.
+	pub kind: ProposalKind,
+	/// Where the proposal is in its life.
+	pub status: ProposalStatus,
+}
+
+/// The action a [`ChangeProposal`] asks the user to approve.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ProposalKind {
+	/// Create or replace a file.
+	File {
+		/// The path relative to the workspace root.
+		path: String,
+		/// The file's content before the change (`None`: the file does not exist).
+		before: Option<String>,
+		/// The content after the change.
+		after: String,
+	},
+	/// Run a shell command in the workspace root (`cmd /C` on Windows).
+	Command {
+		/// The command line as the agent wrote it.
+		command: String,
+	},
+}
+
+/// The state of a [`ChangeProposal`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ProposalStatus {
+	/// Waiting for the user's approve or reject.
+	Pending,
+	/// The user approved a command and it is running.
+	Running,
+	/// The user approved it and it was written (or the command succeeded).
+	Applied,
+	/// The user rejected it; nothing was written or run.
+	Rejected,
+	/// The user approved it but applying or running failed.
+	Failed(String),
+}
+
+/// The result of a command run with [`Workspace::run_command`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandOutput {
+	/// The exit code (`None` when a signal ended it or it timed out).
+	pub exit_code: Option<i32>,
+	/// Whether it exited successfully.
+	pub success: bool,
+	/// Whether it was killed after the timeout.
+	pub timed_out: bool,
+	/// What it wrote to standard output.
+	pub stdout: String,
+	/// What it wrote to standard error.
+	pub stderr: String,
+}
+
+/// A folder the agent may read and change.
+#[derive(Debug, Clone)]
+pub struct Workspace {
+	root: PathBuf,
+}
+
+impl Workspace {
+	/// Opens the folder at `path`: it must exist and be a directory.
+	pub fn open(path: impl AsRef<Path>) -> Result<Self, String> {
+		let path = path.as_ref();
+		let root = std::fs::canonicalize(path)
+			.map_err(|error| format!("ワークスペースを開けません ({}): {error}", path.display()))?;
+		if !root.is_dir() {
+			return Err(format!(
+				"ワークスペースはフォルダではありません: {}",
+				root.display()
+			));
+		}
+		Ok(Self { root })
+	}
+
+	/// The canonical root path.
+	pub fn root(&self) -> &Path {
+		&self.root
+	}
+
+	/// Resolves `relative` inside the workspace, refusing absolute paths,
+	/// parent traversal and anything that resolves outside the root through a
+	/// symlink or junction.
+	pub fn resolve(&self, relative: &str) -> Result<PathBuf, String> {
+		let relative = relative.trim();
+		if relative.is_empty() {
+			return Err("パスが空です".into());
+		}
+		let path = Path::new(relative);
+		let mut clean = PathBuf::new();
+		for component in path.components() {
+			match component {
+				Component::Normal(part) => clean.push(part),
+				Component::CurDir => {}
+				Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+					return Err(format!("ワークスペースの外は参照できません: {relative}"));
+				}
+			}
+		}
+		if clean.as_os_str().is_empty() {
+			return Err(format!("パスが不正です: {relative}"));
+		}
+		let target = self.root.join(&clean);
+		if target.exists() {
+			let canonical = std::fs::canonicalize(&target)
+				.map_err(|error| format!("パスを確認できません ({relative}): {error}"))?;
+			if !canonical.starts_with(&self.root) {
+				return Err(format!("ワークスペースの外は参照できません: {relative}"));
+			}
+			return Ok(canonical);
+		}
+		// A new file: its nearest existing ancestor must be inside the root.
+		let parent = target
+			.parent()
+			.ok_or_else(|| format!("パスが不正です: {relative}"))?;
+		let mut existing = parent;
+		while !existing.exists() {
+			existing = existing
+				.parent()
+				.ok_or_else(|| format!("パスが不正です: {relative}"))?;
+		}
+		let canonical = std::fs::canonicalize(existing)
+			.map_err(|error| format!("パスを確認できません ({relative}): {error}"))?;
+		if !canonical.starts_with(&self.root) {
+			return Err(format!("ワークスペースの外は参照できません: {relative}"));
+		}
+		Ok(target)
+	}
+
+	/// Reads a file of the workspace: `Ok(None)` when it does not exist.
+	pub fn read(&self, relative: &str) -> Result<Option<String>, String> {
+		let path = self.resolve(relative)?;
+		if !path.exists() {
+			return Ok(None);
+		}
+		let bytes = std::fs::read(&path)
+			.map_err(|error| format!("ファイルを読めません ({relative}): {error}"))?;
+		Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
+	}
+
+	/// Writes `content` to a file of the workspace, creating parent folders.
+	pub fn write(&self, relative: &str, content: &str) -> Result<(), String> {
+		let path = self.resolve(relative)?;
+		if let Some(parent) = path.parent() {
+			std::fs::create_dir_all(parent)
+				.map_err(|error| format!("フォルダを作れません ({relative}): {error}"))?;
+		}
+		std::fs::write(&path, content)
+			.map_err(|error| format!("ファイルを書けません ({relative}): {error}"))
+	}
+
+	/// Applies an approved change: the file must still hold `expected_before`
+	/// (a concurrent edit is a conflict and nothing is written).
+	pub fn apply(
+		&self,
+		relative: &str,
+		expected_before: Option<&str>,
+		after: &str,
+	) -> Result<(), String> {
+		let current = self.read(relative)?;
+		if current.as_deref() != expected_before {
+			return Err(format!(
+				"競合: 提案の作成後にファイルが変更されています: {relative}"
+			));
+		}
+		self.write(relative, after)
+	}
+
+	/// Runs `command` in the workspace root, killing it after `timeout`.
+	pub fn run_command(&self, command: &str, timeout: Duration) -> Result<CommandOutput, String> {
+		let command = command.trim();
+		if command.is_empty() {
+			return Err("コマンドが空です".into());
+		}
+		#[cfg(target_os = "windows")]
+		let mut child = {
+			use std::os::windows::process::CommandExt;
+			const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+			std::process::Command::new("cmd")
+				.arg("/C")
+				.arg(command)
+				.current_dir(&self.root)
+				.stdin(Stdio::null())
+				.stdout(Stdio::piped())
+				.stderr(Stdio::piped())
+				.creation_flags(CREATE_NO_WINDOW)
+				.spawn()
+				.map_err(|error| format!("コマンドを開始できません: {error}"))?
+		};
+		#[cfg(not(target_os = "windows"))]
+		let mut child = std::process::Command::new("sh")
+			.arg("-c")
+			.arg(command)
+			.current_dir(&self.root)
+			.stdin(Stdio::null())
+			.stdout(Stdio::piped())
+			.stderr(Stdio::piped())
+			.spawn()
+			.map_err(|error| format!("コマンドを開始できません: {error}"))?;
+
+		let stdout_pipe = child.stdout.take();
+		let stderr_pipe = child.stderr.take();
+		let read = |pipe: Option<std::process::ChildStdout>| -> String {
+			let mut bytes = Vec::new();
+			if let Some(mut pipe) = pipe {
+				let _ = pipe.read_to_end(&mut bytes);
+			}
+			String::from_utf8_lossy(&bytes).into_owned()
+		};
+		let read_err = |pipe: Option<std::process::ChildStderr>| -> String {
+			let mut bytes = Vec::new();
+			if let Some(mut pipe) = pipe {
+				let _ = pipe.read_to_end(&mut bytes);
+			}
+			String::from_utf8_lossy(&bytes).into_owned()
+		};
+		let out_thread = std::thread::spawn(move || read(stdout_pipe));
+		let err_thread = std::thread::spawn(move || read_err(stderr_pipe));
+
+		let start = Instant::now();
+		let mut timed_out = false;
+		let status = loop {
+			match child.try_wait() {
+				Ok(Some(status)) => break Some(status),
+				Ok(None) => {
+					if start.elapsed() >= timeout {
+						let _ = child.kill();
+						let _ = child.wait();
+						timed_out = true;
+						break None;
+					}
+					std::thread::sleep(Duration::from_millis(20));
+				}
+				Err(error) => return Err(format!("コマンドの完了を待てません: {error}")),
+			}
+		};
+		let stdout = out_thread.join().unwrap_or_default();
+		let stderr = err_thread.join().unwrap_or_default();
+		Ok(CommandOutput {
+			exit_code: status.and_then(|status| status.code()),
+			success: status.is_some_and(|status| status.success()),
+			timed_out,
+			stdout,
+			stderr,
+		})
+	}
+
+	/// Lists files under `relative` (the root when `None`), up to 200 entries,
+	/// skipping build and VCS folders.
+	pub fn list(&self, relative: Option<&str>) -> Result<Vec<String>, String> {
+		let start = match relative.map(str::trim).filter(|p| !p.is_empty()) {
+			Some(path) => self.resolve(path)?,
+			None => self.root.clone(),
+		};
+		let mut files = Vec::new();
+		let mut stack = vec![start];
+		while let Some(dir) = stack.pop() {
+			if files.len() >= 200 {
+				break;
+			}
+			let entries = match std::fs::read_dir(&dir) {
+				Ok(entries) => entries,
+				Err(_) => continue,
+			};
+			let mut names: Vec<PathBuf> = entries
+				.filter_map(|entry| entry.ok().map(|e| e.path()))
+				.collect();
+			names.sort();
+			for path in names.into_iter().rev() {
+				let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+					continue;
+				};
+				if matches!(name, ".git" | "target" | ".nsh" | "node_modules") {
+					continue;
+				}
+				if path.is_dir() {
+					stack.push(path);
+				} else {
+					let relative = path
+						.strip_prefix(&self.root)
+						.unwrap_or(&path)
+						.to_string_lossy()
+						.replace('\\', "/");
+					files.push(relative);
+					if files.len() >= 200 {
+						break;
+					}
+				}
+			}
+		}
+		files.sort();
+		Ok(files)
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	fn temp_workspace(name: &str) -> (Workspace, PathBuf) {
+		let base = std::env::temp_dir().join(format!(
+			"harness-test-{name}-{}-{}",
+			std::process::id(),
+			std::time::SystemTime::now()
+				.duration_since(std::time::UNIX_EPOCH)
+				.unwrap()
+				.as_nanos()
+		));
+		std::fs::create_dir_all(&base).unwrap();
+		let workspace = Workspace::open(&base).unwrap();
+		(workspace, base)
+	}
+
+	#[test]
+	fn resolve_rejects_escapes() {
+		let (workspace, _base) = temp_workspace("resolve");
+		assert!(workspace.resolve("../outside.txt").is_err());
+		assert!(workspace.resolve("/etc/passwd").is_err());
+		assert!(workspace.resolve("C:\\Windows\\win.ini").is_err());
+		assert!(workspace.resolve("").is_err());
+		assert!(workspace.resolve("src/main.rs").is_ok());
+	}
+
+	#[test]
+	fn apply_checks_conflicts_and_writes() {
+		let (workspace, base) = temp_workspace("apply");
+		assert_eq!(workspace.read("hello.txt").unwrap(), None);
+		workspace
+			.apply("hello.txt", None, "Hello from harness!\n")
+			.unwrap();
+		assert_eq!(
+			std::fs::read_to_string(base.join("hello.txt")).unwrap(),
+			"Hello from harness!\n"
+		);
+
+		// The same proposal applied twice is a conflict.
+		let error = workspace.apply("hello.txt", None, "other").unwrap_err();
+		assert!(error.contains("競合"), "{error}");
+		assert_eq!(
+			std::fs::read_to_string(base.join("hello.txt")).unwrap(),
+			"Hello from harness!\n"
+		);
+
+		// Updating with the current content as base succeeds.
+		workspace
+			.apply("hello.txt", Some("Hello from harness!\n"), "updated")
+			.unwrap();
+		assert_eq!(
+			std::fs::read_to_string(base.join("hello.txt")).unwrap(),
+			"updated"
+		);
+	}
+
+	#[test]
+	fn run_command_reports_output_and_exit_code() {
+		let (workspace, _base) = temp_workspace("command");
+		#[cfg(target_os = "windows")]
+		let command = "echo hello-from-command";
+		#[cfg(not(target_os = "windows"))]
+		let command = "echo hello-from-command";
+		let output = workspace
+			.run_command(command, std::time::Duration::from_secs(10))
+			.unwrap();
+		assert!(output.success, "{output:?}");
+		assert_eq!(output.exit_code, Some(0));
+		assert!(!output.timed_out);
+		assert!(output.stdout.contains("hello-from-command"), "{output:?}");
+
+		let failed = workspace
+			.run_command("exit 3", std::time::Duration::from_secs(10))
+			.unwrap();
+		assert!(!failed.success);
+		assert_eq!(failed.exit_code, Some(3));
+	}
+
+	#[cfg(target_os = "windows")]
+	#[test]
+	fn run_command_times_out() {
+		let (workspace, _base) = temp_workspace("command-timeout");
+		let output = workspace
+			.run_command(
+				"ping -n 10 127.0.0.1",
+				std::time::Duration::from_millis(200),
+			)
+			.unwrap();
+		assert!(output.timed_out, "{output:?}");
+		assert!(!output.success);
+	}
+
+	#[test]
+	fn write_creates_parent_folders_and_list_skips_target() {
+		let (workspace, base) = temp_workspace("list");
+		workspace.write("src/new/file.txt", "x").unwrap();
+		workspace.write("target/skip.txt", "x").unwrap();
+		workspace.write(".git/config", "x").unwrap();
+		let files = workspace.list(None).unwrap();
+		assert_eq!(files, vec!["src/new/file.txt".to_string()]);
+		assert!(base.join("src/new/file.txt").exists());
+	}
+}

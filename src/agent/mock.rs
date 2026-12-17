@@ -1,0 +1,90 @@
+//! A deterministic provider for tests and demos: it proposes creating
+//! `hello.txt` (or, when asked about a command, running `echo`), then finishes
+//! once the proposal is decided.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use tokio::sync::mpsc::UnboundedSender;
+
+use super::{AgentProvider, ProviderEvent, ProviderMessage, ToolCall};
+
+pub struct MockProvider;
+
+impl AgentProvider for MockProvider {
+	fn stream_turn(
+		&self,
+		messages: &[ProviderMessage],
+		cancel: Arc<AtomicBool>,
+		tx: UnboundedSender<ProviderEvent>,
+	) {
+		let last = messages.last().cloned();
+		std::thread::spawn(move || {
+			let send = |event: ProviderEvent| -> bool { tx.send(event).is_ok() };
+			let sleep = |cancel: &Arc<AtomicBool>| -> bool {
+				for _ in 0..10 {
+					if cancel.load(Ordering::SeqCst) {
+						return false;
+					}
+					std::thread::sleep(Duration::from_millis(1));
+				}
+				true
+			};
+			match last {
+				Some(ProviderMessage::User { content }) if content.contains("コマンド") => {
+					for chunk in ["了解しました。", " コマンドの実行を提案します。"]
+					{
+						if !sleep(&cancel) || !send(ProviderEvent::TextDelta(chunk.into())) {
+							return;
+						}
+					}
+					let arguments =
+						serde_json::json!({ "command": "echo mock-command-ok" }).to_string();
+					let _ = send(ProviderEvent::ToolCalls(vec![ToolCall {
+						id: "mock-command-1".into(),
+						name: "run_command".into(),
+						arguments,
+					}]));
+				}
+				Some(ProviderMessage::User { .. }) => {
+					for chunk in ["了解しました。", " `hello.txt` を作成する提案をします。"]
+					{
+						if !sleep(&cancel) || !send(ProviderEvent::TextDelta(chunk.into())) {
+							return;
+						}
+					}
+					let arguments = serde_json::json!({
+						"path": "hello.txt",
+						"content": "Hello from harness!\n",
+					})
+					.to_string();
+					let _ = send(ProviderEvent::ToolCalls(vec![ToolCall {
+						id: "mock-call-1".into(),
+						name: "write_file".into(),
+						arguments,
+					}]));
+				}
+				Some(ProviderMessage::Tool { content, .. }) => {
+					if !sleep(&cancel) {
+						return;
+					}
+					let reply = if content.starts_with("Command finished") {
+						"コマンドを実行しました。完了です。"
+					} else if content.starts_with("Applied") {
+						"変更を適用しました。完了です。"
+					} else {
+						"変更は適用しませんでした。"
+					};
+					if send(ProviderEvent::TextDelta(reply.into())) {
+						let _ = send(ProviderEvent::Done);
+					}
+				}
+				_ => {
+					let _ = send(ProviderEvent::TextDelta("（Mock プロバイダです）".into()));
+					let _ = send(ProviderEvent::Done);
+				}
+			}
+		});
+	}
+}
