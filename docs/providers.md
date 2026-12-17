@@ -1,0 +1,108 @@
+# プロバイダ登録・モデル切替・API 仕様
+
+## モデル
+
+プロバイダは「名前 / ベース URL / トークン / モデル名の配列 / API の種類（`ApiFlavor`）」を1セットとする `ProviderProfile`（`src/providers.rs`）として複数登録できる。
+
+```rust
+pub enum ApiFlavor { ChatCompletions, Responses } // 既定: ChatCompletions
+
+pub struct ProviderProfile {
+    pub name: String,
+    pub base_url: String,
+    pub token: String,
+    pub models: Vec<String>,
+    pub api: ApiFlavor,
+}
+```
+
+`providers.json` の旧形式（`api` なし）は `serde(default)` で `ChatCompletions` になる。プロファイルは `data_dir()/providers.json` に保存される（`providers::load` / `providers::save`）。`data_dir()` が `None` のヘッドレステストでは保存されない。
+
+## 登録・編集・削除
+
+- 登録: サイドバーの「プロバイダを登録」（`open-register-dialog`）→ モーダルのフォーム（`profile_from_form`）→ `providers::upsert`（名前は大文字小文字を無視して同一視）。`Mock` は予約名
+- 検証: 名前必須 / ベース URL は `http://` か `https://` / モデルはカンマ・改行区切りで重複除去し1件以上 / トークンは空可（空なら `Authorization` ヘッダを付けない）
+- 編集: 一覧の鉛筆ボタン（`edit-provider-{index}`）→ `Controller::open_edit(name)` がフォームにプロファイルを読み込み、`editing_provider` に元の名前を入れてダイアログを開く。保存時は同じ位置で置換（リネームしても並び順を保つ）。別の既存名へのリネームは拒否。選択中プロバイダを編集した場合は名前とモデル選択を追従させる（`resolve_model`）。編集時のボタンは「保存」
+- 削除: 編集ダイアログの「削除」（`delete-provider`）→ `confirm_delete` に名前を入れて確認ダイアログへ。`cancel_delete_provider` で編集ダイアログに戻り、`confirm_delete_provider` で `providers::remove`。選択中のプロバイダを削除すると Mock に戻る
+
+### フォーム項目（表示用）
+
+| 項目 | 説明 |
+|---|---|
+| 名前 | 一覧に表示する一意の名前（`Mock` は組み込み用に予約） |
+| ベース URL | `http://` または `https://` で始まる URL |
+| トークン | `Authorization: Bearer <token>` に使うトークン。ローカルサーバーなど不要なら空で可 |
+| モデル名 | カンマまたは改行区切りのモデル名（例: `gpt-4o-mini, gpt-4o`）。重複は除去。右の「モデルを取得」で `GET {ベースURL}/models` から自動入力できる |
+| API の種類 | **Chat Completions**（`/chat/completions`）または **Responses API**（`/responses`） |
+
+## モデルの自動取得
+
+- 登録ダイアログの「モデルを取得」（`fetch-models`）→ `Controller::fetch_models` がバックグラウンドスレッドで `agent::openai::fetch_models(base_url, token)` を呼ぶ
+- `GET {base_url}/models` の `data[].id`（`models[].id` / `name` も可）をソート・重複除去してモデル名欄へカンマ区切りで反映
+- 取得中は `fetching_models` シグナルで「取得中…」表示、エラーはダイアログ内に表示
+- `/models` に対応していないサーバーでは手入力する
+
+## 選択状態とモデル解決
+
+- `Controller` は `profiles: Signal<Vec<ProviderProfile>>`、`selected_provider: Signal<Option<String>>`（`None` = 組み込み Mock）、`selected_model: Signal<String>`、`editing_provider: Signal<Option<String>>`、`confirm_delete: Signal<Option<String>>`、`new_api: Signal<ApiFlavor>` を持つ
+- `ProviderProfile::resolve_model(preferred)` は、そのプロバイダが `preferred` を持つならそれを、なければ先頭のモデルを返す。プロバイダ切替時に直前のモデルが使えなければ先頭にフォールバックする
+- 選択中のプロバイダとモデルは `名前 / モデル` としてサイドバーに表示する
+- 送信時: `Controller::active_provider` が選択プロファイル + `selected_model` から `ProviderConfig { base_url, api_key, model }` を作り、`profile.api` に応じて `agent::openai::OpenAiProvider`（Chat Completions）か `agent::responses::ResponsesProvider`（Responses API）を返す。Mock 選択時は `MockProvider`
+- 選択中プロバイダ・モデルは `session.json` に保存し、起動時に復元する。プロファイルが存在しなければ Mock にフォールバックし、モデルも `resolve_model` で補正する
+
+## API 仕様
+
+プロバイダごとに以下のどちらかを使う。どちらも `stream: true` の SSE と function tools を使い、モデル一覧は共通で `GET {ベースURL}/models` を使う。ツール定義は `agent::openai::tool_specs()` を共有し、各 API が自分の形に包む。
+
+### Chat Completions（`agent/openai.rs`）
+
+- `POST {ベースURL}/chat/completions`
+- メッセージ: `system`（`SYSTEM_PROMPT`）+ `messages[]`（`user` / `assistant` + `tool_calls` / `tool` + `tool_call_id`）
+- tools は `{ "type": "function", "function": { name, description, parameters } }` 形式
+- SSE の `data:` JSON を読み、`choices[0].delta.content` をテキスト差分、`delta.tool_calls[]` を index ごとに断片結合して `ToolCall` にする。`data: [DONE]` で終了
+
+### Responses API（`agent/responses.rs`）
+
+- `POST {ベースURL}/responses`
+- `instructions`（`SYSTEM_PROMPT`）+ `input` 配列:
+  - `ProviderMessage::User` → `{ "role": "user", "content": ... }`
+  - `ProviderMessage::Assistant` → 内容があれば `{ "role": "assistant", "content": ... }`、各ツール呼び出しは `{ "type": "function_call", "call_id", "name", "arguments" }`
+  - `ProviderMessage::Tool` → `{ "type": "function_call_output", "call_id", "output" }`
+- tools はフラット形式（`type: "function"`, `name`, `description`, `parameters`）
+- SSE イベント:
+  - `response.output_text.delta` → テキスト差分
+  - `response.output_item.added` / `done` の `item.type == "function_call"` → `call_id` / `name` / `arguments` を記録
+  - `response.function_call_arguments.delta` / `done` → `item_id` ごとに引数を結合・確定
+  - `response.completed` / `response.incomplete` → 完了。`response.failed` / `error` → エラー
+
+## 環境変数（初期プロバイダ）
+
+`providers.json` が無い（読み込み結果が空の）ときだけ、`providers::seed_from_env()` が「OpenAI (env)」プロバイダを1件作る。`OPENAI_API_KEY` が無ければ空。
+
+| 変数 | 既定値 | 用途 |
+|---|---|---|
+| `OPENAI_API_KEY` | なし | 設定されていれば `token` としてシード |
+| `OPENAI_BASE_URL` | `https://api.openai.com/v1` | ベース URL |
+| `OPENAI_MODEL` | `gpt-4o-mini` | モデル名（1要素の配列） |
+
+```powershell
+$env:OPENAI_API_KEY = "sk-..."
+$env:OPENAI_MODEL = "gpt-4o-mini"
+nsh run
+```
+
+`ProviderConfig::openai_from_env()` は廃止済み。環境変数の読み取りは `providers.rs` に集約する。
+
+## セキュリティ上の注意
+
+- 登録内容（トークンを含む）は `providers.json` に**平文**で保存される（ローカル PC 前提。OS の資格情報ストアは未使用）
+- トークンはログ・会話・`session.json` には書き出さない
+- 既定の選択は Mock（`selected_provider = None`）なので、環境変数に `OPENAI_API_KEY` があっても Mock 前提の既存テストは影響を受けない
+
+## ダイアログ UI の実装メモ
+
+- プロバイダ登録/編集モーダル（`register_dialog`）と削除確認モーダル（`confirm_delete_dialog`）は共通の `modal_frame(label, panel)` を使う
+- `dialog().label(label).animation(ModalAnimation::Fade)`（既定のスライドではなくフェードイン）の子に `w(window().width)` / `h(window().height)` のフルサイズ view（半透明背景 `rgba(0x00000073)` + `.backdrop_blur(px(12.0))`、`flex_col + items_center + justify_center`、`on_press(|| {})` で背面のクリックを遮る）を置き、その中央にパネル（登録/編集 `test_id("register-dialog")` 幅 460、削除確認 `test_id("confirm-delete-dialog")` 幅 420）を入れる
+- 登録/編集ダイアログは `editing_provider` の有無でタイトル・アイコン・保存ラベル・削除ボタンの表示を切り替える
+- 注意: `overlay()` や `absolute().inset_0()` を `when` の内側や `dialog()` の外側に置くと、モーダルルート／リージョンの都合で左上 (0,0) に寄る。中央寄せは必ず `dialog()` の子として行い、E2E で `app.layout("id:register-dialog")` がビューポート中央（±4px）にあることを検証している
+- 登録成功で閉じ、検証エラー時は開いたままダイアログ内にエラーを表示する。ダイアログ内の入力はサイドバーから削除済みなので、同じ `test_id` が重複しない

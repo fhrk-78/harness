@@ -1,0 +1,46 @@
+# ツール・承認フロー・安全性
+
+## 編集ポリシー（最重要の不変条件）
+
+エージェントによるファイル変更・コマンド実行は必ず **提案 → 承認 → 適用** の順を踏む。
+
+1. エージェントの変更系ツール（`write_file` / `replace_in_file` / `run_command`）は直接実行しない
+2. ハーネスが `ChangeProposal { id, call_id, kind, status }` を作り、UI のレビューペインに表示する
+   - `ProposalKind::File { path, before, after }` は差分（`DiffView`）で表示
+   - `ProposalKind::Command { command }` は実行するコマンド行を表示
+3. ユーザーが「承認して適用」（コマンドは「承認して実行」）を押したときだけ実行する
+   - ファイル: `Workspace::apply` が書き込む（`before` とディスク内容の一致を確認し、競合なら `Failed`）
+   - コマンド: `Workspace::run_command` がバックグラウンドスレッドで実行する（`cmd /C`、タイムアウト 120 秒、出力は上限付きでモデルに返す）。実行中は `ProposalStatus::Running`
+4. 「拒否」した場合は何も書き込まず/実行せず、その結果をツール結果としてモデルに返す
+5. `read_file` / `list_files` のような読み取り専用ツールは自動実行してよい
+6. すべての提案が決着し、実行中のコマンドがなくなったら次のターンを自動で開始する。`停止` は保留中の提案を拒否扱いにしてツール結果を返す（実行中のコマンドは完了を待つ）
+
+この不変条件を崩す変更をしないこと。新しい変更系ツールを追加する場合も同じパイプラインを通す。
+
+`ProposalStatus` は `Pending` / `Running` / `Applied` / `Rejected` / `Failed(String)`。
+
+## ツール語彙（プロバイダ非依存）
+
+| ツール | 引数 | 扱い |
+|---|---|---|
+| `list_files` | `path?` | 自動実行。`.git` / `target` / `.nsh` / `node_modules` は除外、最大 200 件 |
+| `read_file` | `path` | 自動実行（20,000 文字で切り詰め） |
+| `write_file` | `path`, `content` | 提案を作成（要承認） |
+| `replace_in_file` | `path`, `old_text`, `new_text` | 提案を作成（要承認）。`old_text` は一意に一致すること |
+| `run_command` | `command` | 提案を作成（要承認）。ワークスペースルートで `cmd /C`（非 Windows は `sh -c`）、120 秒タイムアウト、stdout/stderr は各 8,000 文字で切り詰め |
+
+ツール定義は `agent::openai::tool_specs()` に集約している。新しいツールを追加したら `tool_specs()`、`Controller::handle_tool_calls`、`src/ui/widgets.rs` の `tool_icon` を更新する。
+
+## パス安全性
+
+`Workspace::resolve` は絶対パス・`..`・ルート逸脱を拒否し、存在するファイルは canonicalize 後にルート配下であることを確認する。新規ファイルは親ディレクトリを canonicalize して確認する。この検証をバイパスする変更を入れないこと。
+
+## 承認後の流れ（Controller）
+
+- `resolve_proposal(id, approve)` が `Pending` の提案を処理する
+  - File: 承認なら `Workspace::open(root).apply(path, before, after)`、失敗は `Failed(error)`。拒否は `Rejected`
+  - Command: 拒否なら即 `Rejected`。承認なら `Running` にして別スレッドで実行し、`oneshot` で結果を受けて `Applied`（成功）または `Failed`、出力をツール結果文字列にしてモデルへ返す
+- `finish_decision(id, call_id, status, content)` が提案ステータス更新 + Tool メッセージ追加 + `maybe_continue_turn()` + セッション保存を行う
+- `maybe_continue_turn()` は `busy` かつ `Pending` / `Running` の提案が無いときだけ次のプロバイダターンを開始する
+- `停止`（`stop()`）は実行中ワーカーをキャンセルし、`Pending` の提案を `Rejected` にしてキャンセル結果を Tool メッセージとして追加する（会話の整合性を保つため）。`Running` のコマンドがあれば `busy` は true のまま完了を待つ
+- コマンド結果の整形は `command_result`（終了コード / タイムアウト / stdout / stderr の切り詰め）

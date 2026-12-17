@@ -1,0 +1,52 @@
+# UI・アイコン・コンポーネント
+
+## 画面構成
+
+`src/ui/mod.rs` の `shell(ctrl)` が全体を組み立てる。
+
+- **左サイドバー**（`sidebar.rs`）: ワークスペース、プロバイダ一覧、モデル切替、プロバイダ登録ボタン、状態（スクロール可能）
+- **中央チャット欄**（`chat.rs`）: スレッド（自動スクロール）、メッセージ描画、コンポーザー、送信/停止ボタン
+- **右レビューペイン**（`review.rs`）: 最初の `Pending` 提案（ファイル差分は `DiffView`、コマンドは `$ command`）、承認/拒否ボタン、決定済み提案の履歴
+- **モーダル**（`register_dialog.rs`）: プロバイダ登録/編集ダイアログと削除確認ダイアログ（App ルートの子として `when` で表示）
+
+### 各領域の挙動
+
+- ワークスペース: `workspace-input` にパスを直接入力して **Enter**（`on_submit`）で適用する。「開く」ボタンは無い。右のフォルダアイコン（`pick-folder`）はシステムのフォルダ選択ダイアログを開く
+- プロバイダ: 組み込み Mock（`provider-mock`）と登録プロファイル（`provider-profile-{index}`）を並べる。各行の鉛筆ボタン（`edit-provider-{index}`）で編集モーダルを開く
+- モデル: 選択中プロファイルの `models` を `model-{index}` ボタンで並べ、クリックで切替。Mock 選択時は非表示。選択中は `名前 / モデル` とベース URL・API 種別を表示
+- コンポーザー: 送信/停止は `busy` シグナルで排他切替する。`busy == false` のときだけ `send`（送信）、`busy == true`（応答待ち・承認待ち・コマンド実行中）のときだけ `stop`（停止）が描画される
+- モーダル: 登録/編集・削除確認は共通の `modal_frame` を使う。フェードイン（`ModalAnimation::Fade`）、半透明背景＋`backdrop_blur`、中央寄せ。詳細は [providers.md](providers.md) の「ダイアログ UI の実装メモ」を参照
+
+## アイコン（`nsh-icon-tabler` 0.2.5）
+
+UI のアイコンは `Tabler`（[Tabler Icons](https://tabler.io/icons)）から描く。`nsh-icon-tabler` は `Cargo.toml` に導入済みで、コードが名前を挙げた定数だけがバイナリに入る（`all` feature は使わない）。名前は Tabler のアイコン名を PascalCase にしたもの（`folder-open` → `Tabler::FolderOpen`、`file-diff` → `Tabler::FileDiff`、`player-stop` → `Tabler::PlayerStop`）。塗りつぶし版は `...Filled` 接尾辞。定数一覧は `~/.cargo/registry/src/*/nsh-icon-tabler-0.2.5/src/icons.rs` で確認できる。
+
+```rust
+use nsh_icon_tabler::{Icon, Tabler, icon, labeled_icon}; // Icon は nsh_icon::Icon の再エクスポート
+
+// 装飾アイコン: 既定 16pt、周囲の text_color を継承、スクリーンリーダーには隠される
+view()
+    .flex_row()
+    .items_center()
+    .gap_2()
+    .text_color(move || theme().muted_foreground)
+    .child(icon(Tabler::FolderOpen).size(px(16.0))) // size で変更可、色は .text_color(...) を直接付けてもよい
+    .child(text("ワークスペース"))
+
+// アイコンだけの操作（意味を持つ場合）: ラベルを付ける
+labeled_icon(Tabler::X, "閉じる").size(px(16.0))
+```
+
+このリポジトリの `src/ui/widgets.rs` にあるヘルパー:
+
+- `icon_label(glyph, label, color)` — アイコン＋ラベルを `gap_2` で並べ、両方に `text_color(color)` を適用する。ボタンの子にそのまま渡せる（例: `.child(icon_label(Tabler::Send, "送信", move || theme().primary_foreground))`）。色には `move || theme().xxx` のクロージャを渡す。
+  - 戻り値は `impl IntoElement + use<T>`。シグネチャを変えるときは `use<T>` を外さないこと（`&format!(...)` のような一時文字列をラベルに渡すと借用エラーになるため）
+- `label(glyph, text)` — サイドバー等の小見出し（14pt アイコン＋12pt semibold、muted 色）
+- `tool_icon(name)` — ツール名 → アイコンの対応（`write_file` → `FilePlus`、`run_command` → `Terminal` など）。新しいツールを追加したらここにもアイコンを割り当てる
+
+注意点:
+
+- `icon()` は周囲の文字色を継承する。ボタン内でラベルだけに色を付けるとアイコンが別色になるため、`icon_label` か親の `.text_color(...)` でまとめて指定する
+- アイコンはテキストノードを増やさないので、`App.test.tsx` の `text:` セレクタや `texts()` には影響しない
+- 現在の使用箇所: サイドバー見出し（Robot / FolderOpen / Plug / Activity / Cpu / History）、プロバイダボタン（Flask / Api）、プロバイダ一覧の編集（Pencil）、フォルダ選択・送信・停止・新しい会話、チャット見出し（MessageDots）、レビュー見出し（FileDiff）、承認（Check）・拒否（X）、API 種類（Messages / Sparkles）、モデル取得（Refresh / Loader2）、削除（Trash）、削除確認（AlertTriangle）、ツール呼び出しカード、履歴
+- テスト用の `test_id` 一覧は [testing.md](testing.md) を参照

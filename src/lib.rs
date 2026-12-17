@@ -17,7 +17,7 @@ use nsh_core::element::desktop::window as app_window;
 use nsh_core::prelude::*;
 
 /// The app's UI set (`nsh.json` `"rust"`): what a TSX entry may import from
-/// `fhrk78-harness/native` (`README.md`, "Adding a TSX entry").
+/// `fhrk78-harness/native`.
 #[native_module("fhrk78-harness/native")]
 fn native(registry: &mut Registry) {
 	registry.register::<App>();
