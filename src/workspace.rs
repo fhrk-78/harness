@@ -157,6 +157,12 @@ impl Workspace {
 		Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
 	}
 
+	/// The workspace's `AGENTS.md` instructions, when the file exists. Read
+	/// before each turn so edits to it apply to the next message.
+	pub fn agents_md(&self) -> Option<String> {
+		self.read("AGENTS.md").ok().flatten()
+	}
+
 	/// Writes `content` to a file of the workspace, creating parent folders.
 	pub fn write(&self, relative: &str, content: &str) -> Result<(), String> {
 		let path = self.resolve(relative)?;
@@ -338,6 +344,19 @@ mod tests {
 		assert!(workspace.resolve("C:\\Windows\\win.ini").is_err());
 		assert!(workspace.resolve("").is_err());
 		assert!(workspace.resolve("src/main.rs").is_ok());
+	}
+
+	#[test]
+	fn reads_agents_md_when_present() {
+		let (workspace, _base) = temp_workspace("agents");
+		assert_eq!(workspace.agents_md(), None);
+		workspace
+			.write("AGENTS.md", "Use the project style.\n")
+			.unwrap();
+		assert_eq!(
+			workspace.agents_md().as_deref(),
+			Some("Use the project style.\n")
+		);
 	}
 
 	#[test]

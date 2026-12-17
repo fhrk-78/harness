@@ -47,6 +47,9 @@ pub(crate) struct Controller {
 	pub(super) selected_provider: Signal<Option<String>>,
 	/// The selected model of the selected profile.
 	pub(super) selected_model: Signal<String>,
+	/// Whether the built-in Mock provider is available (headless tests only:
+	/// `data_dir()` is `None`; real runs never show or use Mock).
+	pub(super) mock_available: bool,
 	/// The registration form's fields and whether its dialog is open.
 	pub(super) show_register: Signal<bool>,
 	/// Whether the form is fetching the endpoint's model list.
@@ -77,6 +80,7 @@ pub(crate) struct Controller {
 impl Controller {
 	pub(crate) fn new() -> Self {
 		let data_dir = data_dir();
+		let mock_available = data_dir.is_none();
 		let saved_profiles = data_dir.as_deref().map(providers::load).unwrap_or_default();
 		let profiles = if saved_profiles.is_empty() {
 			providers::seed_from_env()
@@ -101,6 +105,7 @@ impl Controller {
 			profiles: signal(profiles),
 			selected_provider: signal(None),
 			selected_model: signal(String::new()),
+			mock_available,
 			show_register: signal(false),
 			fetching_models: signal(false),
 			editing_provider: signal(None),
@@ -532,10 +537,16 @@ impl Controller {
 		}
 	}
 
-	/// Builds the provider of the current selection.
+	/// Builds the provider of the current selection. The workspace's
+	/// `AGENTS.md` is read here, before each turn, and passed to the model.
+	/// The built-in Mock provider is only available in headless tests.
 	fn active_provider(&self) -> Result<Box<dyn AgentProvider>, String> {
 		match self.selected_provider.get_untracked() {
-			None => Ok(Box::new(agent::mock::MockProvider)),
+			None if self.mock_available => Ok(Box::new(agent::mock::MockProvider)),
+			None => Err(
+				"プロバイダが選択されていません。設定の「プロバイダー」タブで登録・選択してください。"
+					.into(),
+			),
 			Some(name) => {
 				let profiles = self.profiles.get_untracked();
 				let profile = profiles
@@ -543,10 +554,17 @@ impl Controller {
 					.find(|p| p.name == name)
 					.ok_or_else(|| format!("プロバイダが見つかりません: {name}"))?;
 				let model = profile.resolve_model(&self.selected_model.get_untracked());
+				let agents_md = self
+					.workspace
+					.get_untracked()
+					.and_then(|root| Workspace::open(&root).ok())
+					.and_then(|workspace| workspace.agents_md())
+					.map(|text| truncate(&text, 20_000));
 				let config = ProviderConfig {
 					base_url: profile.base_url.clone(),
 					api_key: profile.token.clone(),
 					model,
+					agents_md,
 				};
 				let provider: Box<dyn AgentProvider> = match profile.api {
 					ApiFlavor::ChatCompletions => {

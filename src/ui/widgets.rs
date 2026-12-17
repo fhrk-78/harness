@@ -6,8 +6,6 @@ use nsh_icon_tabler::{Icon, Tabler, icon};
 
 use crate::workspace::{ProposalKind, ProposalStatus};
 
-use super::controller::Controller;
-
 pub(super) fn truncate(text: &str, max_chars: usize) -> String {
 	if text.chars().count() <= max_chars {
 		text.to_string()
@@ -46,27 +44,6 @@ pub(super) fn tool_icon(name: &str) -> Icon {
 		"read_file" => Tabler::FileText,
 		"list_files" => Tabler::Folder,
 		_ => Tabler::Code,
-	}
-}
-
-pub(super) fn status_text(ctrl: &Controller) -> String {
-	if ctrl.busy.get() {
-		let proposals = ctrl.proposals.get();
-		if proposals
-			.iter()
-			.any(|p| p.status == ProposalStatus::Pending)
-		{
-			"承認待ち".into()
-		} else if proposals
-			.iter()
-			.any(|p| p.status == ProposalStatus::Running)
-		{
-			"コマンド実行中…".into()
-		} else {
-			"応答を待っています…".into()
-		}
-	} else {
-		"待機中".into()
 	}
 }
 

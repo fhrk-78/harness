@@ -10,7 +10,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedSender;
 
-use super::openai::{SYSTEM_PROMPT, tool_specs};
+use super::openai::{system_prompt, tool_specs};
 use super::{AgentProvider, ProviderConfig, ProviderEvent, ProviderMessage, ToolCall};
 
 /// The provider for any OpenAI-compatible Responses endpoint.
@@ -65,8 +65,9 @@ fn tools() -> Value {
 	)
 }
 
-/// Builds the Responses API request body.
-pub fn request_body(model: &str, messages: &[ProviderMessage]) -> Value {
+/// Builds the Responses API request body, with `agents_md` (the workspace's
+/// `AGENTS.md`) appended to `instructions` when present.
+pub fn request_body(model: &str, agents_md: Option<&str>, messages: &[ProviderMessage]) -> Value {
 	let mut input = Vec::new();
 	for message in messages {
 		match message {
@@ -100,7 +101,7 @@ pub fn request_body(model: &str, messages: &[ProviderMessage]) -> Value {
 	}
 	json!({
 		"model": model,
-		"instructions": SYSTEM_PROMPT,
+		"instructions": system_prompt(agents_md),
 		"input": input,
 		"tools": tools(),
 		"stream": true,
@@ -113,7 +114,7 @@ fn stream_responses(
 	cancel: &Arc<AtomicBool>,
 	tx: &UnboundedSender<ProviderEvent>,
 ) -> Result<(), String> {
-	let body = request_body(&config.model, messages).to_string();
+	let body = request_body(&config.model, config.agents_md.as_deref(), messages).to_string();
 	let url = format!("{}/responses", config.base_url.trim_end_matches('/'));
 	let agent: ureq::Agent = ureq::Agent::config_builder()
 		.http_status_as_error(false)
@@ -372,7 +373,7 @@ mod tests {
 				content: "data".into(),
 			},
 		];
-		let body = request_body("test-model", &messages);
+		let body = request_body("test-model", None, &messages);
 		assert_eq!(body["model"], "test-model");
 		assert_eq!(body["stream"], true);
 		assert!(body["instructions"].as_str().is_some());
@@ -385,6 +386,12 @@ mod tests {
 		assert_eq!(body["tools"][0]["type"], "function");
 		assert_eq!(body["tools"][0]["name"], "list_files");
 		assert_eq!(body["tools"].as_array().unwrap().len(), 5);
+
+		// The workspace's AGENTS.md is appended to the instructions.
+		let with_agents = request_body("test-model", Some("Follow AGENTS.md."), &messages);
+		let instructions = with_agents["instructions"].as_str().unwrap();
+		assert!(instructions.contains("Follow AGENTS.md."), "{instructions}");
+		assert!(instructions.contains("# AGENTS.md"), "{instructions}");
 	}
 
 	#[test]
@@ -492,6 +499,7 @@ mod tests {
 			base_url: format!("http://{addr}/v1"),
 			api_key: "test-key".into(),
 			model: "test-model".into(),
+			agents_md: None,
 		});
 		let cancel = Arc::new(AtomicBool::new(false));
 		let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();

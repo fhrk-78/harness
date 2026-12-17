@@ -87,7 +87,7 @@ cargo test                             # UI 以外の純 Rust の単体テスト
 - 操作は `id:` セレクタ（`app.press("id:...")`, `app.type`, `app.submit`, `app.clear`, `app.value`）。表示待ちは `waitFor("id:...")`、非表示待ちは `waitUntil(() => !app.shows("id:..."))`
 - 位置の確認は `app.layout("id:...")`（`{ x, y, width, height }`）。モーダルは中央 ±4px、下部固定ボタンは下端付近にあることを確認している
 - プロバイダ系 UI は設定モーダル内:「設定を開く（`open-settings-dialog`）→`settings-tab-providers`」してから操作する。モーダル表示中に背面の要素は操作しない
-- 既定のプロバイダは Mock なので、Mock 前提のテストで `provider-mock` を押す必要はない
+- ヘッドレステストでは `data_dir()` が `None` のときだけ組み込み Mock が使える（`mock_available`、`provider-mock` はテスト画面のみ表示）。実アプリでは Mock を表示せず、プロバイダ未選択なら送信エラーになる
 - `data_dir()` はヘッドレスでは `None` で、セッションや `providers.json` の保存はテストに影響しない
 - 新しい対話要素には `test_id` を付け、`docs/testing.md` の一覧を更新する
 

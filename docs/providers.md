@@ -21,16 +21,16 @@ pub struct ProviderProfile {
 ## 登録・編集・削除
 
 - 画面: プロバイダ系の設定はサイドバー下部の「設定」→「プロバイダー」タブ（`settings-tab-providers`）にまとまっている。一覧・選択中プロバイダのサマリー・モデル切替・「プロバイダを登録」ボタンがここに並ぶ。設定モーダルの詳細は [ui.md](ui.md) を参照
-- 登録: 「プロバイダー」タブの「プロバイダを登録」（`open-register-dialog`）→ モーダルのフォーム（`profile_from_form`）→ `providers::upsert`（名前は大文字小文字を無視して同一視）。`Mock` は予約名
+- 登録: 「プロバイダー」タブの「プロバイダを登録」（`open-register-dialog`）→ モーダルのフォーム（`profile_from_form`）→ `providers::upsert`（名前は大文字小文字を無視して同一視）。`Mock` は予約名（実アプリでは組み込み Mock を表示しない）
 - 検証: 名前必須 / ベース URL は `http://` か `https://` / モデルはカンマ・改行区切りで重複除去し1件以上 / トークンは空可（空なら `Authorization` ヘッダを付けない）
 - 編集: 一覧の鉛筆ボタン（`edit-provider-{index}`）→ `Controller::open_edit(name)` がフォームにプロファイルを読み込み、`editing_provider` に元の名前を入れてダイアログを開く。保存時は同じ位置で置換（リネームしても並び順を保つ）。別の既存名へのリネームは拒否。選択中プロバイダを編集した場合は名前とモデル選択を追従させる（`resolve_model`）。編集時のボタンは「保存」
-- 削除: 編集ダイアログの「削除」（`delete-provider`）→ `confirm_delete` に名前を入れて確認ダイアログへ。`cancel_delete_provider` で編集ダイアログに戻り、`confirm_delete_provider` で `providers::remove`。選択中のプロバイダを削除すると Mock に戻る
+- 削除: 編集ダイアログの「削除」（`delete-provider`）→ `confirm_delete` に名前を入れて確認ダイアログへ。`cancel_delete_provider` で編集ダイアログに戻り、`confirm_delete_provider` で `providers::remove`。選択中のプロバイダを削除すると未選択になる（ヘッドレステストでは Mock に戻る）
 
 ### フォーム項目（表示用）
 
 | 項目 | 説明 |
 |---|---|
-| 名前 | 一覧に表示する一意の名前（`Mock` は組み込み用に予約） |
+| 名前 | 一覧に表示する一意の名前（`Mock` は予約名） |
 | ベース URL | `http://` または `https://` で始まる URL |
 | トークン | `Authorization: Bearer <token>` に使うトークン。ローカルサーバーなど不要なら空で可 |
 | モデル名 | カンマまたは改行区切りのモデル名（例: `gpt-4o-mini, gpt-4o`）。重複は除去。右の「モデルを取得」で `GET {ベースURL}/models` から自動入力できる |
@@ -45,11 +45,12 @@ pub struct ProviderProfile {
 
 ## 選択状態とモデル解決
 
-- `Controller` は `profiles: Signal<Vec<ProviderProfile>>`、`selected_provider: Signal<Option<String>>`（`None` = 組み込み Mock）、`selected_model: Signal<String>`、`editing_provider: Signal<Option<String>>`、`confirm_delete: Signal<Option<String>>`、`new_api: Signal<ApiFlavor>` を持つ
+- `Controller` は `profiles: Signal<Vec<ProviderProfile>>`、`selected_provider: Signal<Option<String>>`（`None` = 未選択。ヘッドレステストのみ Mock）、`selected_model: Signal<String>`、`mock_available: bool`（`data_dir()` が `None` のヘッドレステストだけ true）、`editing_provider: Signal<Option<String>>`、`confirm_delete: Signal<Option<String>>`、`new_api: Signal<ApiFlavor>` を持つ
 - `ProviderProfile::resolve_model(preferred)` は、そのプロバイダが `preferred` を持つならそれを、なければ先頭のモデルを返す。プロバイダ切替時に直前のモデルが使えなければ先頭にフォールバックする
-- 選択中のプロバイダとモデルは設定ダイアログの「プロバイダー」タブに `名前 / モデル` として表示する
-- 送信時: `Controller::active_provider` が選択プロファイル + `selected_model` から `ProviderConfig { base_url, api_key, model }` を作り、`profile.api` に応じて `agent::openai::OpenAiProvider`（Chat Completions）か `agent::responses::ResponsesProvider`（Responses API）を返す。Mock 選択時は `MockProvider`
-- 選択中プロバイダ・モデルは各セッションの `sessions/<id>.json` に保存し、セッション選択・起動時に復元する。プロファイルが存在しなければ Mock にフォールバックし、モデルも `resolve_model` で補正する
+- 選択中のプロバイダとモデルは設定ダイアログの「プロバイダー」タブに `名前 / モデル` として表示する。未選択（実アプリ）では「プロバイダが選択されていません。「プロバイダを登録」から追加してください。」を表示し、送信時はエラーになる
+- 送信時: `Controller::active_provider` が選択プロファイル + `selected_model` から `ProviderConfig { base_url, api_key, model, agents_md }` を作り、`profile.api` に応じて `agent::openai::OpenAiProvider`（Chat Completions）か `agent::responses::ResponsesProvider`（Responses API）を返す。未選択かつ `mock_available` のときだけ `MockProvider` を返す
+- `AGENTS.md`: `active_provider` がワークスペース直下の `AGENTS.md` を毎ターン読み（`Workspace::agents_md`）、20,000 文字で切り詰めて `ProviderConfig::agents_md` に渡す。Chat Completions では system メッセージ、Responses API では `instructions` の末尾に `# AGENTS.md` セクションとして追記される（無ければ組み込みプロンプトのみ）
+- 選択中プロバイダ・モデルは各セッションの `sessions/<id>.json` に保存し、セッション選択・起動時に復元する。プロファイルが存在しなければ未選択（ヘッドレステストでは Mock）にフォールバックし、モデルも `resolve_model` で補正する
 
 ## API 仕様
 
@@ -58,14 +59,14 @@ pub struct ProviderProfile {
 ### Chat Completions（`agent/openai.rs`）
 
 - `POST {ベースURL}/chat/completions`
-- メッセージ: `system`（`SYSTEM_PROMPT`）+ `messages[]`（`user` / `assistant` + `tool_calls` / `tool` + `tool_call_id`）
+- メッセージ: `system`（`SYSTEM_PROMPT` + ワークスペースの `AGENTS.md`）+ `messages[]`（`user` / `assistant` + `tool_calls` / `tool` + `tool_call_id`）
 - tools は `{ "type": "function", "function": { name, description, parameters } }` 形式
 - SSE の `data:` JSON を読み、`choices[0].delta.content` をテキスト差分、`delta.tool_calls[]` を index ごとに断片結合して `ToolCall` にする。`data: [DONE]` で終了
 
 ### Responses API（`agent/responses.rs`）
 
 - `POST {ベースURL}/responses`
-- `instructions`（`SYSTEM_PROMPT`）+ `input` 配列:
+- `instructions`（`SYSTEM_PROMPT` + ワークスペースの `AGENTS.md`）+ `input` 配列:
   - `ProviderMessage::User` → `{ "role": "user", "content": ... }`
   - `ProviderMessage::Assistant` → 内容があれば `{ "role": "assistant", "content": ... }`、各ツール呼び出しは `{ "type": "function_call", "call_id", "name", "arguments" }`
   - `ProviderMessage::Tool` → `{ "type": "function_call_output", "call_id", "output" }`
@@ -98,7 +99,7 @@ nsh run
 
 - 登録内容（トークンを含む）は `providers.json` に**平文**で保存される（ローカル PC 前提。OS の資格情報ストアは未使用）
 - トークンはログ・会話・セッションファイル（`sessions/*.json`）には書き出さない
-- 既定の選択は Mock（`selected_provider = None`）なので、環境変数に `OPENAI_API_KEY` があっても Mock 前提の既存テストは影響を受けない
+- 実アプリではプロバイダ未選択が既定（送信時にエラー）。ヘッドレステストのみ Mock が既定（`selected_provider = None` + `mock_available`）なので、環境変数に `OPENAI_API_KEY` があっても Mock 前提の既存テストは影響を受けない
 
 ## ダイアログ UI の実装メモ
 

@@ -78,7 +78,7 @@ test("settings dialog opens from the bottom of the sidebar with tabs", async () 
 - モーダル表示中は背面の要素操作がブロックされる。モーダル内の test_id を操作するか、先に閉じる
 - プロバイダ UI は設定モーダルの「プロバイダー」タブにある。テストではまず
   `open-settings-dialog` → `waitFor("id:settings-dialog")` → `settings-tab-providers` → `waitFor("id:provider-mock")` の順で開く
-- 既定のプロバイダは Mock。Mock 前提のテストでは `provider-mock` を押さなくてよい（サイドバーにも表示されない）
+- ヘッドレスの既定プロバイダは Mock（`data_dir() == None` のときだけ `mock_available` で `provider-mock` が表示される）。Mock 前提のテストでは `provider-mock` を押さなくてよい（サイドバーにも表示されない）
 - 一時ワークスペースを使うテストは `try { ... } finally { await removeWorkspace(dir); }` で後片付けする
 - `app.type` は入力欄の末尾に**追記**する。アプリが値を入れた入力欄（ワークスペース入力は開いたパスで埋まる）を別の値に変えるときは、先に `app.clear("id:...")` してから `app.type` する
 - セッション一覧は `session-{index}`（新しい順、0始まり）。ワークスペースを開くとセッションが作られ、同じフォルダを開き直すと既存セッションが選ばれる。E2E では `session-0` / `session-1` の切替で会話・提案・ワークスペースが戻ることを確認している
@@ -116,13 +116,13 @@ if (settingsButton) {
 - ワークスペース: `workspace-input`（パス直接入力、Enter = `on_submit` で適用）、`pick-folder`
 - サイドバー: `workspace-input`, `pick-folder`, `session-{index}`（セッション一覧）, `open-settings-dialog`
 - 設定ダイアログ: `settings-dialog`, `close-settings-dialog`, `settings-tab-general`, `settings-tab-providers`
-- プロバイダ（「プロバイダー」タブ内）: `provider-mock`, `provider-profile-{index}`, `edit-provider-{index}`, `model-{index}`
+- プロバイダ（「プロバイダー」タブ内）: `provider-mock`（ヘッドレステストのみ表示）, `provider-profile-{index}`, `edit-provider-{index}`, `model-{index}`
 - 登録/編集ダイアログ: `register-dialog`, `open-register-dialog`（タブ内）, `close-register-dialog`, `cancel-register-provider`, `register-provider`, `provider-name-input`, `provider-base-url-input`, `provider-token-input`, `provider-models-input`, `fetch-models`, `api-chat-completions`, `api-responses`, `delete-provider`（編集時のみ）
 - 削除確認ダイアログ: `confirm-delete-dialog`, `close-confirm-delete-dialog`, `cancel-delete-provider`, `confirm-delete-provider`
 - チャット/レビュー: `message-input`, `send`, `stop`, `new-conversation`, `approve`, `reject`
 - レイアウト検証用: `register-dialog`（中央 ±4px）, `open-settings-dialog`（下端付近）
 
-## Mock プロバイダの決定的応答
+## Mock プロバイダの決定的応答（ヘッドレステスト専用）
 
 - ユーザー発言（「コマンド」を含まない）→ `hello.txt` の作成を提案（`write_file`）
 - ユーザー発言（「コマンド」を含む）→ `echo mock-command-ok` の実行を提案（`run_command`）
@@ -137,7 +137,7 @@ if (settingsButton) {
 - ヘッドレスエンジンでは `data_dir()` が `None`。セッション/`providers.json` の保存はテスト間で共有されない
 - `nsh.json` の `capabilities`（`homeDir` と `${homeDir}` の fs read/write）は、テストが `fs/promises` で一時ワークスペースを作るためのもの。Rust 側のファイルアクセスは capability の対象外
 - 実アプリの保存先は `~/.fhrk78-harness`（`nsh.json` の `dataDir`、`src/storage.rs`）。ヘッドレスでは `data_dir()` が `None` だが、セッションの一覧・切替はインメモリで動く
-- プロバイダの選択状態は既定で Mock（`selected_provider = None`）。環境変数 `OPENAI_API_KEY` があっても Mock 前提のテストには影響しない
+- ヘッドレステストではプロバイダの選択状態は既定で Mock（`selected_provider = None` + `mock_available`）。実アプリでは未選択が既定で、送信時にプロバイダ選択エラーになる。環境変数 `OPENAI_API_KEY` があっても Mock 前提のテストには影響しない
 - ビルドがデバッグだと、チャットの自動スクロール effect により
   `a signal was written in an effect...` の警告がテストログに出ることがある（テスト結果には影響しない）
 - テスト環境では実際の OpenAPI などネットワークに繋がない。`fetch_models` 等の挙動をテストするときは既存の単体テスト（ローカル TCP サーバー）を真似する

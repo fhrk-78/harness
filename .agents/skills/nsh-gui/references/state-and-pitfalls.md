@@ -136,6 +136,7 @@ fn providers_panel(ctrl: &Controller) -> impl IntoElement + use<> { ... }
 
 - 半永続保存ディレクトリは `~/.fhrk78-harness`（Windows は `%USERPROFILE%\.fhrk78-harness`）。`nsh.json` の `"dataDir": "${homeDir}/.fhrk78-harness"` と `src/storage.rs` の `default_data_dir()` で統一
 - セッションは `session.rs` 経由で `sessions/index.json`（`active` と `{id, workspace, title, updated_at}` の対応表）と `sessions/<id>.json`（会話・提案・選択プロバイダ/モデル）に保存。`Controller` は `sessions: Signal<Vec<SessionMeta>>`、`active_session: Signal<Option<String>>`、`store: Rc<RefCell<Vec<SessionData>>>` を持ち、`save_session()` がアクティブ信号をストアへ同期してファイル更新と一覧シグナル更新を行う
+- ワークスペース直下の `AGENTS.md` は `Controller::active_provider` が毎ターン読み（`Workspace::agents_md`、20,000 文字で切り詰め）、`ProviderConfig::agents_md` として Chat Completions の system メッセージ / Responses API の `instructions` に `# AGENTS.md` セクションとして追記する
 - 画面の一時状態（開いているタブ、モーダルの開閉、フォーム下書き、取得中フラグ、エラー）は保存しない
 - `data_dir()` はヘッドレステストでは `None`。`save_session()` / `save_profiles()` は何もしないのでテスト環境に漏れない（ヘッドレスでもセッションのインメモリ切替は動く）
 - セッションを切り替えるときは必ず `cancel_active()` と現在セッションの `save_session()` を先に行い、`show_session` 後に再度 `save_session()` する。実行中コマンドの完了はアクティブセッションかどうかを確認し、別セッションなら `apply_stored_command_result` でストアだけ更新する

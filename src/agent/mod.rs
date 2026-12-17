@@ -68,4 +68,7 @@ pub struct ProviderConfig {
 	/// The Bearer token; empty when the endpoint needs none.
 	pub api_key: String,
 	pub model: String,
+	/// The workspace's `AGENTS.md` instructions, appended to the system
+	/// prompt (`None` when the workspace has no `AGENTS.md`).
+	pub agents_md: Option<String>,
 }

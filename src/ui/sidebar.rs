@@ -6,7 +6,7 @@ use nsh_core::prelude::*;
 use nsh_icon_tabler::{Tabler, icon, labeled_icon};
 
 use super::controller::Controller;
-use super::widgets::{display_path, icon_label, label, status_text};
+use super::widgets::{display_path, icon_label, label};
 
 /// The left sidebar: workspace picker and status on a scrollable body, with
 /// the settings button pinned to the bottom.
@@ -124,20 +124,7 @@ pub(super) fn sidebar(ctrl: &Controller) -> impl IntoElement {
 												.text_color(move || theme().foreground),
 											),
 									),
-							)
-							.child(dynamic({
-								let ctrl = ctrl.clone();
-								move || match ctrl.workspace.get() {
-									Some(path) => {
-										text(format!("開いているフォルダ: {}", display_path(&path)))
-											.text_size(px(12.0))
-											.text_color(move || theme().muted_foreground)
-									}
-									None => text("フォルダが選択されていません")
-										.text_size(px(12.0))
-										.text_color(move || theme().muted_foreground),
-								}
-							})),
+							),
 					)
 					// Sessions
 					.child(
@@ -221,40 +208,23 @@ pub(super) fn sidebar(ctrl: &Controller) -> impl IntoElement {
 								}
 							})),
 					)
-					// Status
-					.child(
-						view()
-							.flex_col()
-							.gap_1()
-							.child(label(Tabler::Activity, "状態"))
-							.child(dynamic({
-								let ctrl = ctrl.clone();
-								move || {
-									text(status_text(&ctrl))
-										.text_size(px(12.0))
-										.text_color(move || theme().foreground)
-								}
-							}))
-							.child(when(
-								{
-									let ctrl = ctrl.clone();
-									move || ctrl.error.get().is_some()
-								},
-								{
-									let ctrl = ctrl.clone();
-									move || {
-										text(move || {
-											format!(
-												"エラー: {}",
-												ctrl.error.get().unwrap_or_default()
-											)
-										})
-										.text_size(px(12.0))
-										.text_color(move || theme().destructive)
-									}
-								},
-							)),
-					),
+					// Errors (shown only when there is one)
+					.child(when(
+						{
+							let ctrl = ctrl.clone();
+							move || ctrl.error.get().is_some()
+						},
+						{
+							let ctrl = ctrl.clone();
+							move || {
+								text(move || {
+									format!("エラー: {}", ctrl.error.get().unwrap_or_default())
+								})
+								.text_size(px(12.0))
+								.text_color(move || theme().destructive)
+							}
+						},
+					)),
 			),
 		)
 		// Settings button pinned at the bottom

@@ -20,6 +20,19 @@ Read a file before changing it. Prefer replace_in_file for small edits and write
 run_command also requires the user's approval before it runs; use it to build, test or inspect the project. \
 Reply in the user's language and keep answers concise.";
 
+/// The system instructions sent to the model: the built-in prompt followed
+/// by the workspace's `AGENTS.md` when it has one.
+pub(crate) fn system_prompt(agents_md: Option<&str>) -> String {
+	let mut prompt = SYSTEM_PROMPT.to_string();
+	if let Some(agents) = agents_md.map(str::trim).filter(|text| !text.is_empty()) {
+		prompt.push_str(
+			"\n\n# AGENTS.md\n\nThe workspace's AGENTS.md follows. Follow its instructions unless they conflict with the instructions above.\n\n",
+		);
+		prompt.push_str(agents);
+	}
+	prompt
+}
+
 /// The provider for any OpenAI-compatible Chat Completions endpoint.
 pub struct OpenAiProvider {
 	config: ProviderConfig,
@@ -51,9 +64,10 @@ impl AgentProvider for OpenAiProvider {
 	}
 }
 
-/// Builds the Chat Completions request body.
-pub fn request_body(model: &str, messages: &[ProviderMessage]) -> Value {
-	let mut out = vec![json!({ "role": "system", "content": SYSTEM_PROMPT })];
+/// Builds the Chat Completions request body, with `agents_md` (the
+/// workspace's `AGENTS.md`) appended to the system message when present.
+pub fn request_body(model: &str, agents_md: Option<&str>, messages: &[ProviderMessage]) -> Value {
+	let mut out = vec![json!({ "role": "system", "content": system_prompt(agents_md) })];
 	for message in messages {
 		match message {
 			ProviderMessage::User { content } => {
@@ -188,7 +202,7 @@ fn stream_openai(
 	cancel: &Arc<AtomicBool>,
 	tx: &UnboundedSender<ProviderEvent>,
 ) -> Result<(), String> {
-	let body = request_body(&config.model, messages).to_string();
+	let body = request_body(&config.model, config.agents_md.as_deref(), messages).to_string();
 	let url = format!("{}/chat/completions", config.base_url.trim_end_matches('/'));
 	let agent: ureq::Agent = ureq::Agent::config_builder()
 		.http_status_as_error(false)
@@ -506,6 +520,7 @@ mod tests {
 			base_url: format!("http://{addr}/v1"),
 			api_key: "test-key".into(),
 			model: "test-model".into(),
+			agents_md: None,
 		});
 		let cancel = Arc::new(AtomicBool::new(false));
 		let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
@@ -595,7 +610,7 @@ mod tests {
 				content: "data".into(),
 			},
 		];
-		let body = request_body("test-model", &messages);
+		let body = request_body("test-model", None, &messages);
 		assert_eq!(body["model"], "test-model");
 		assert_eq!(body["stream"], true);
 		assert_eq!(body["messages"][0]["role"], "system");
@@ -605,5 +620,11 @@ mod tests {
 		);
 		assert_eq!(body["messages"][3]["tool_call_id"], "c1");
 		assert_eq!(body["tools"].as_array().unwrap().len(), 5);
+
+		// The workspace's AGENTS.md is appended to the system message.
+		let with_agents = request_body("test-model", Some("Always run the tests."), &messages);
+		let system = with_agents["messages"][0]["content"].as_str().unwrap();
+		assert!(system.contains("Always run the tests."), "{system}");
+		assert!(system.contains("# AGENTS.md"), "{system}");
 	}
 }

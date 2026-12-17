@@ -172,12 +172,15 @@ fn providers_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 					move || {
 						let profiles = ctrl.profiles.get();
 						let mut column = view().flex_col().gap_2();
-						column = column.child(provider_button(
-							&ctrl,
-							None,
-							providers::MOCK_NAME,
-							"provider-mock",
-						));
+						// The Mock provider exists only in headless tests.
+						if ctrl.mock_available {
+							column = column.child(provider_button(
+								&ctrl,
+								None,
+								providers::MOCK_NAME,
+								"provider-mock",
+							));
+						}
 						for (index, profile) in profiles.iter().enumerate() {
 							let edit_ctrl = ctrl.clone();
 							let edit_name = profile.name.clone();
@@ -227,7 +230,11 @@ fn providers_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 								profile.base_url,
 								profile.api.label()
 							),
-							None => "テスト・デモ用の応答を返します".to_string(),
+							None if ctrl.mock_available => {
+								"テスト・デモ用の応答を返します".to_string()
+							}
+							None => "プロバイダが選択されていません。「プロバイダを登録」から追加してください。"
+								.to_string(),
 						};
 						text(summary)
 							.text_size(px(12.0))

@@ -35,7 +35,9 @@ test("approves a proposed change and writes the file", async () => {
     const app = await open(".", WINDOW);
     await app.type("id:workspace-input", dir);
     await app.submit("id:workspace-input");
-    expect(app.texts().some((t) => t.includes("開いているフォルダ"))).toBe(true);
+    expect(app.value("id:workspace-input")).toContain(dir.split("/").pop()!);
+    expect(app.texts().some((t) => t.includes("開いているフォルダ"))).toBe(false);
+    expect(app.texts()).not.toContain("状態");
 
     await app.type("id:message-input", "hello.txt を作成して");
     await app.press("id:send");
@@ -134,8 +136,11 @@ test("settings dialog opens from the bottom of the sidebar with tabs", async () 
   if (settingsButton) {
     expect(settingsButton.y).toBeGreaterThan(WINDOW.height - 120);
   }
-  // Provider settings are no longer in the sidebar itself.
+  // Provider settings are no longer in the sidebar itself, and the old
+  // "状態" section is gone.
   expect(app.shows("id:provider-mock")).toBe(false);
+  expect(app.texts()).not.toContain("状態");
+  expect(app.texts()).not.toContain("待機中");
 
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");

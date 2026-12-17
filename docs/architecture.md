@@ -9,15 +9,15 @@ src/
   ui/
     mod.rs              # shell（サイドバー + チャット + レビュー + ダイアログ）と main_pane
     controller.rs       # Controller（シグナル状態、セッション/プロバイダ/ツール/承認フロー）
-    sidebar.rs          # サイドバー（ワークスペース入力、セッション一覧、状態、下部に固定した設定ボタン）
+    sidebar.rs          # サイドバー（ワークスペース入力、セッション一覧、エラー表示、下部に固定した設定ボタン）
     settings_dialog.rs  # 設定モーダル（全般タブ・プロバイダータブ。プロバイダ一覧/モデル切替/登録ボタンはここ）
     chat.rs             # チャット欄（スレッド、メッセージ描画、コンポーザー、送信/停止の切替）
     review.rs           # レビューペイン（DiffView / コマンド提案、承認・拒否、履歴）
     register_dialog.rs  # プロバイダ登録/編集モーダルと削除確認モーダル（設定モーダルの上に重なる）
-    widgets.rs          # 共通ヘルパー（icon_label, label, field_caption, tool_icon, truncate, status_text 等）
+    widgets.rs          # 共通ヘルパー（icon_label, label, field_caption, tool_icon, truncate, modal_frame 等）
   agent/
     mod.rs              # プロバイダ非依存の型・AgentProvider trait・ProviderConfig（NSH 非依存）
-    mock.rs             # 決定論的 MockProvider（テスト・デモ用）
+    mock.rs             # 決定論的 MockProvider（ヘッドレス E2E 専用。実アプリの UI には表示しない）
     openai.rs           # OpenAI 互換 Chat Completions アダプタ（ureq + SSE パース、tool_specs、/models 取得）
     responses.rs        # OpenAI 互換 Responses API アダプタ（/responses、SSE イベントの蓄積）
   storage.rs            # 半永続保存ディレクトリ `~/.fhrk78-harness` の解決（main.rs 用、NSH 非依存）
@@ -52,6 +52,7 @@ UI とコアは `AgentProvider` trait と共通イベント（`TextDelta` / `Too
 - 会話は `ProviderMessage`（`User` / `Assistant { content, tool_calls }` / `Tool { call_id, content }`）の列。OpenAI 形式への変換はアダプタ内
 - プロバイダのターンは「テキスト差分 → `ToolCalls` か `Done` か `Error`」。ツール呼び出し後は承認/読み取り結果を `Tool` メッセージとして追加し、すべて決着したら次のターンを自動で開始する
 - 各アダプタは `stream_turn(&self, messages, cancel, tx)` を実装し、専用スレッドでブロッキング I/O を行いながら `tokio::sync::mpsc::UnboundedSender<ProviderEvent>` にイベントを送る
+- ワークスペース直下の `AGENTS.md` は `Controller::active_provider` が毎ターン読み込み（`Workspace::agents_md`、20,000 文字で切り詰め）、`ProviderConfig::agents_md` として両アダプタのシステムプロンプト末尾に追記する（[providers.md](providers.md) 参照）
 
 ## 非同期・スレッドモデルと NSH の作法（`src/ui/`）
 
@@ -94,7 +95,7 @@ UI とコアは `AgentProvider` trait と共通イベント（`TextDelta` / `Too
 - 起動時: 保存された `active` セッションのワークスペースが存在すれば復元する。承認待ち（または実行中）の提案が残っていれば `busy` を立てて復帰する
 - ワークスペースを開く（`open_workspace`）: そのフォルダに紐づく既存セッションがあればそれを選択し、無ければ新しいセッションを作って先頭に追加する
 - 「新しい会話」（`new_conversation`）: 現在のセッションを保存してから、同じワークスペースに紐づく空の新セッションを先頭に追加して選択する（現在のセッションが空なら何もしない）
-- セッション選択（`select_session`）: ワークスペースが存在することを確認してアクティブを切り替え、そのセッションのワークスペース・選択プロバイダ/モデル・会話・提案を復元する。プロバイダが削除済みなら Mock にフォールバックする
+- セッション選択（`select_session`）: ワークスペースが存在することを確認してアクティブを切り替え、そのセッションのワークスペース・選択プロバイダ/モデル・会話・提案を復元する。プロバイダが削除済みなら未選択（ヘッドレステストでは Mock）にフォールバックする
 - タイトルは最初のユーザーメッセージから生成する（空白をまとめ、28文字で切り詰めて `…`）。まだ無ければ「新しい会話」のまま
 - 保存タイミング: 送信、ターン完了/エラー/ツール呼び出し、承認・拒否、停止、新しい会話、ワークスペースを開く、セッション選択、プロバイダ選択・モデル選択、プロバイダ登録/削除
 - プロバイダ設定は別ファイル `providers.json`（[providers.md](providers.md) 参照）

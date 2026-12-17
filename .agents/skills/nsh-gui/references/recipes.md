@@ -317,7 +317,7 @@ view()
                     .gap_3()
                     .p_3()
                     .text_color(move || theme().sidebar_foreground)
-                    // ヘッダー・ワークスペース・状態 ...
+                    // ヘッダー・ワークスペース・セッション一覧・エラー ...
             ),
     )
     // 最下部に固定するフッター
@@ -348,7 +348,7 @@ view()
 | `field_caption(text)` | 入力欄上の 12pt muted キャプション |
 | `tool_icon(name)` | ツール名 → `Tabler` アイコン。新しいツールを足したらここにも追加 |
 | `modal_frame(label, panel)` | モーダルの共通フレーム（フェード・背景ブラー・中央寄せ・背面遮断） |
-| `truncate(text, max_chars)` / `display_path(path)` / `status_text(ctrl)` / `proposal_title(kind)` / `decided_status_text(kind, status)` | 表示用の文字列整形 |
+| `truncate(text, max_chars)` / `display_path(path)` / `proposal_title(kind)` / `decided_status_text(kind, status)` | 表示用の文字列整形 |
 
 新しい共通部品は `widgets.rs` に追加し、特定の画面だけで使う部品はそのビューモジュール内の `fn` にする。
 
