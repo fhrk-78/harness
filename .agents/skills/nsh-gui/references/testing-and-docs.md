@@ -116,12 +116,12 @@ if (settingsButton) {
 - ワークスペース: `workspace-input`（パス直接入力、Enter = `on_submit` で適用）、`pick-folder`
 - サイドバー: `workspace-input`, `pick-folder`, `session-{index}`（セッション一覧）, `open-settings-dialog`
 - 設定ダイアログ: `settings-dialog`, `close-settings-dialog`, `settings-tab-general`, `settings-tab-providers`, `settings-tab-system-prompt`
-- セッションタイトル生成モデル（「全般」タブ内）: `title-model-select`, `title-model-trigger`
+- セッションタイトル生成モデル（「全般」タブ内）: `title-model-select`, `title-model-trigger`、承認判定モデル: `judge-model-select`, `judge-model-trigger`
 - システムプロンプト（「システムプロンプト」タブ内）: `toggle-default-segment-{id}`（`role` / `edit-approval` / `read-before-edit` / `command-approval`）, `system-prompt-title-input`, `system-prompt-content-input`, `add-system-prompt-segment`, `toggle-system-prompt-segment-{index}`, `remove-system-prompt-segment-{index}`（追加済みセグメント、0始まり）
 - プロバイダ（「プロバイダー」タブ内）: `provider-mock`（ヘッドレステストのみ表示）, `provider-profile-{index}`, `edit-provider-{index}`, `model-{index}`
 - 登録/編集ダイアログ: `register-dialog`, `open-register-dialog`（タブ内）, `close-register-dialog`, `cancel-register-provider`, `register-provider`, `provider-name-input`, `provider-base-url-input`, `provider-token-input`, `provider-models-input`, `fetch-models`, `api-chat-completions`, `api-responses`, `delete-provider`（編集時のみ）
 - 削除確認ダイアログ: `confirm-delete-dialog`, `close-confirm-delete-dialog`, `cancel-delete-provider`, `confirm-delete-provider`
-- チャット/レビュー: `message-input`, `send`, `stop`, `new-conversation`, `approve`, `reject`、モデル選択 `chat-model-select`（トリガー `chat-model-trigger`）、Action/Chat 切替 `chat-mode-toggle` / `chat-mode-action` / `chat-mode-chat`、コンテキスト使用量フッター `context-usage`
+- チャット/レビュー: `message-input`, `send`, `stop`, `new-conversation`, `approve`, `reject`、モデル選択 `chat-model-select`（トリガー `chat-model-trigger`）、Action/Chat 切替 `chat-mode-toggle` / `chat-mode-action` / `chat-mode-chat`、承認ポリシー `approval-policy-select`（トリガー `approval-policy-trigger`）、コンテキスト使用量フッター `context-usage`
 - レイアウト検証用: `register-dialog`（中央 ±4px）, `open-settings-dialog`（下端付近）
 
 ## Mock プロバイダの決定的応答（ヘッドレステスト専用）

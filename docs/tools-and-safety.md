@@ -21,6 +21,8 @@
 
 **Action / Chat モード**: Action モードではツールカタログ（`list_files` / `read_file` / `read_skill` / `write_file` / `replace_in_file` / `run_command`）がモデルに渡され、変更系ツールは上記の承認フローに従う。Chat モードではツール定義・`tools` / `tool_choice`・スキルカタログを送らず、ツール用のデフォルトプロンプトセグメントも使わない。万一 Chat モードでプロバイダがツール呼び出しを返しても、ハーネスは実行せず「Chat モードではツールを利用できません。」エラーでターンを止める。Chat モードでも承認フローのコード上の強制は維持される。
 
+**承認ポリシー（Action モード）**: `SessionData::approval_policy` で `Manual`（手動承認、既定）・`Auto`（自動判断）・`FullAccess`（フルアクセス）を切り替える。どのポリシーでも変更系ツールは必ず `ChangeProposal` を作り、`resolve_proposal` のパイプラインを通して適用・実行する（直接実行はしない）。`Manual` は常にユーザー操作を待つ。`Auto` は設定の承認判定モデル（`settings.json` の `judge_model`）を Chat モード（ツールなし）で呼び、リスクを `low` / `medium` / `high` で分類する。`low` のみ `resolve_proposal(id, true)` で自動承認し、`medium` / `high`・判定モデル未設定・API エラー・解析不能・結果到着時に別セッション表示中・提案が既に処理済みの場合は自動承認せず `Pending` のまま手動確認に残す。`FullAccess` は全提案を `resolve_proposal(id, true)` で即時承認する（ファイルは即時適用、コマンドは非同期実行され、履歴は残る）。Chat モードではツール自体を渡さないため承認ポリシーは作用しない。
+
 `ProposalStatus` は `Pending` / `Running` / `Applied` / `Rejected` / `Failed(String)`。
 
 ## ツール語彙（プロバイダ非依存）

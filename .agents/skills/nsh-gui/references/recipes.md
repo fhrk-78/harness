@@ -240,7 +240,7 @@ when(
 ```
 
 - 設定モーダルのパネルは `w(px(560.0)).h(px(520.0)).overflow_hidden().flex_col()` で、コンテンツを `view().flex_1().min_h_0().child(scroll().flex_1().child(view().flex_col().gap_3().p_4()...))` にする
-- 設定モーダルへの項目追加は `src/ui/settings_dialog.rs` のパネル関数へ: 全般タブは `general_panel(ctrl)`（タイトル生成モデル選択）、プロバイダータブは `providers_panel(ctrl)`、システムプロンプトタブは `system_prompt_panel(ctrl)`。各パネルは `impl IntoElement + use<>` を付け、中は `view().flex_col().gap_2()` に設定行を並べる。タブの enum は `controller::SettingsTab`
+- 設定モーダルへの項目追加は `src/ui/settings_dialog.rs` のパネル関数へ: 全般タブは `general_panel(ctrl)`（タイトル生成モデル・承認判定モデル選択）、プロバイダータブは `providers_panel(ctrl)`、システムプロンプトタブは `system_prompt_panel(ctrl)`。各パネルは `impl IntoElement + use<>` を付け、中は `view().flex_col().gap_2()` に設定行を並べる。タブの enum は `controller::SettingsTab`
 - モーダルは `src/ui/mod.rs` の `shell()` に子として追加する。現在の順序は `settings_dialog` → `register_dialog` → `confirm_delete_dialog` で、後ろほど上に重なる
 - 開閉状態は `Controller` の `Signal<bool>`（例: `show_settings`, `show_register`, `show_help`）と `Signal<Option<String>>`（編集対象、削除確認対象）。開くメソッドでフォームやエラーをリセットし、閉じるメソッドで後始末する
 
@@ -334,7 +334,7 @@ view()
 
 ## チャット欄・レビューペインのレイアウト
 
-- チャット欄: `view().flex_1().h_full().flex_col().min_w_0()`。ヘッダーは `border_b_1`、スレッドは `scroll().flex_1().w_full().min_h_0()`。コンポーザーは `border_t_1` の2段構成で、上段は `入力欄 → 送信/停止`、下段は `Action/Chat 切替（chat-mode-toggle） → モデル選択` を並べる（どちらも `flex_row`、上段は `w_full`）
+- チャット欄: `view().flex_1().h_full().flex_col().min_w_0()`。ヘッダーは `border_b_1`、スレッドは `scroll().flex_1().w_full().min_h_0()`。コンポーザーは `border_t_1` の2段構成で、上段は `入力欄 → 送信/停止`、下段は `Action/Chat 切替（chat-mode-toggle） → 承認ポリシー選択（approval-policy-select） → モデル選択` を並べる（どちらも `flex_row`、上段は `w_full`）
 - レビューペイン: `view().w(px(420.0)).h_full().flex_col().flex_shrink_0().bg(move || theme().card).border_l_1().border_color(move || theme().border)`。ヘッダーは `px_4().py_3().border_b_1()`、履歴と最下部のコンテキスト使用量フッター（`context-usage`）は `border_t_1()` で区切る。提案が無いときも履歴とフッターが最下部に来るよう、提案領域は `flex_1` で伸ばす
 - `DiffView` を入れる枠は `view().flex_1().min_h_0().rounded_md().border_1().border_color(...).overflow_hidden()` にして `.child(diff_view().old_value(...).new_value(...).layout(DiffLayout::Unified).flex_1())`
 - ユーザーメッセージは `view().w_full().flex_col().items_end()` に `view().max_w(px(560.0)).rounded_lg().px_4().py_3().bg(move || theme().secondary)`、文字は `px(14.0)` + `secondary_foreground`

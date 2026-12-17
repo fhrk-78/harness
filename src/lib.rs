@@ -8,6 +8,7 @@
 //! (`system_prompt`) and workspace (`workspace`) do not depend on NSH.
 
 mod agent;
+mod approval;
 mod context;
 mod providers;
 mod session;

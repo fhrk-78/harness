@@ -7,10 +7,10 @@ use serde::{Deserialize, Serialize};
 
 const FILE_NAME: &str = "settings.json";
 
-/// The provider/model pair used to generate session titles with a small
-/// model.
+/// The provider/model pair for a configured helper model (title generation
+/// or approval risk judgement).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TitleModel {
+pub struct ModelChoice {
 	pub provider: String,
 	pub model: String,
 }
@@ -20,17 +20,19 @@ pub struct TitleModel {
 #[serde(default)]
 pub struct AppSettings {
 	/// `None`: titles are derived from the first user message (no model).
-	pub title_model: Option<TitleModel>,
+	pub title_model: Option<ModelChoice>,
+	/// `None`: the Auto approval policy falls back to manual approval.
+	pub judge_model: Option<ModelChoice>,
 }
 
-fn normalize(selection: Option<TitleModel>) -> Option<TitleModel> {
+fn normalize(selection: Option<ModelChoice>) -> Option<ModelChoice> {
 	let selection = selection?;
 	let provider = selection.provider.trim();
 	let model = selection.model.trim();
 	if provider.is_empty() || model.is_empty() {
 		None
 	} else {
-		Some(TitleModel {
+		Some(ModelChoice {
 			provider: provider.to_string(),
 			model: model.to_string(),
 		})
@@ -50,6 +52,7 @@ pub fn load(data_dir: &Path) -> AppSettings {
 		.and_then(|text| serde_json::from_str::<AppSettings>(&text).ok())
 		.unwrap_or_default();
 	settings.title_model = normalize(settings.title_model);
+	settings.judge_model = normalize(settings.judge_model);
 	settings
 }
 
@@ -59,6 +62,7 @@ pub fn save(data_dir: &Path, settings: &AppSettings) -> Result<(), String> {
 		.map_err(|error| format!("設定のフォルダを作れません: {error}"))?;
 	let settings = AppSettings {
 		title_model: normalize(settings.title_model.clone()),
+		judge_model: normalize(settings.judge_model.clone()),
 	};
 	let json = serde_json::to_string_pretty(&settings)
 		.map_err(|error| format!("設定を保存できません: {error}"))?;
@@ -81,14 +85,18 @@ mod tests {
 	}
 
 	#[test]
-	fn round_trips_title_model_and_falls_back_on_invalid_files() {
+	fn round_trips_helper_models_and_falls_back_on_invalid_files() {
 		let dir = temp_dir("roundtrip");
 		assert_eq!(load(&dir), AppSettings::default());
 
 		let settings = AppSettings {
-			title_model: Some(TitleModel {
+			title_model: Some(ModelChoice {
 				provider: " Local ".into(),
-				model: " mini-model ".into(),
+				model: " mini-title ".into(),
+			}),
+			judge_model: Some(ModelChoice {
+				provider: " Judge ".into(),
+				model: " mini-judge ".into(),
 			}),
 		};
 		save(&dir, &settings).unwrap();
@@ -96,9 +104,13 @@ mod tests {
 		assert_eq!(
 			load(&dir),
 			AppSettings {
-				title_model: Some(TitleModel {
+				title_model: Some(ModelChoice {
 					provider: "Local".into(),
-					model: "mini-model".into(),
+					model: "mini-title".into(),
+				}),
+				judge_model: Some(ModelChoice {
+					provider: "Judge".into(),
+					model: "mini-judge".into(),
 				}),
 			}
 		);
@@ -107,7 +119,7 @@ mod tests {
 		assert_eq!(load(&dir), AppSettings::default());
 		std::fs::write(
 			path(&dir),
-			r#"{"title_model":{"provider":" ","model":"m"}}"#,
+			r#"{"title_model":{"provider":" ","model":"m"},"judge_model":{"provider":"p","model":""}}"#,
 		)
 		.unwrap();
 		assert_eq!(load(&dir), AppSettings::default());

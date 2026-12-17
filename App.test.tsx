@@ -390,26 +390,36 @@ test("changes the model below the message input with provider groups", async () 
   expect(app.texts()).toContain("Chat Model / model-a");
   const inputLayout = app.layout("id:message-input");
   const modeLayout = app.layout("id:chat-mode-toggle");
+  const approvalLayout = app.layout("id:approval-policy-trigger");
   const selectorLayout = app.layout("id:chat-model-select");
   const sendLayout = app.layout("id:send");
   expect(
     inputLayout !== null &&
       modeLayout !== null &&
+      approvalLayout !== null &&
       selectorLayout !== null &&
       sendLayout !== null,
   ).toBe(true);
   let initialWidth = 0;
-  if (inputLayout && modeLayout && selectorLayout && sendLayout) {
+  if (inputLayout && modeLayout && approvalLayout && selectorLayout && sendLayout) {
     // The input and Send/Stop button are on the upper row.
     expect(sendLayout.x).toBeGreaterThan(inputLayout.x + inputLayout.width);
     expect(
       Math.abs(sendLayout.y + sendLayout.height / 2 - (inputLayout.y + inputLayout.height / 2)),
     ).toBeLessThan(8);
-    // The mode switch and model selector are on the lower row, below the input.
+    // Mode, approval policy and model selector are on the lower row, below the input.
     expect(modeLayout.y).toBeGreaterThan(inputLayout.y + inputLayout.height - 1);
+    expect(approvalLayout.y).toBeGreaterThan(inputLayout.y + inputLayout.height - 1);
     expect(selectorLayout.y).toBeGreaterThan(inputLayout.y + inputLayout.height - 1);
-    expect(selectorLayout.x).toBeGreaterThan(modeLayout.x + modeLayout.width - 1);
-    expect(selectorLayout.x - (modeLayout.x + modeLayout.width)).toBeLessThan(20);
+    expect(approvalLayout.x).toBeGreaterThan(modeLayout.x + modeLayout.width - 1);
+    expect(approvalLayout.x - (modeLayout.x + modeLayout.width)).toBeLessThan(20);
+    expect(selectorLayout.x).toBeGreaterThan(approvalLayout.x + approvalLayout.width - 1);
+    expect(selectorLayout.x - (approvalLayout.x + approvalLayout.width)).toBeLessThan(20);
+    expect(
+      Math.abs(
+        approvalLayout.y + approvalLayout.height / 2 - (modeLayout.y + modeLayout.height / 2),
+      ),
+    ).toBeLessThan(8);
     expect(
       Math.abs(
         selectorLayout.y + selectorLayout.height / 2 - (modeLayout.y + modeLayout.height / 2),
@@ -420,7 +430,7 @@ test("changes the model below the message input with provider groups", async () 
 
   // The dropdown groups models under their provider and its width grows with
   // the selected provider/model label.
-  await app.press("role:combobox");
+  await app.press("id:chat-model-trigger");
   await app.waitFor("text:model-b-with-a-long-name");
   expect(app.texts()).toContain("Chat Model");
   await app.press("text:model-b-with-a-long-name");
@@ -450,7 +460,7 @@ test("changes the model below the message input with provider groups", async () 
   await app.waitUntil(() => !app.shows("id:settings-dialog"));
 
   await app.waitUntil(() => app.texts().some((t) => t === "Other / other-1"));
-  await app.press("role:combobox");
+  await app.press("id:chat-model-trigger");
   await app.waitUntil(() => app.texts().includes("Chat Model") && app.texts().includes("Other"));
   await app.press("text:model-a");
   await app.waitUntil(() => app.texts().some((t) => t === "Chat Model / model-a"));
@@ -495,14 +505,16 @@ test("switches between Action and Chat modes next to the model selector", async 
   }
 });
 
-test("configures the mini model for session titles", async () => {
+test("configures the mini models for session titles and approval judgement", async () => {
   const app = await open(".", WINDOW);
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
   await app.waitFor("id:title-model-trigger");
+  await app.waitFor("id:judge-model-trigger");
   expect(app.texts()).toContain("使用しない（先頭のメッセージから生成）");
+  expect(app.texts()).toContain("未設定（手動承認へフォールバック）");
 
-  // Register a provider with two models to choose a title model from.
+  // Register a provider with two models to choose helper models from.
   await app.press("id:settings-tab-providers");
   await app.waitFor("id:provider-mock");
   await app.press("id:open-register-dialog");
@@ -515,7 +527,7 @@ test("configures the mini model for session titles", async () => {
   await app.press("id:settings-tab-general");
   await app.waitFor("id:title-model-trigger");
 
-  // Select the mini model from the provider-grouped dropdown.
+  // Select the title model from the provider-grouped dropdown.
   await app.press("id:title-model-trigger");
   await app.waitFor("text:mini-2");
   expect(app.texts()).toContain("Title Provider");
@@ -524,21 +536,75 @@ test("configures the mini model for session titles", async () => {
     app.texts().some((t) => t === "Title Provider / mini-2"),
   );
 
-  // The setting survives closing and reopening the settings dialog.
+  // Select the approval judgement model too.
+  await app.press("id:judge-model-trigger");
+  await app.waitFor("text:mini-1");
+  await app.press("text:mini-1");
+  await app.waitUntil(() =>
+    app.texts().some((t) => t === "Title Provider / mini-1"),
+  );
+
+  // Both settings survive closing and reopening the settings dialog.
   await app.press("id:close-settings-dialog");
   await app.waitUntil(() => !app.shows("id:settings-dialog"));
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
   await app.waitFor("id:title-model-trigger");
+  await app.waitFor("id:judge-model-trigger");
   expect(app.texts()).toContain("Title Provider / mini-2");
+  expect(app.texts()).toContain("Title Provider / mini-1");
 
-  // Selecting "不使用" restores the default fallback title behavior.
+  // Selecting the unset options restores the fallback behavior.
   await app.press("id:title-model-trigger");
   await app.waitFor("role:option[使用しない（先頭のメッセージから生成）]");
   await app.press("role:option[使用しない（先頭のメッセージから生成）]");
   await app.waitUntil(() =>
     app.texts().some((t) => t === "使用しない（先頭のメッセージから生成）"),
   );
+  await app.press("id:judge-model-trigger");
+  await app.waitFor("role:option[未設定（手動承認へフォールバック）]");
+  await app.press("role:option[未設定（手動承認へフォールバック）]");
+  await app.waitUntil(() =>
+    app.texts().some((t) => t === "未設定（手動承認へフォールバック）"),
+  );
+});
+
+test("switches approval policy between manual, auto and full access", async () => {
+  const dir = makeWorkspace("approval-policy");
+  await mkdir(dir, { recursive: true });
+  try {
+    const app = await open(".", WINDOW);
+    await app.type("id:workspace-input", dir);
+    await app.submit("id:workspace-input");
+    await app.waitFor("id:approval-policy-trigger");
+    expect(app.texts()).toContain("手動承認");
+
+    // Auto without a judgement model falls back to manual approval.
+    await app.press("id:approval-policy-trigger");
+    await app.waitFor("role:option[自動判断]");
+    await app.press("role:option[自動判断]");
+    await app.waitUntil(() => app.texts().filter((t) => t === "自動判断").length === 1);
+    await app.type("id:message-input", "hello.txt を作成して");
+    await app.press("id:send");
+    await app.waitFor("id:approve");
+    await app.press("id:reject");
+    await app.waitFor("text:変更は適用しませんでした。");
+    expect(await exists(`${dir}/hello.txt`)).toBe(false);
+
+    // Full access approves proposals immediately without a pending UI.
+    await app.press("id:approval-policy-trigger");
+    await app.waitFor("role:option[フルアクセス]");
+    await app.press("role:option[フルアクセス]");
+    await app.waitUntil(() => app.texts().filter((t) => t === "フルアクセス").length === 1);
+    await app.type("id:message-input", "hello.txt を作成して");
+    await app.press("id:send");
+    await app.waitFor("text:変更を適用しました。完了です。");
+    expect(await readFile(`${dir}/hello.txt`, "utf8")).toBe("Hello from harness!\n");
+    expect(app.shows("id:approve")).toBe(false);
+    await app.waitFor("id:send");
+  } finally {
+    await removeWorkspace(dir);
+  }
 });
 
 test("shows estimated context usage at the bottom of the review pane", async () => {

@@ -10,12 +10,14 @@ use std::time::Duration;
 use nsh_core::prelude::*;
 
 use crate::agent::{
-	self, AgentMode, AgentProvider, ProviderConfig, ProviderEvent, ProviderMessage, ToolCall,
+	self, AgentMode, AgentProvider, ApprovalPolicy, ProviderConfig, ProviderEvent, ProviderMessage,
+	ToolCall,
 };
+use crate::approval::{self, RiskLevel};
 use crate::context;
 use crate::providers::{self, ApiFlavor, ProviderProfile};
 use crate::session::{self, SessionData, SessionMeta};
-use crate::settings::{self, AppSettings, TitleModel};
+use crate::settings::{self, AppSettings, ModelChoice};
 use crate::skills::SkillCatalog;
 use crate::storage;
 use crate::system_prompt;
@@ -59,6 +61,8 @@ pub(crate) struct Controller {
 	pub(super) selected_model: Signal<String>,
 	/// Action (tools) or Chat (no tools) for the active session.
 	pub(super) mode: Signal<AgentMode>,
+	/// Manual approval, risk-based Auto or FullAccess for the active session.
+	pub(super) approval_policy: Signal<ApprovalPolicy>,
 	/// Whether the built-in Mock provider is available (headless tests only:
 	/// `data_dir()` is `None`; real runs never show or use Mock).
 	pub(super) mock_available: bool,
@@ -80,7 +84,10 @@ pub(crate) struct Controller {
 	pub(super) prompt_settings: Signal<system_prompt::PromptSettings>,
 	/// The provider/model used to generate session titles (`None`: derive
 	/// titles from the first user message).
-	pub(super) title_model: Signal<Option<TitleModel>>,
+	pub(super) title_model: Signal<Option<ModelChoice>>,
+	/// The provider/model used to judge risk in the Auto approval policy
+	/// (`None`: fall back to manual approval).
+	pub(super) judge_model: Signal<Option<ModelChoice>>,
 	/// Draft title of the new system prompt segment.
 	pub(super) new_prompt_segment_title: Signal<String>,
 	/// Draft content of the new system prompt segment.
@@ -113,12 +120,16 @@ impl Controller {
 			.map(system_prompt::load)
 			.unwrap_or_default();
 		let app_settings = data_dir.as_deref().map(settings::load).unwrap_or_default();
-		let title_model = app_settings.title_model.filter(|choice| {
-			profiles.iter().any(|profile| {
-				profile.name == choice.provider
-					&& profile.models.iter().any(|model| model == &choice.model)
+		let valid_model = |selection: Option<ModelChoice>| {
+			selection.filter(|choice| {
+				profiles.iter().any(|profile| {
+					profile.name == choice.provider
+						&& profile.models.iter().any(|model| model == &choice.model)
+				})
 			})
-		});
+		};
+		let title_model = valid_model(app_settings.title_model);
+		let judge_model = valid_model(app_settings.judge_model);
 		let loaded = data_dir
 			.as_deref()
 			.map(session::load_all)
@@ -138,6 +149,7 @@ impl Controller {
 			selected_provider: signal(None),
 			selected_model: signal(String::new()),
 			mode: signal(AgentMode::Action),
+			approval_policy: signal(ApprovalPolicy::Manual),
 			mock_available,
 			show_register: signal(false),
 			fetching_models: signal(false),
@@ -151,6 +163,7 @@ impl Controller {
 			input_text: signal(String::new()),
 			prompt_settings: signal(prompt_settings),
 			title_model: signal(title_model),
+			judge_model: signal(judge_model),
 			new_prompt_segment_title: signal(String::new()),
 			new_prompt_segment_content: signal(String::new()),
 			conversation: signal(Vec::new()),
@@ -231,6 +244,7 @@ impl Controller {
 			self.selected_provider.set(provider);
 			self.selected_model.set(model);
 			self.mode.set(session.mode);
+			self.approval_policy.set(session.approval_policy);
 			self.error.set(None);
 		});
 	}
@@ -243,6 +257,7 @@ impl Controller {
 		let provider = self.selected_provider.get_untracked();
 		let model = self.selected_model.get_untracked();
 		let mode = self.mode.get_untracked();
+		let approval_policy = self.approval_policy.get_untracked();
 		let conversation = self.conversation.get_untracked();
 		let proposals = self.proposals.get_untracked();
 		let active = self.active_session.get_untracked();
@@ -253,6 +268,7 @@ impl Controller {
 				data.selected_provider = provider;
 				data.selected_model = model;
 				data.mode = mode;
+				data.approval_policy = approval_policy;
 				data.conversation = conversation;
 				data.proposals = proposals;
 				if data.title.is_empty() || data.title == session::DEFAULT_TITLE {
@@ -287,6 +303,7 @@ impl Controller {
 			selected_provider: self.selected_provider.get_untracked(),
 			selected_model: self.selected_model.get_untracked(),
 			mode: self.mode.get_untracked(),
+			approval_policy: self.approval_policy.get_untracked(),
 			conversation: Vec::new(),
 			proposals: Vec::new(),
 			updated_at: session::now_millis(),
@@ -358,22 +375,44 @@ impl Controller {
 		self.save_session();
 	}
 
-	/// Selects the mini model used for session titles (`None`: derive from
-	/// the first user message) and saves the setting.
-	pub(super) fn select_title_model(&self, selection: Option<TitleModel>) {
-		let selection = selection.filter(|choice| {
+	/// Switches the approval policy of the active session and saves it.
+	pub(super) fn select_approval_policy(&self, policy: ApprovalPolicy) {
+		if self.approval_policy.get_untracked() == policy {
+			return;
+		}
+		self.approval_policy.set(policy);
+		self.save_session();
+	}
+
+	/// Validates a model selection against the registered profiles.
+	fn valid_model_choice(&self, selection: Option<ModelChoice>) -> Option<ModelChoice> {
+		selection.filter(|choice| {
 			self.profiles.get_untracked().iter().any(|profile| {
 				profile.name == choice.provider
 					&& profile.models.iter().any(|model| model == &choice.model)
 			})
-		});
+		})
+	}
+
+	/// Selects the mini model used for session titles (`None`: derive from
+	/// the first user message) and saves the setting.
+	pub(super) fn select_title_model(&self, selection: Option<ModelChoice>) {
+		let selection = self.valid_model_choice(selection);
 		self.title_model.set(selection);
 		self.save_settings();
 	}
 
-	/// The configured title model when its provider and model still exist.
-	fn effective_title_model(&self) -> Option<TitleModel> {
-		let selection = self.title_model.get_untracked()?;
+	/// Selects the mini model used for Auto approval risk judgement (`None`:
+	/// fall back to manual approval) and saves the setting.
+	pub(super) fn select_judge_model(&self, selection: Option<ModelChoice>) {
+		let selection = self.valid_model_choice(selection);
+		self.judge_model.set(selection);
+		self.save_settings();
+	}
+
+	/// The configured model when its provider and model still exist.
+	fn effective_model_choice(&self, signal: Signal<Option<ModelChoice>>) -> Option<ModelChoice> {
+		let selection = signal.get_untracked()?;
 		let profiles = self.profiles.get_untracked();
 		let profile = profiles
 			.iter()
@@ -385,21 +424,25 @@ impl Controller {
 		}
 	}
 
-	/// Clears the configured title model when its provider/model was removed
-	/// or renamed by a provider edit.
-	fn reconcile_title_model(&self) {
-		let current = self.title_model.get_untracked();
-		let valid = current
-			.as_ref()
-			.filter(|choice| {
-				self.profiles.get_untracked().iter().any(|profile| {
-					profile.name == choice.provider
-						&& profile.models.iter().any(|model| model == &choice.model)
-				})
-			})
-			.cloned();
-		if valid != current {
-			self.title_model.set(valid);
+	fn effective_title_model(&self) -> Option<ModelChoice> {
+		self.effective_model_choice(self.title_model)
+	}
+
+	fn effective_judge_model(&self) -> Option<ModelChoice> {
+		self.effective_model_choice(self.judge_model)
+	}
+
+	/// Clears configured helper models whose provider/model was removed or
+	/// renamed by a provider edit.
+	fn reconcile_model_settings(&self) {
+		let title = self.valid_model_choice(self.title_model.get_untracked());
+		if title != self.title_model.get_untracked() {
+			self.title_model.set(title);
+			self.save_settings();
+		}
+		let judge = self.valid_model_choice(self.judge_model.get_untracked());
+		if judge != self.judge_model.get_untracked() {
+			self.judge_model.set(judge);
 			self.save_settings();
 		}
 	}
@@ -411,6 +454,7 @@ impl Controller {
 		};
 		let settings = AppSettings {
 			title_model: self.title_model.get_untracked(),
+			judge_model: self.judge_model.get_untracked(),
 		};
 		if let Err(error) = settings::save(dir, &settings) {
 			self.error.set(Some(error));
@@ -581,7 +625,7 @@ impl Controller {
 		if removed {
 			self.save_profiles();
 			self.save_session();
-			self.reconcile_title_model();
+			self.reconcile_model_settings();
 		}
 	}
 
@@ -712,7 +756,7 @@ impl Controller {
 				});
 				self.save_profiles();
 				self.save_session();
-				self.reconcile_title_model();
+				self.reconcile_model_settings();
 			}
 			Err(error) => self.error.set(Some(error)),
 		}
@@ -1351,8 +1395,71 @@ impl Controller {
 			let messages = self.conversation.get_untracked();
 			self.start_turn(messages);
 		} else {
+			let policy = self.approval_policy.get_untracked();
+			let ids: Vec<u64> = added.iter().map(|proposal| proposal.id).collect();
+			let to_judge = added.clone();
 			self.proposals.update(|proposals| proposals.extend(added));
+			match policy {
+				ApprovalPolicy::Manual => {}
+				ApprovalPolicy::FullAccess => {
+					for id in ids {
+						self.resolve_proposal(id, true);
+					}
+				}
+				ApprovalPolicy::Auto => {
+					for proposal in &to_judge {
+						self.request_risk_judgement(proposal);
+					}
+				}
+			}
 		}
+	}
+
+	/// Asks the configured judge model for a risk level of `proposal` in the
+	/// Auto approval policy. Low risk is approved automatically; medium/high
+	/// risk (or judge failures / no judge model) stay pending for the user.
+	fn request_risk_judgement(&self, proposal: &ChangeProposal) {
+		let Some(selection) = self.effective_judge_model() else {
+			return;
+		};
+		let Some(session_id) = self.active_session.get_untracked() else {
+			return;
+		};
+		let profiles = self.profiles.get_untracked();
+		let Some(profile) = profiles
+			.iter()
+			.find(|profile| profile.name == selection.provider)
+		else {
+			return;
+		};
+		let api = profile.api;
+		let base_url = profile.base_url.clone();
+		let api_key = profile.token.clone();
+		let model = selection.model;
+		let proposal_id = proposal.id;
+		let proposal_for_judge = proposal.clone();
+		let (tx, rx) = tokio::sync::oneshot::channel();
+		std::thread::spawn(move || {
+			let result =
+				approval::judge_action(api, &base_url, &api_key, &model, &proposal_for_judge);
+			let _ = tx.send(result);
+		});
+		let ctrl = self.clone();
+		let owner = self.owner;
+		owner.run(move || {
+			spawn(async move {
+				if let Ok(Ok(RiskLevel::Low)) = rx.await
+					&& ctrl.active_session.get_untracked().as_deref() == Some(session_id.as_str())
+				{
+					let still_pending = ctrl.proposals.get_untracked().iter().any(|proposal| {
+						proposal.id == proposal_id && proposal.status == ProposalStatus::Pending
+					});
+					if still_pending {
+						ctrl.resolve_proposal(proposal_id, true);
+					}
+				}
+			});
+		});
 	}
 
 	/// Changes the status of proposal `id`.

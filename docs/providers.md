@@ -45,7 +45,7 @@ pub struct ProviderProfile {
 
 ## 選択状態とモデル解決
 
-- `Controller` は `profiles: Signal<Vec<ProviderProfile>>`、`selected_provider: Signal<Option<String>>`（`None` = 未選択。ヘッドレステストのみ Mock）、`selected_model: Signal<String>`、`mode: Signal<AgentMode>`（`Action` = 既定、`Chat` = ツールなし）、`title_model: Signal<Option<TitleModel>>`（タイトル生成用ミニモデル、`None` = 先頭メッセージから生成）、`mock_available: bool`（`data_dir()` が `None` のヘッドレステストだけ true）、`editing_provider: Signal<Option<String>>`、`confirm_delete: Signal<Option<String>>`、`new_api: Signal<ApiFlavor>` を持つ
+- `Controller` は `profiles: Signal<Vec<ProviderProfile>>`、`selected_provider: Signal<Option<String>>`（`None` = 未選択。ヘッドレステストのみ Mock）、`selected_model: Signal<String>`、`mode: Signal<AgentMode>`（`Action` = 既定、`Chat` = ツールなし）、`approval_policy: Signal<ApprovalPolicy>`（`Manual` = 既定、`Auto`、`FullAccess`）、`title_model: Signal<Option<ModelChoice>>`（タイトル生成用ミニモデル、`None` = 先頭メッセージから生成）、`judge_model: Signal<Option<ModelChoice>>`（承認判定用ミニモデル、`None` = 手動承認へフォールバック）、`mock_available: bool`（`data_dir()` が `None` のヘッドレステストだけ true）、`editing_provider: Signal<Option<String>>`、`confirm_delete: Signal<Option<String>>`、`new_api: Signal<ApiFlavor>` を持つ
 - `ProviderProfile::resolve_model(preferred)` は、そのプロバイダが `preferred` を持つならそれを、なければ先頭のモデルを返す。プロバイダ切替時に直前のモデルが使えなければ先頭にフォールバックする
 - 選択中のプロバイダとモデルは設定ダイアログの「プロバイダー」タブに `名前 / モデル` として表示し、チャット入力欄の下の段のモデル選択ドロップダウンからもプロバイダ・モデルを切り替えられる（選択肢はプロバイダごとにグループ化され、設定側のモデルボタンと同期。`Controller::select_provider_model` で両方まとめて更新）。未選択（実プロバイダが無い／Mock のみ）では設定側に「プロバイダが選択されていません。「プロバイダを登録」から追加してください。」を表示し、入力欄の下のモデル選択は非表示、送信時はエラーになる
 - 送信時: `Controller::active_provider` が選択プロファイル + `selected_model` + `mode` から `ProviderConfig { base_url, api_key, model, agents_md, skills_catalog, prompt_settings, mode }` を作り、`profile.api` に応じて `agent::openai::OpenAiProvider`（Chat Completions）か `agent::responses::ResponsesProvider`（Responses API）を返す。未選択かつ `mock_available` のときだけ `MockProvider::new(mode)` を返す
@@ -58,8 +58,17 @@ pub struct ProviderProfile {
 - `AgentMode` はセッションごとの実行モードで、`Action`（既定）と `Chat` がある。`Controller::mode` に保持し、`SessionData::mode` として保存・復元する（旧セッションファイルは `Action` 扱い）
 - **Action**: ツール定義（6ツール）と `tool_choice: "auto"` をリクエストに含める。システムプロンプトは有効なデフォルトセグメント + ユーザー追加セグメント + `AGENTS.md` + スキルカタログ。ツール呼び出しは承認フローに従う
 - **Chat**: `tools` / `tool_choice` を送らず、ツール用のデフォルトセグメントとスキルカタログも使わない。システムプロンプトは `CHAT_MODE_SEGMENT` + ユーザー追加セグメント + `AGENTS.md`。万一プロバイダがツール呼び出しを返しても実行せず、「Chat モードではツールを利用できません。」エラーでターンを止める。Mock は Chat モードでツールを使わない定型応答を返す
-- 切替 UI: 入力欄・送信ボタンの下の段でモデル選択の左隣にある `chat-mode-action` / `chat-mode-chat` ボタン（`chat-mode-toggle`）。切替時に `select_mode` がセッションを保存する
+- 切替 UI: 入力欄・送信ボタンの下の段で承認ポリシー選択の左隣にある `chat-mode-action` / `chat-mode-chat` ボタン（`chat-mode-toggle`）。切替時に `select_mode` がセッションを保存する
 - 選択中プロバイダ・モデルは各セッションの `sessions/<id>.json` に保存し、セッション選択・起動時に復元する。プロファイルが存在しなければ未選択（ヘッドレステストでは Mock）にフォールバックし、モデルも `resolve_model` で補正する
+
+## 承認ポリシーとリスク判定
+
+- `ApprovalPolicy` は Action モードの変更系提案（ファイル変更・コマンド実行）の承認方法を決める。`Controller::approval_policy` に保持し、`SessionData::approval_policy` としてセッションごとに保存・復元する（旧セッションファイルは `Manual`）。Chat モードではツールを渡さないため実質的に作用しない
+- **手動承認（`Manual`、既定）**: 現在の動作。提案は `Pending` のままレビューペインに表示され、ユーザーが承認・拒否する
+- **自動判断（`Auto`）**: 提案作成時にバックグラウンドで `approval::judge_action` を実行する。判定モデルは設定の「全般」タブで指定した `judge_model`（`ModelChoice { provider, model }`）を使い、プロバイダの API 種別・トークンで **Chat モード（ツールなし）** に `approval::judge_prompt` を送る。プロンプトにはファイルパスと変更前後の内容（各 3,000 文字まで切詰め）またはコマンド全文を含め、`low` / `medium` / `high` の1語で答えさせる。返答は `parse_risk` で解析し、`Low` のみ `resolve_proposal(id, true)` で自動承認、`Medium` / `High` は `Pending` のまま手動確認に残す。判定モデル未設定・リクエスト失敗・解析不能・結果到着時に別セッションを表示中・提案が既に処理済みの場合は自動承認せず手動確認にフォールバックする
+- **フルアクセス（`FullAccess`）**: 作成した全提案を `resolve_proposal(id, true)` で即時承認する。ファイルはその場で適用、コマンドは非同期で実行され、提案履歴・承認パイプラインは通常と同じく通る
+- 切替 UI: コンポーザー下段の `approval-policy-select`（トリガー `approval-policy-trigger`）で `手動承認` / `自動判断` / `フルアクセス` を選ぶ。モード切替とモデル選択の間に配置し、切替時に `select_approval_policy` がセッションを保存する
+- 判定モデルは設定の `judge-model-select` で選び、`AppSettings::judge_model` として `settings.json` に保存する。選択肢は「未設定（手動承認へフォールバック）」+ 登録済みプロバイダごとのモデル。プロバイダ編集・削除で参照が消えた場合は `reconcile_model_settings` が未設定に戻す
 
 ## API 仕様
 
@@ -90,7 +99,7 @@ pub struct ProviderProfile {
 ## セッションタイトルの生成モデル
 
 - 設定の「全般」タブ（`settings-tab-general`）の `title-model-select` で、登録済みプロバイダ・モデルの中からセッションタイトル生成用のミニモデルを選ぶ（先頭に「使用しない（先頭のメッセージから生成）」。プロバイダごとのグループ表示）
-- 設定は `Controller::title_model` に保持し、`AppSettings { title_model: Some(TitleModel { provider, model }) }` として `settings.json`（`{ "title_model": { "provider": "...", "model": "..." } }`、未設定は `null`）に保存する。`Controller::select_title_model` は存在するプロバイダ・モデルだけを受け付け、プロバイダ編集・削除で参照先が消えた場合は `reconcile_title_model` が未設定に戻す。起動時も存在しない参照は `None` として読み込む
+- 設定は `Controller::title_model` に保持し、`AppSettings { title_model: Some(ModelChoice { provider, model }), judge_model }` として `settings.json`（`{ "title_model": { "provider": "...", "model": "..." }, "judge_model": { ... } }`、未設定はそれぞれ `null`）に保存する。`Controller::select_title_model` / `select_judge_model` は存在するプロバイダ・モデルだけを受け付け、プロバイダ編集・削除で参照先が消えた場合は `reconcile_model_settings` が未設定に戻す。起動時も存在しない参照は `None` として読み込む
 - セッションの最初のユーザーメッセージ送信時に、`Controller::request_session_title` がバックグラウンドスレッドで `title::generate_title` を呼ぶ。選択プロバイダの `ApiFlavor` / `base_url` / `token` と指定モデルを使い、`AgentMode::Chat`（ツールなし、スキルカタログなし、デフォルトのチャット用システムプロンプト）で「28文字以内・引用符や末尾の句読点なし・依頼と同じ言語」のタイトルを依頼する
 - 返答は `clean_title` で最初の非空行を取り、`Title:` / `タイトル:` 接頭辞・囲み引用符を除き、空白をまとめて 28 文字に切り詰める。結果は `apply_generated_title` がセッション ID で保存先を探してタイトルを更新し、サイドバー（`sessions` シグナル）とセッションファイルを更新する（別セッション表示中でも正しいセッションに反映）
 - 未設定・プロバイダ削除・API エラー・空応答の場合は、従来どおり最初のユーザーメッセージから生成したタイトル（28 文字で切り詰め）を使う。設定変更は新規セッションの最初のメッセージから適用される
@@ -125,7 +134,7 @@ nsh run
 
 ## セキュリティ上の注意
 
-- 登録内容（トークンを含む）は `providers.json` に、アプリ設定（タイトル生成モデル）は `settings.json` に、システムプロンプトのセグメント設定（タイトル・内容・オン/オフ）は `system_prompt.json` に**平文**で保存される（ローカル PC 前提。OS の資格情報ストアは未使用）
+- 登録内容（トークンを含む）は `providers.json` に、アプリ設定（タイトル生成モデル・承認判定モデル）は `settings.json` に、システムプロンプトのセグメント設定（タイトル・内容・オン/オフ）は `system_prompt.json` に**平文**で保存される（ローカル PC 前提。OS の資格情報ストアは未使用）
 - トークンはログ・会話・セッションファイル（`sessions/*.json`）には書き出さない
 - 実アプリではプロバイダ未選択が既定（送信時にエラー）。ヘッドレステストのみ Mock が既定（`selected_provider = None` + `mock_available`）なので、環境変数に `OPENAI_API_KEY` があっても Mock 前提の既存テストは影響を受けない
 

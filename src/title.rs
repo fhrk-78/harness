@@ -2,13 +2,8 @@
 //! OpenAI-compatible adapters in Chat mode (no tools). Nothing here depends
 //! on NSH.
 
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
-
-use crate::agent::{AgentMode, AgentProvider, ProviderConfig, ProviderEvent, ProviderMessage};
 use crate::providers::ApiFlavor;
 use crate::session;
-use crate::system_prompt::PromptSettings;
 
 fn title_prompt(user_message: &str) -> String {
 	let request: String = user_message.chars().take(4_000).collect();
@@ -51,38 +46,9 @@ pub fn generate_title(
 	model: &str,
 	user_message: &str,
 ) -> Result<String, String> {
-	let config = ProviderConfig {
-		base_url: base_url.to_string(),
-		api_key: api_key.to_string(),
-		model: model.to_string(),
-		agents_md: None,
-		skills_catalog: None,
-		prompt_settings: PromptSettings::default(),
-		mode: AgentMode::Chat,
-	};
-	let provider: Box<dyn AgentProvider> = match api {
-		ApiFlavor::ChatCompletions => Box::new(crate::agent::openai::OpenAiProvider::new(config)),
-		ApiFlavor::Responses => Box::new(crate::agent::responses::ResponsesProvider::new(config)),
-	};
-	let messages = vec![ProviderMessage::User {
-		content: title_prompt(user_message),
-	}];
-	let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-	let cancel = Arc::new(AtomicBool::new(false));
-	provider.stream_turn(&messages, cancel, tx.clone());
-	drop(tx);
-	let mut text = String::new();
-	while let Some(event) = rx.blocking_recv() {
-		match event {
-			ProviderEvent::TextDelta(delta) => text.push_str(&delta),
-			ProviderEvent::ToolCalls(_) => {
-				return Err("タイトル生成でツール呼び出しが返されました".into());
-			}
-			ProviderEvent::Error(error) => return Err(error),
-			ProviderEvent::Done => break,
-		}
-	}
-	clean_title(&text).ok_or_else(|| "タイトルを生成できませんでした".into())
+	let raw =
+		crate::agent::complete_text(api, base_url, api_key, model, &title_prompt(user_message))?;
+	clean_title(&raw).ok_or_else(|| "タイトルを生成できませんでした".into())
 }
 
 #[cfg(test)]

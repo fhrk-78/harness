@@ -7,7 +7,7 @@ use nsh_core::prelude::*;
 use nsh_icon_tabler::{Icon, Tabler, icon, labeled_icon};
 
 use crate::providers;
-use crate::settings::TitleModel;
+use crate::settings::ModelChoice;
 use crate::system_prompt;
 
 use super::controller::{Controller, SettingsTab};
@@ -174,62 +174,132 @@ pub(super) fn settings_dialog(ctrl: &Controller) -> impl IntoElement {
 	)
 }
 
-/// The "全般" tab: the mini model used for session titles.
+/// The "全般" tab: the mini models used for session titles and Auto approval
+/// risk judgement.
 fn general_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 	let ctrl = ctrl.clone();
 	view()
 		.flex_col()
-		.gap_2()
-		.child(label(Tabler::Sparkles, "セッションタイトル"))
+		.gap_3()
 		.child(
-			text("セッションタイトルを生成するミニモデルを選択します。未設定の場合は最初のユーザーメッセージから生成します。")
-				.text_size(px(12.0))
-				.text_color(move || theme().muted_foreground),
+			view()
+				.flex_col()
+				.gap_2()
+				.child(label(Tabler::Sparkles, "セッションタイトル"))
+				.child(
+					text("セッションタイトルを生成するミニモデルを選択します。未設定の場合は最初のユーザーメッセージから生成します。")
+						.text_size(px(12.0))
+						.text_color(move || theme().muted_foreground),
+				)
+				.child(dynamic({
+					let ctrl = ctrl.clone();
+					move || helper_model_select(&ctrl, HelperModelKind::Title)
+				})),
 		)
-		.child(dynamic({
-			let ctrl = ctrl.clone();
-			move || title_model_select(&ctrl)
-		}))
+		.child(
+			view()
+				.flex_col()
+				.gap_2()
+				.child(label(Tabler::ShieldCheck, "承認判定モデル"))
+				.child(
+					text("「自動判断」の承認ポリシーで提案のリスクレベルを判定するミニモデルを選択します。未設定の場合は手動承認になります。")
+						.text_size(px(12.0))
+						.text_color(move || theme().muted_foreground),
+				)
+				.child(dynamic({
+					let ctrl = ctrl.clone();
+					move || helper_model_select(&ctrl, HelperModelKind::Judge)
+				})),
+		)
 }
 
-const TITLE_MODEL_SEPARATOR: char = '\u{1f}';
-
-fn title_model_key(provider: &str, model: &str) -> String {
-	format!("{provider}{TITLE_MODEL_SEPARATOR}{model}")
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HelperModelKind {
+	Title,
+	Judge,
 }
 
-fn title_model_select(ctrl: &Controller) -> AnyElement {
+impl HelperModelKind {
+	fn test_prefix(self) -> &'static str {
+		match self {
+			HelperModelKind::Title => "title-model",
+			HelperModelKind::Judge => "judge-model",
+		}
+	}
+
+	fn glyph(self) -> Icon {
+		match self {
+			HelperModelKind::Title => Tabler::Sparkles,
+			HelperModelKind::Judge => Tabler::ShieldCheck,
+		}
+	}
+
+	fn accessibility_label(self) -> &'static str {
+		match self {
+			HelperModelKind::Title => "タイトル生成モデル",
+			HelperModelKind::Judge => "承認判定モデル",
+		}
+	}
+
+	fn unset_label(self) -> &'static str {
+		match self {
+			HelperModelKind::Title => "使用しない（先頭のメッセージから生成）",
+			HelperModelKind::Judge => "未設定（手動承認へフォールバック）",
+		}
+	}
+
+	fn selected(self, ctrl: &Controller) -> Option<ModelChoice> {
+		match self {
+			HelperModelKind::Title => ctrl.title_model.get(),
+			HelperModelKind::Judge => ctrl.judge_model.get(),
+		}
+	}
+
+	fn set(self, ctrl: &Controller, selection: Option<ModelChoice>) {
+		match self {
+			HelperModelKind::Title => ctrl.select_title_model(selection),
+			HelperModelKind::Judge => ctrl.select_judge_model(selection),
+		}
+	}
+}
+
+const HELPER_MODEL_SEPARATOR: char = '\u{1f}';
+
+fn helper_model_key(provider: &str, model: &str) -> String {
+	format!("{provider}{HELPER_MODEL_SEPARATOR}{model}")
+}
+
+fn helper_model_select(ctrl: &Controller, kind: HelperModelKind) -> AnyElement {
 	let profiles = ctrl.profiles.get();
-	let selected = ctrl.title_model.get();
-	let mut items = vec![SelectItem::new(
-		"",
-		"使用しない（先頭のメッセージから生成）",
-	)];
+	let selected = kind.selected(ctrl);
+	let mut items = vec![SelectItem::new("", kind.unset_label())];
 	for profile in &profiles {
 		for model in &profile.models {
 			items.push(
-				SelectItem::new(title_model_key(&profile.name, model), model.clone())
+				SelectItem::new(helper_model_key(&profile.name, model), model.clone())
 					.group(profile.name.clone()),
 			);
 		}
 	}
 	let selected_value = selected
 		.as_ref()
-		.map(|choice| SharedString::from(title_model_key(&choice.provider, &choice.model)))
+		.map(|choice| SharedString::from(helper_model_key(&choice.provider, &choice.model)))
 		.unwrap_or_else(|| SharedString::from(""));
 	let label = selected
 		.as_ref()
 		.map(|choice| format!("{} / {}", choice.provider, choice.model))
-		.unwrap_or_else(|| "使用しない（先頭のメッセージから生成）".to_string());
+		.unwrap_or_else(|| kind.unset_label().to_string());
 	let change_ctrl = ctrl.clone();
+	let prefix = kind.test_prefix();
+	let glyph = kind.glyph();
 	select()
-		.test_id("title-model-select")
+		.test_id(&format!("{prefix}-select"))
 		.items(items)
 		.value(move || Some(selected_value.clone()))
-		.accessibility_label("タイトル生成モデル")
+		.accessibility_label(kind.accessibility_label())
 		.trigger(
 			view()
-				.test_id("title-model-trigger")
+				.test_id(&format!("{prefix}-trigger"))
 				.w_full()
 				.flex_row()
 				.items_center()
@@ -241,7 +311,7 @@ fn title_model_select(ctrl: &Controller) -> AnyElement {
 				.border_color(move || theme().border)
 				.bg(move || theme().card)
 				.text_color(move || theme().foreground)
-				.child(icon(Tabler::Sparkles).size(px(14.0)))
+				.child(icon(glyph).size(px(14.0)))
 				.child(text(label).text_size(px(12.0)).number_of_lines(1))
 				.child(icon(Tabler::ChevronDown).size(px(14.0))),
 		)
@@ -268,12 +338,15 @@ fn title_model_select(ctrl: &Controller) -> AnyElement {
 				return;
 			};
 			if value.is_empty() {
-				change_ctrl.select_title_model(None);
-			} else if let Some((provider, model)) = value.split_once(TITLE_MODEL_SEPARATOR) {
-				change_ctrl.select_title_model(Some(TitleModel {
-					provider: provider.to_string(),
-					model: model.to_string(),
-				}));
+				kind.set(&change_ctrl, None);
+			} else if let Some((provider, model)) = value.split_once(HELPER_MODEL_SEPARATOR) {
+				kind.set(
+					&change_ctrl,
+					Some(ModelChoice {
+						provider: provider.to_string(),
+						model: model.to_string(),
+					}),
+				);
 			}
 		})
 		.w_full()

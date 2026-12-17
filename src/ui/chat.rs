@@ -5,7 +5,7 @@ use nsh_base::{SelectEntry, SelectGroup, SelectItem, button, input, select, them
 use nsh_core::prelude::*;
 use nsh_icon_tabler::{Tabler, icon};
 
-use crate::agent::{AgentMode, ProviderMessage};
+use crate::agent::{AgentMode, ApprovalPolicy, ProviderMessage};
 use crate::workspace::ProposalStatus;
 
 use super::controller::Controller;
@@ -188,6 +188,10 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 						}))
 						.child(dynamic({
 							let ctrl = ctrl.clone();
+							move || approval_policy_select(&ctrl)
+						}))
+						.child(dynamic({
+							let ctrl = ctrl.clone();
 							move || model_selector(&ctrl)
 						})),
 				),
@@ -241,6 +245,80 @@ fn mode_button(ctrl: &Controller, mode: AgentMode, test_id: &str) -> impl IntoEl
 					}
 				}),
 		)
+}
+
+fn approval_policy_width(label: &str) -> f32 {
+	(text_width(label, 12.0) + 76.0).clamp(112.0, 160.0)
+}
+
+/// The approval-policy selector in the composer's lower row, next to the
+/// mode switch and model selector.
+fn approval_policy_select(ctrl: &Controller) -> AnyElement {
+	let ctrl = ctrl.clone();
+	let items: Vec<SelectItem> = [
+		ApprovalPolicy::Manual,
+		ApprovalPolicy::Auto,
+		ApprovalPolicy::FullAccess,
+	]
+	.into_iter()
+	.map(|policy| SelectItem::new(policy.key(), policy.label()))
+	.collect();
+	let change_ctrl = ctrl.clone();
+	let trigger_ctrl = ctrl.clone();
+	let width_ctrl = ctrl.clone();
+	select()
+		.test_id("approval-policy-select")
+		.items(items)
+		.value({
+			let ctrl = ctrl.clone();
+			move || Some(SharedString::from(ctrl.approval_policy.get().key()))
+		})
+		.accessibility_label("承認ポリシー")
+		.trigger(
+			view()
+				.test_id("approval-policy-trigger")
+				.w_full()
+				.flex_row()
+				.items_center()
+				.gap_2()
+				.px_3()
+				.py_2()
+				.rounded_md()
+				.border_1()
+				.border_color(move || theme().border)
+				.bg(move || theme().card)
+				.text_color(move || theme().foreground)
+				.child(icon(Tabler::ShieldCheck).size(px(14.0)))
+				.child(
+					text(move || trigger_ctrl.approval_policy.get().label())
+						.text_size(px(12.0))
+						.number_of_lines(1),
+				)
+				.child(icon(Tabler::ChevronDown).size(px(14.0))),
+		)
+		.render_item(|entry: &SelectEntry| text(entry.title.clone()))
+		.popup_style(|style| {
+			style
+				.bg(move || theme().popover)
+				.text_color(move || theme().popover_foreground)
+				.border_1()
+				.border_color(move || theme().border)
+				.rounded_md()
+				.p_1()
+		})
+		.on_change(move |value: &Option<SharedString>| {
+			if let Some(value) = value
+				&& let Some(policy) = ApprovalPolicy::from_key(value)
+			{
+				change_ctrl.select_approval_policy(policy);
+			}
+		})
+		.w(move || {
+			px(approval_policy_width(
+				width_ctrl.approval_policy.get().label(),
+			))
+		})
+		.into_element()
 }
 
 /// Separates the provider and model inside a chat model-select value.

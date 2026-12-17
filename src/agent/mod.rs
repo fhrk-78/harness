@@ -6,6 +6,10 @@ pub mod mock;
 pub mod openai;
 pub mod responses;
 
+mod complete;
+
+pub(crate) use complete::complete_text;
+
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
@@ -84,6 +88,50 @@ impl AgentMode {
 	/// Whether tool definitions are sent to the provider.
 	pub fn tools_enabled(self) -> bool {
 		matches!(self, AgentMode::Action)
+	}
+}
+
+/// Approval policy for mutating tool calls (file changes and commands).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ApprovalPolicy {
+	/// Every proposal waits for the user's manual approve/reject.
+	#[default]
+	Manual,
+	/// A configured judge model classifies the risk: low is auto-approved,
+	/// medium/high stay pending for manual approval.
+	Auto,
+	/// Every proposal is approved immediately (full access).
+	FullAccess,
+}
+
+impl ApprovalPolicy {
+	/// Label shown in the composer's approval-policy selector.
+	pub fn label(self) -> &'static str {
+		match self {
+			ApprovalPolicy::Manual => "手動承認",
+			ApprovalPolicy::Auto => "自動判断",
+			ApprovalPolicy::FullAccess => "フルアクセス",
+		}
+	}
+
+	/// Stable value used in the selector's item list.
+	pub fn key(self) -> &'static str {
+		match self {
+			ApprovalPolicy::Manual => "manual",
+			ApprovalPolicy::Auto => "auto",
+			ApprovalPolicy::FullAccess => "full-access",
+		}
+	}
+
+	/// Parses a selector value back to a policy.
+	pub fn from_key(key: &str) -> Option<Self> {
+		match key {
+			"manual" => Some(ApprovalPolicy::Manual),
+			"auto" => Some(ApprovalPolicy::Auto),
+			"full-access" => Some(ApprovalPolicy::FullAccess),
+			_ => None,
+		}
 	}
 }
 
