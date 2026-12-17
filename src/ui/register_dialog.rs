@@ -1,30 +1,13 @@
 //! The provider registration/edit dialog and the delete confirmation dialog.
 
-use nsh_base::{button, dialog, input, theme};
+use nsh_base::{button, input, theme};
 use nsh_core::prelude::*;
 use nsh_icon_tabler::{Icon, Tabler, icon, labeled_icon};
 
 use crate::providers::ApiFlavor;
 
 use super::controller::Controller;
-use super::widgets::{field_caption, icon_label};
-
-/// The shared modal frame: fades in, dims and blurs the app behind it, and
-/// centers `panel` in a window-sized box. Both dialogs use this frame.
-fn modal_frame(label: &'static str, panel: impl IntoElement) -> impl IntoElement {
-	dialog().label(label).animation(ModalAnimation::Fade).child(
-		view()
-			.w(move || Length::from(window().width))
-			.h(move || Length::from(window().height))
-			.flex_col()
-			.items_center()
-			.justify_center()
-			.bg(rgba(0x00000073))
-			.backdrop_blur(px(12.0))
-			.on_press(|| {})
-			.child(panel),
-	)
-}
+use super::widgets::{field_caption, icon_label, modal_frame};
 
 /// A selectable API flavor button in the registration form.
 fn api_option(ctrl: &Controller, api: ApiFlavor, test_id: &str, glyph: Icon) -> impl IntoElement {

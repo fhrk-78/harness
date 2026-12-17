@@ -49,6 +49,7 @@ cargo run          # Win32 バックエンドで直接起動
 
 ## 実装時の重要な注意（要約。詳細は必ず各 docs を参照）
 
+- **UI を変更するときは、リポジトリ内のスキル `.agents/skills/nsh-gui/SKILL.md`（`nsh-gui`）を読み込んで従うこと**（変更の置き場所・デザインの基準・モーダル/アイコンのレシピ・テストと docs 更新の手順）
 - `src/ui/controller.rs` は状態とアクションのみを持ち、ビューは `src/ui/*.rs`、共通ヘルパーは `src/ui/widgets.rs` に置く
 - `spawn` は現在の owner に紐づく。`dynamic` 区域内のボタン等から直接呼ばず、`owner.run(|| spawn(...))` で起動する（`docs/architecture.md`）
 - モーダルは `dialog()` の**子**にフルサイズ view を置いて中央寄せする（`docs/providers.md` の「ダイアログ UI の実装メモ」）

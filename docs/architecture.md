@@ -9,10 +9,11 @@ src/
   ui/
     mod.rs              # shell（サイドバー + チャット + レビュー + ダイアログ）と main_pane
     controller.rs       # Controller（シグナル状態、セッション/プロバイダ/ツール/承認フロー）
-    sidebar.rs          # サイドバー（ワークスペース入力、プロバイダ一覧、モデル切替、登録ボタン、状態）
+    sidebar.rs          # サイドバー（ワークスペース入力、状態、下部に固定した設定ボタン）
+    settings_dialog.rs  # 設定モーダル（全般タブ・プロバイダータブ。プロバイダ一覧/モデル切替/登録ボタンはここ）
     chat.rs             # チャット欄（スレッド、メッセージ描画、コンポーザー、送信/停止の切替）
     review.rs           # レビューペイン（DiffView / コマンド提案、承認・拒否、履歴）
-    register_dialog.rs  # プロバイダ登録/編集モーダルと削除確認モーダル
+    register_dialog.rs  # プロバイダ登録/編集モーダルと削除確認モーダル（設定モーダルの上に重なる）
     widgets.rs          # 共通ヘルパー（icon_label, label, field_caption, tool_icon, truncate, status_text 等）
   agent/
     mod.rs              # プロバイダ非依存の型・AgentProvider trait・ProviderConfig（NSH 非依存）

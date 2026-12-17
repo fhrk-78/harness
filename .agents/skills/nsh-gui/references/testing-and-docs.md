@@ -1,0 +1,165 @@
+# テストとドキュメント更新
+
+## コマンド
+
+```sh
+nsh check                              # Rust の cargo check + TS 型チェック（最速）
+nsh test --filter "settings dialog"    # 名前の一部で絞って E2E だけ実行
+nsh test                               # cargo test → ヘッドレス E2E（App.test.tsx）
+cargo test                             # 純 Rust の単体テストのみ
+nsh run                                # ネイティブホストで実アプリ起動（目視確認）
+```
+
+- `nsh test` は最初に `cargo test` を回すので、Rust の単体テストが落ちていると E2E に進まない
+- 初回はヘッドレスランナーのビルドで数十秒〜数分かかることがある。2回目以降は速い
+- 仕上げに必ず `nsh check` と `nsh test`（全体）の両方を通す
+
+## E2E テストの基本形
+
+`App.test.tsx` は `nsh/test` の `open` / `expect` / `test` を使う。
+
+```tsx
+import { expect, open, test } from "nsh/test";
+import { exists, mkdir, readFile, rmdir, unlink } from "fs/promises";
+import { homedir } from "os";
+
+// ヘッドレス既定のビューポートは 390×844 のスマホサイズ。デスクトップ UI は 1280×800 で開く
+const WINDOW = { width: 1280, height: 800 };
+
+function makeWorkspace(name: string): string {
+  const home = homedir().replace(/\\/g, "/");
+  return `${home}/AppData/Local/Temp/harness-e2e-${name}-${Date.now()}-${Math.floor(Math.random() * 1_000_000)}`;
+}
+
+test("settings dialog opens from the bottom of the sidebar with tabs", async () => {
+  const app = await open(".", WINDOW);
+
+  // ボタンの位置を確認（サイドバー下端に固定されているか）
+  const settingsButton = app.layout("id:open-settings-dialog");
+  expect(settingsButton !== null).toBe(true);
+  if (settingsButton) {
+    expect(settingsButton.y).toBeGreaterThan(WINDOW.height - 120);
+  }
+
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  expect(app.texts().some((t) => t.includes("全般の設定はまだありません。"))).toBe(true);
+  expect(app.shows("id:provider-mock")).toBe(false);
+
+  await app.press("id:settings-tab-providers");
+  await app.waitFor("id:provider-mock");
+  expect(app.shows("id:open-register-dialog")).toBe(true);
+
+  await app.press("id:settings-tab-general");
+  await app.waitFor("text:全般の設定はまだありません。");
+
+  await app.press("id:close-settings-dialog");
+  await app.waitUntil(() => !app.shows("id:settings-dialog"));
+});
+```
+
+### 使う API
+
+| API | 用途 |
+|---|---|
+| `app.press("id:...")` | ボタンを押す |
+| `app.type("id:...", "text")` | 入力欄に文字を入力（末尾に追記） |
+| `app.clear("id:...")` | 入力欄を空にする |
+| `app.submit("id:...")` | 入力欄で Enter |
+| `app.value("id:...")` | 入力欄の現在値 |
+| `app.shows("id:...")` / `app.count(...)` | 表示されているか / 個数 |
+| `app.texts()` | 画面のテキスト一覧（`some(t => t.includes(...))` で確認） |
+| `app.waitFor("id:...")` | 表示されるまで待つ（既定 5 秒、タイムアウトで失敗） |
+| `app.waitUntil(() => condition)` | 任意の条件が真になるまで待つ（非表示待ちは `!app.shows("id:...")`） |
+| `app.layout("id:...")` | `{ x, y, width, height }`（ビューポート座標、pt）。`null` もあり得る |
+
+- `text:` セレクタは画面のテキストに一致（例: `app.waitFor("text:変更を適用しました。完了です。")`）
+- 待ちは `waitFor` / `waitUntil`。固定 sleep は使わない
+- モーダル表示中は背面の要素操作がブロックされる。モーダル内の test_id を操作するか、先に閉じる
+- プロバイダ UI は設定モーダルの「プロバイダー」タブにある。テストではまず
+  `open-settings-dialog` → `waitFor("id:settings-dialog")` → `settings-tab-providers` → `waitFor("id:provider-mock")` の順で開く
+- 既定のプロバイダは Mock。Mock 前提のテストでは `provider-mock` を押さなくてよい（サイドバーにも表示されない）
+- 一時ワークスペースを使うテストは `try { ... } finally { await removeWorkspace(dir); }` で後片付けする
+- テストは `open(".", WINDOW)` ごとに独立したヘッドレスエンジン
+- 既存 UI の文言・空状態・既定値を変える場合は、それを検証している既存テストのアサーションも同じ変更で更新する（例:「全般の設定はまだありません。」→ 新しい設定 UI の test_id/文言）。新しいテストを追加するだけでなく、壊れた既存テストを放置しない
+- 追加した状態がタブ切替やダイアログ再オープンで保持されることを確かめたいときは、`close-settings-dialog` → `open-settings-dialog` の往復をテストに含める
+
+### レイアウトの検証
+
+実際に使っている検証:
+
+```tsx
+// モーダルがウィンドウ中央（±4pt）にあるか
+const dialogLayout = app.layout("id:register-dialog");
+expect(dialogLayout !== null).toBe(true);
+if (dialogLayout) {
+  expect(Math.abs(dialogLayout.x + dialogLayout.width / 2 - WINDOW.width / 2)).toBeLessThan(4);
+  expect(Math.abs(dialogLayout.y + dialogLayout.height / 2 - WINDOW.height / 2)).toBeLessThan(4);
+}
+
+// サイドバー下部に固定された設定ボタンか
+const settingsButton = app.layout("id:open-settings-dialog");
+if (settingsButton) {
+  expect(settingsButton.y).toBeGreaterThan(WINDOW.height - 120);
+}
+```
+
+- 新しいレイアウトの要件（中央寄せ・下端固定・幅など）は `app.layout` で数値検証できるならテストに書く
+- `layout` は表示されていないと `null`。`when` で隠した要素は `shows` が false になる
+
+## 現在の test_id 一覧
+
+新しい要素には kebab-case で `test_id` を付け、重複しない名前を選び、`docs/testing.md` の一覧にも追記する。
+
+- ワークスペース: `workspace-input`（パス直接入力、Enter = `on_submit` で適用）、`pick-folder`
+- サイドバー: `open-settings-dialog`
+- 設定ダイアログ: `settings-dialog`, `close-settings-dialog`, `settings-tab-general`, `settings-tab-providers`
+- プロバイダ（「プロバイダー」タブ内）: `provider-mock`, `provider-profile-{index}`, `edit-provider-{index}`, `model-{index}`
+- 登録/編集ダイアログ: `register-dialog`, `open-register-dialog`（タブ内）, `close-register-dialog`, `cancel-register-provider`, `register-provider`, `provider-name-input`, `provider-base-url-input`, `provider-token-input`, `provider-models-input`, `fetch-models`, `api-chat-completions`, `api-responses`, `delete-provider`（編集時のみ）
+- 削除確認ダイアログ: `confirm-delete-dialog`, `close-confirm-delete-dialog`, `cancel-delete-provider`, `confirm-delete-provider`
+- チャット/レビュー: `message-input`, `send`, `stop`, `new-conversation`, `approve`, `reject`
+- レイアウト検証用: `register-dialog`（中央 ±4px）, `open-settings-dialog`（下端付近）
+
+## Mock プロバイダの決定的応答
+
+- ユーザー発言（「コマンド」を含まない）→ `hello.txt` の作成を提案（`write_file`）
+- ユーザー発言（「コマンド」を含む）→ `echo mock-command-ok` の実行を提案（`run_command`）
+- ツール結果 → 完了メッセージ
+  - `Applied` で始まる → 「変更を適用しました。完了です。」
+  - `Command finished` で始まる → 「コマンドを実行しました。完了です。」
+  - その他 → 「変更は適用しませんでした。」
+- Mock 選択中のサマリーは「テスト・デモ用の応答を返します」
+
+## テスト環境の前提
+
+- ヘッドレスエンジンでは `data_dir()` が `None`。セッション/`providers.json` の保存はテスト間で共有されない
+- `nsh.json` の `capabilities`（`homeDir` と `${homeDir}` の fs read/write）は、テストが `fs/promises` で一時ワークスペースを作るためのもの。Rust 側のファイルアクセスは capability の対象外
+- プロバイダの選択状態は既定で Mock（`selected_provider = None`）。環境変数 `OPENAI_API_KEY` があっても Mock 前提のテストには影響しない
+- ビルドがデバッグだと、チャットの自動スクロール effect により
+  `a signal was written in an effect...` の警告がテストログに出ることがある（テスト結果には影響しない）
+- テスト環境では実際の OpenAPI などネットワークに繋がない。`fetch_models` 等の挙動をテストするときは既存の単体テスト（ローカル TCP サーバー）を真似する
+
+## 典型的なテスト失敗と対処
+
+| 症状 | 原因と対処 |
+|---|---|
+| `no input matches id:...; on screen: [...]` | viewport がスマホサイズのまま／モーダルを開いていない／タブを切り替えていない。`open(".", WINDOW)` と前提操作（settings → providers）を確認 |
+| `showing never happened` | `when` の条件が真になっていない。Controller のシグナルやアクションの呼び出しを確認 |
+| `expected ... to be less than 4` | レイアウトがずれている。モーダルなら `modal_frame` を使っているか、`dialog()` の子として中央寄せしているか確認 |
+| 背景の操作が効かない | モーダルが開いていると背面はブロックされる。モーダル内の test_id を操作するか先に閉じる |
+| `nsh test` が cargo test で止まる | Rust の単体テストやコンパイルエラーを先に直す（`cargo test` 単体で確認） |
+
+## docs の更新
+
+| 変更内容 | 更新するファイル |
+|---|---|
+| 画面構成・領域ごとの挙動・新しい test_id の利用箇所・アイコン使用箇所 | `docs/ui.md` |
+| 追加/変更した E2E、`test_id` 一覧、テスト環境の注意、Mock の仕様 | `docs/testing.md` |
+| 新しいモジュール（`src/ui/<name>.rs` など）、依存の向き、非同期の注意 | `docs/architecture.md` |
+| プロバイダの登録/編集/削除、モデル切替、API 仕様、ダイアログ実装メモ | `docs/providers.md` |
+| ユーザーに見える機能・使い方・制限・ロードマップ | `docs/overview.md` |
+| エージェント向けの作業ルール・必読ドキュメント表 | `AGENTS.md` |
+
+- ドキュメントは日本語で、既存の見出し・表・箇条書きのトーンに合わせる
+- コードと docs が食い違ったらコードを確認して docs を更新する
+- コミットメッセージは既存に倣い `feat:`, `enhance:`, `docs:` など英語の短い要約（履歴参照）

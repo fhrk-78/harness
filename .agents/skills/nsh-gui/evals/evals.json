@@ -1,0 +1,33 @@
+{
+  "skill_name": "nsh-gui",
+  "evals": [
+    {
+      "id": 0,
+      "prompt": "左サイドバーの一番下にある設定ボタンの上に「ヘルプ」ボタンを追加して、押すとヘルプモーダル（タイトル「ヘルプ」、説明文、閉じるボタン）が中央にフェードインで開くようにして。背景は暗くぼやける既存のモーダルと同じ見た目にして。App.test.tsx に E2E テストを追加し、docs も更新して。",
+      "expected_output": "サイドバー下部のフッターにヘルプボタン（test_id 付き）が追加され、既存の modal_frame を使った中央寄せ・フェードイン・背景ブラーのヘルプモーダルが開閉できる。E2E テストが追加され、nsh check と nsh test が成功し、docs/ui.md と docs/testing.md が更新されている。",
+      "files": [],
+      "expectations": [
+        "サイドバー下部に Help ボタンが追加され、test_id が付いている",
+        "ヘルプモーダルは既存の modal_frame または同等の dialog()+Fade+backdrop_blur+中央寄せを使っている",
+        "ヘルプモーダルにタイトル・説明・閉じるボタンがあり、test_id が付いている",
+        "App.test.tsx にヘルプモーダルの開閉を検証する E2E テストが追加されている",
+        "nsh check と nsh test が成功する",
+        "docs/ui.md と docs/testing.md が更新されている"
+      ]
+    },
+    {
+      "id": 1,
+      "prompt": "設定ダイアログの「全般」タブに「自動で会話を保存する」という ON/OFF の切替を追加して。見た目は既存の選択ボタン（プロバイダやモデルの選択）に合わせて、選択状態が分かるようにして。実際の保存処理はまだしなくていいので、状態はアプリ内で保持できれば OK。押したときの表示が切り替わる E2E テストと docs の更新までお願い。",
+      "expected_output": "全般タブの空表示が、ON/OFF の切替 UI（既定は ON、押すと OFF に切り替わり見た目も変わる）に置き換わる。状態は Controller のシグナルで管理され、test_id が付与され、E2E テストと docs が更新され、nsh check と nsh test が成功する。",
+      "files": [],
+      "expectations": [
+        "Controller に全般設定用の新しい Signal が追加され初期化されている",
+        "全般タブに「自動で会話を保存する」の ON/OFF 切替 UI が表示される（既存の選択ボタンの見た目に沿っている）",
+        "切替の各ボタンに test_id が付いている",
+        "App.test.tsx に切替操作と表示変化を検証する E2E テストが追加されている",
+        "nsh check と nsh test が成功する",
+        "docs/ui.md と docs/testing.md が更新されている"
+      ]
+    }
+  ]
+}

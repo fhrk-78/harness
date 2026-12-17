@@ -24,14 +24,16 @@ cargo run          # Win32 バックエンドで直接起動
 
 ## E2E テスト（`App.test.tsx`）
 
-Mock プロバイダを選び、一時フォルダをワークスペースとして開き、以下を検証する:
+既定の Mock プロバイダのまま一時フォルダをワークスペースとして開き、以下を検証する:
 
 - 送信 → ストリーミング表示 → 差分表示 → 承認でファイル反映 / 拒否で未反映
 - コマンドの承認（出力表示）・拒否
-- プロバイダ登録（API 種類の選択）とモデル切替
-- 編集（リネーム・API 切替・キャンセル）・削除確認（キャンセルで編集に戻る／確定で Mock へフォールバック）
+- 設定ダイアログ: サイドバー下部の設定ボタン（レイアウト位置）、「全般」タブ（空）と「プロバイダー」タブの切替、閉じる
+- プロバイダ（設定の「プロバイダー」タブ内）: 登録（API 種類の選択）とモデル切替、編集（リネーム・API 切替・キャンセル）、削除確認（キャンセルで編集に戻る／確定で Mock へフォールバック）
 - 送信/停止ボタンの排他切替
 - 停止時の提案拒否、新しい会話、ワークスペース未選択エラー
+
+プロバイダ系の操作は `open-settings-dialog` → `settings-tab-providers` の後に行う。テストを追加するときは、設定モーダルが開いている前提に注意すること（モーダル越しに背面のワークスペース入力などは操作しない）。
 
 ### テスト環境の注意点
 
@@ -53,9 +55,10 @@ Mock プロバイダを選び、一時フォルダをワークスペースとし
 
 ## test_id 一覧（`id:` セレクタ）
 
-- ワークスペース: `workspace-input`（パスを直接編集し Enter = `on_submit` で適用。「開く」ボタンは無い）、`pick-folder`（フォルダ選択ダイアログ）
-- プロバイダ: `provider-mock`（組み込み Mock）、`provider-profile-{index}`（登録プロファイル、0始まり）、`edit-provider-{index}`、`model-{index}`（選択中プロファイルのモデル）
+- サイドバー: `workspace-input`（パスを直接編集し Enter = `on_submit` で適用。「開く」ボタンは無い）、`pick-folder`（フォルダ選択ダイアログ）、`open-settings-dialog`（サイドバー最下部に固定）
+- 設定ダイアログ: `settings-dialog`, `close-settings-dialog`, タブ `settings-tab-general` / `settings-tab-providers`
+- プロバイダ（「プロバイダー」タブ内）: `provider-mock`（組み込み Mock）、`provider-profile-{index}`（登録プロファイル、0始まり）、`edit-provider-{index}`、`model-{index}`（選択中プロファイルのモデル）
 - 登録/編集ダイアログ: 開く `open-register-dialog`、閉じる `close-register-dialog` / `cancel-register-provider`、フィールド `provider-name-input`, `provider-base-url-input`, `provider-token-input`, `provider-models-input`、API 種類 `api-chat-completions` / `api-responses`、モデル取得 `fetch-models`、保存 `register-provider`、編集時のみ `delete-provider`
 - 削除確認ダイアログ: `confirm-delete-dialog`, キャンセル `cancel-delete-provider`、確定 `confirm-delete-provider`, 閉じる `close-confirm-delete-dialog`（キャンセルすると編集ダイアログに戻りフォーム内容は保持される）
 - チャット/レビュー: `message-input`, `send`, `stop`, `new-conversation`, `approve`, `reject`
-- レイアウト検証用: `register-dialog`（E2E でビューポート中央 ±4px を検証）
+- レイアウト検証用: `register-dialog`（E2E でビューポート中央 ±4px を検証）、`open-settings-dialog`（E2E でウィンドウ下端付近にあることを検証）

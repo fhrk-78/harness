@@ -16,11 +16,24 @@ use crate::workspace::{ChangeProposal, CommandOutput, ProposalKind, ProposalStat
 
 use super::widgets::{display_path, truncate};
 
+/// The settings dialog's tabs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum SettingsTab {
+	/// General settings (empty for now).
+	#[default]
+	General,
+	/// Provider profiles, model switching and registration.
+	Providers,
+}
+
 /// The controller: all state of one app instance and the actions that change it.
 #[derive(Clone)]
 pub(crate) struct Controller {
 	pub(super) workspace: Signal<Option<String>>,
 	pub(super) workspace_input: Signal<String>,
+	/// Whether the settings dialog is open and which tab it shows.
+	pub(super) show_settings: Signal<bool>,
+	pub(super) settings_tab: Signal<SettingsTab>,
 	/// Registered OpenAI-compatible providers.
 	pub(super) profiles: Signal<Vec<ProviderProfile>>,
 	/// The selected profile's name (`None`: the built-in Mock provider).
@@ -66,6 +79,8 @@ impl Controller {
 		let ctrl = Self {
 			workspace: signal(None),
 			workspace_input: signal(String::new()),
+			show_settings: signal(false),
+			settings_tab: signal(SettingsTab::General),
 			profiles: signal(profiles),
 			selected_provider: signal(None),
 			selected_model: signal(String::new()),
@@ -190,6 +205,23 @@ impl Controller {
 		self.new_token.set(String::new());
 		self.new_models.set(String::new());
 		self.new_api.set(ApiFlavor::ChatCompletions);
+	}
+
+	/// Opens the settings dialog on its first tab (全般).
+	pub(super) fn open_settings(&self) {
+		batch(|| {
+			self.settings_tab.set(SettingsTab::General);
+			self.show_settings.set(true);
+			self.error.set(None);
+		});
+	}
+
+	/// Closes the settings dialog.
+	pub(super) fn close_settings(&self) {
+		batch(|| {
+			self.show_settings.set(false);
+			self.error.set(None);
+		});
 	}
 
 	/// Opens the provider registration dialog for a new profile with an

@@ -1,6 +1,6 @@
 //! Small helpers shared by the views: icons, captions, status labels.
 
-use nsh_base::theme;
+use nsh_base::{dialog, theme};
 use nsh_core::prelude::*;
 use nsh_icon_tabler::{Icon, Tabler, icon};
 
@@ -107,4 +107,22 @@ pub(super) fn field_caption(caption: &str) -> impl IntoElement {
 	text(caption.to_string())
 		.text_size(px(12.0))
 		.text_color(move || theme().muted_foreground)
+}
+
+/// The shared modal frame: fades in, dims and blurs the app behind it, and
+/// centers `panel` in a window-sized box. The settings, registration/edit and
+/// delete confirmation dialogs use this frame.
+pub(super) fn modal_frame(label: &'static str, panel: impl IntoElement) -> impl IntoElement {
+	dialog().label(label).animation(ModalAnimation::Fade).child(
+		view()
+			.w(move || Length::from(window().width))
+			.h(move || Length::from(window().height))
+			.flex_col()
+			.items_center()
+			.justify_center()
+			.bg(rgba(0x00000073))
+			.backdrop_blur(px(12.0))
+			.on_press(|| {})
+			.child(panel),
+	)
 }

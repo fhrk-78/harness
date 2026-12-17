@@ -1,0 +1,148 @@
+# 状態管理と落とし穴
+
+## Controller の構造
+
+`src/ui/controller.rs` の `Controller` が1インスタンスの全状態（シグナル）とアクションを持つ。ビューは**読むだけ**で、変更は `pub(super)` のアクションメソッドを通す。
+
+```rust
+#[derive(Clone)]
+pub(crate) struct Controller {
+    pub(super) show_settings: Signal<bool>,
+    pub(super) settings_tab: Signal<SettingsTab>,
+    // ...pub(super) の Signal<T>
+    generation: Rc<Cell<u64>>,                    // プライベートでよい
+    cancel: Rc<RefCell<Option<Arc<AtomicBool>>>>, // プライベートでよい
+    owner: Owner,
+    data_dir: Option<PathBuf>,
+}
+
+impl Controller {
+    pub(crate) fn new() -> Self { /* signal(...) で初期化、保存データ復元 */ }
+    pub(super) fn open_settings(&self) {
+        batch(|| {
+            self.settings_tab.set(SettingsTab::General);
+            self.show_settings.set(true);
+            self.error.set(None);
+        });
+    }
+}
+```
+
+- `Controller` は `#[derive(Clone)]`。クローンはシグナルハンドル（`Copy`）のコピーなので安い
+- UI から呼ぶアクションと読むフィールドは `pub(super)`、`lib.rs` から使う `Controller::new` と `ui::shell` だけ `pub(crate)`
+- 画面状態をビューのローカルに持たず、必ず `Controller` に置く（テストと復元のため）
+- 追加したフィールドは `Controller::new()` の構造体リテラルで必ず初期化する。永続化するなら復元処理も追加
+
+## シグナルの読み書き
+
+| 場所 | 使うメソッド |
+|---|---|
+| アクション内（イベントハンドラから呼ばれたとき） | `get_untracked()`。（同じアクション内で直前の変更を読みたいので追跡しない） |
+| バインディング / `dynamic` / `when` のコールバック内 | `get()`（依存を登録する） |
+| 書き込み | `.set(value)` / `.update(|v| ...)` |
+| 複数シグナルをまとめて更新 | `batch(|| { a.set(..); b.set(..); })` |
+
+```rust
+// ビュー側: クロージャごとに ctrl を clone
+.child(dynamic({
+    let ctrl = ctrl.clone();
+    move || text(format!("承認待ち: {} 件", ctrl.proposals.get().len()))
+}))
+```
+
+- `Signal<T>` は `Copy` なので、`ctrl` を clone した上で `let c = ctrl.clone()` を各 `move` クロージャに渡す
+- 同じ `move ||` 内でシグナルを複数回読んでもよい。依存を登録する
+- 「アクション内の `get_untracked`」で十分。アクションは UI スレッドで同期的に呼ばれる
+- `dynamic` / `when` の条件に `ctrl.some_signal.get()` を直接使うときも、`let ctrl = ctrl.clone(); move || ...` が必要
+
+## 条件付き描画と動的ツリー
+
+```rust
+when(
+    { let ctrl = ctrl.clone(); move || ctrl.show_register.get() },
+    move || modal_frame("プロバイダを登録", panel(&ctrl)),
+)
+```
+
+- `when(cond, then)` は cond が真の間だけ `then` をマウントする。偽→真で作り直し、真→偽で破棄。フォームの下書きを保持したいならフォーム値を `Controller` のシグナルに置く
+- `dynamic(move || ...)` は中のシグナルが変わるたびに中身を作り直す。`if` の分岐で戻り値の型が変わる場合は両方 `view()` などの同じ型にするか、`.into_element()` で `AnyElement` にする
+- `dynamic` のクロージャは `Fn` なので、内部で `let mut column = view()` を作って参照を返すのは問題ないが、クロージャ外の一時値の参照を返さない
+- 子要素を列挙するときは `for item in items { column = column.child(...); }` で十分（件数が少ない画面）。`each()` はリストのキー付き差分が必要なときだけ使う
+
+## 重要: `spawn` と owner
+
+NSH の `spawn` は**現在のリアクティブな owner** に紐づく。`dynamic` / `when` の区域が再描画されると、その区域の owner が破棄され、そこで起動したタスクはキャンセルされる。
+
+- ビューの中（特に `dynamic` 内のボタンの `on_press`）から直接 `spawn(async move { ... })` を**呼ばない**
+- `Controller` が `App` ルートの `Owner::current()` を `owner` フィールドに保持しているので、非同期タスクは必ず `owner.run(|| spawn(async move { ... }))` で起動する
+
+```rust
+// 非同期処理のパターン: ブロッキングは std::thread、結果は oneshot → owner.run で spawn
+let (tx, rx) = tokio::sync::oneshot::channel();
+std::thread::spawn(move || {
+    let result = fetch_something(); // ブロッキング I/O
+    let _ = tx.send(result);
+});
+let ctrl = self.clone();
+let owner = self.owner;
+owner.run(move || {
+    spawn(async move {
+        let result = rx.await.unwrap_or_else(|_| Err("結果を受け取れませんでした".into()));
+        // シグナルに反映
+        ctrl.fetching.set(false);
+        match result {
+            Ok(value) => ctrl.value.set(value),
+            Err(error) => ctrl.error.set(Some(error)),
+        }
+    });
+});
+```
+
+- ダイアログの開閉・`allow` などの単純なメニュー操作なら、`Controller` 側のアクション内で `self.owner.run(|| spawn(...))` を使う
+- UI スレッドの外（`std::thread`）から直接シグナルを触らない。必ずチャネル経由で UI スレッドに戻す
+- 既存例: `Controller::fetch_models`（`src/ui/controller.rs`）。`std::thread` + `oneshot` + `owner.run(spawn(...))`、キャンセル不要の単発取得
+- プロバイダのストリーミングは `tokio::sync::mpsc::unbounded_channel` でイベントを送り、`owner.run(spawn(...))` 内の受信ループでシグナルに反映する
+
+## ダイアログの状態遷移
+
+複数モーダルが重なる場合の状態は `Controller` のシグナルで管理する。
+
+- 設定モーダル: `show_settings: bool`, `settings_tab: SettingsTab`
+- 登録/編集モーダル: `show_register: bool`, `editing_provider: Option<String>`, フォーム値各種, `fetching_models: bool`
+- 削除確認: `confirm_delete: Option<String>`
+- 例: 編集ダイアログの「削除」→ `show_register = false; confirm_delete = Some(name)`。確認のキャンセル → `confirm_delete = None; show_register = true`（フォームは保持）。確定 → `confirm_delete = None; editing_provider = None; show_register = false` でフォームをクリア
+- エラーは `error: Signal<Option<String>>` に置き、モーダル内に `when(ctrl.error.get().is_some(), ...)` で表示。ダイアログを開くときに `error` をクリアする
+- モーダルの表示順は `src/ui/mod.rs` の `shell()` の子の順序。後ろほど上に重なり、前面のモーダルが背面の操作をブロックする。テストではモーダル表示中に背面の UI を操作しない
+
+## ライフタイムの落とし穴（`impl IntoElement + use`）
+
+Rust 2024 の `-> impl IntoElement` は引数のライフタイムを暗黙にキャプチャする。ヘルパー関数が参照やジェネリックを受け取る場合、コンパイルエラーになったら `use` を付ける。
+
+```rust
+// 色クロージャ（T）を受け取るヘルパー: T をキャプチャ、それ以外のライフタイムはキャプチャしない
+pub(super) fn icon_label<T: IntoReactive<AdaptiveColor> + 'static>(
+    glyph: Icon,
+    label: &str,
+    color: T,
+) -> impl IntoElement + use<T> { ... }
+
+// Controller の参照だけ受け取るが、戻り値に借用を残さないヘルパー
+fn providers_panel(ctrl: &Controller) -> impl IntoElement + use<> { ... }
+```
+
+症状: `lifetime may not live long enough` / `returns a value referencing data owned by the current function`（`&format!(...)` を渡したときなど）。`icon_label` の `use<T>` を消さない。ビュー関数を別モジュールの関数に切り出したら、`+ use<>` が必要か試す。
+
+## 永続化
+
+- セッション（ワークスペース、選択プロバイダ/モデル、会話、提案）は `session.rs` 経由で `data_dir()/session.json` に保存。設定変更を伴うアクションの最後に `self.save_session()` を呼ぶ
+- プロバイダ登録内容は `providers.rs` 経由で `providers.json` に保存。`save_profiles()` を呼ぶ
+- 画面の一時状態（開いているタブ、モーダルの開閉、フォーム下書き、取得中フラグ、エラー）は保存しない
+- `data_dir()` はヘッドレステストでは `None`。`save_session()` / `save_profiles()` は何もしないのでテスト環境に漏れない
+
+## 禁止・非推奨
+
+- ビュー（`sidebar.rs` など）にビジネスロジックや I/O を書かない。`Controller` のアクションを呼ぶだけにする
+- `Controller` に NSH のウィジェット（`button()`, `input()`, `diff_view()`, `view()` など）を持ち込まない。状態とアクションだけにする
+- `overlay().inset_0()` / `absolute().inset_0()` でモーダルを自作しない。`widgets::modal_frame` を使う
+- `spawn` を `dynamic` 区域内のリスナーから直接呼ばない。`owner.run(|| spawn(...))` を使う
+- 色の直書き（`rgb(0x...)` など）を増やさない。テーマトークンを使う（例外は `rgba(0x00000073)` と破壊的ボタン上の白のみ）

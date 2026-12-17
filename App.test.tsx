@@ -33,7 +33,6 @@ test("approves a proposed change and writes the file", async () => {
   await mkdir(dir, { recursive: true });
   try {
     const app = await open(".", WINDOW);
-    await app.press("id:provider-mock");
     await app.type("id:workspace-input", dir);
     await app.submit("id:workspace-input");
     expect(app.texts().some((t) => t.includes("開いているフォルダ"))).toBe(true);
@@ -69,7 +68,6 @@ test("rejects a proposed change and leaves the workspace untouched", async () =>
   await mkdir(dir, { recursive: true });
   try {
     const app = await open(".", WINDOW);
-    await app.press("id:provider-mock");
     await app.type("id:workspace-input", dir);
     await app.submit("id:workspace-input");
 
@@ -128,9 +126,44 @@ test("rejects a proposed command without running it", async () => {
   }
 });
 
+test("settings dialog opens from the bottom of the sidebar with tabs", async () => {
+  const app = await open(".", WINDOW);
+  // The settings button sits at the bottom of the sidebar.
+  const settingsButton = app.layout("id:open-settings-dialog");
+  expect(settingsButton !== null).toBe(true);
+  if (settingsButton) {
+    expect(settingsButton.y).toBeGreaterThan(WINDOW.height - 120);
+  }
+  // Provider settings are no longer in the sidebar itself.
+  expect(app.shows("id:provider-mock")).toBe(false);
+
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  // The general tab is shown first and is empty for now.
+  expect(app.texts().some((t) => t.includes("全般の設定はまだありません。"))).toBe(true);
+  expect(app.shows("id:provider-mock")).toBe(false);
+
+  await app.press("id:settings-tab-providers");
+  await app.waitFor("id:provider-mock");
+  expect(app.shows("id:open-register-dialog")).toBe(true);
+  expect(app.texts().some((t) => t.includes("全般の設定はまだありません。"))).toBe(false);
+
+  await app.press("id:settings-tab-general");
+  await app.waitFor("text:全般の設定はまだありません。");
+
+  await app.press("id:close-settings-dialog");
+  await app.waitUntil(() => !app.shows("id:settings-dialog"));
+});
+
 test("registers providers and switches models", async () => {
   const app = await open(".", WINDOW);
   expect(app.shows("id:provider-name-input")).toBe(false);
+
+  // Provider settings live in the settings dialog's "プロバイダー" tab.
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-providers");
+  await app.waitFor("id:provider-mock");
 
   // The registration form lives in a dialog that can be cancelled.
   await app.press("id:open-register-dialog");

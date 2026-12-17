@@ -20,7 +20,8 @@ pub struct ProviderProfile {
 
 ## 登録・編集・削除
 
-- 登録: サイドバーの「プロバイダを登録」（`open-register-dialog`）→ モーダルのフォーム（`profile_from_form`）→ `providers::upsert`（名前は大文字小文字を無視して同一視）。`Mock` は予約名
+- 画面: プロバイダ系の設定はサイドバー下部の「設定」→「プロバイダー」タブ（`settings-tab-providers`）にまとまっている。一覧・選択中プロバイダのサマリー・モデル切替・「プロバイダを登録」ボタンがここに並ぶ。設定モーダルの詳細は [ui.md](ui.md) を参照
+- 登録: 「プロバイダー」タブの「プロバイダを登録」（`open-register-dialog`）→ モーダルのフォーム（`profile_from_form`）→ `providers::upsert`（名前は大文字小文字を無視して同一視）。`Mock` は予約名
 - 検証: 名前必須 / ベース URL は `http://` か `https://` / モデルはカンマ・改行区切りで重複除去し1件以上 / トークンは空可（空なら `Authorization` ヘッダを付けない）
 - 編集: 一覧の鉛筆ボタン（`edit-provider-{index}`）→ `Controller::open_edit(name)` がフォームにプロファイルを読み込み、`editing_provider` に元の名前を入れてダイアログを開く。保存時は同じ位置で置換（リネームしても並び順を保つ）。別の既存名へのリネームは拒否。選択中プロバイダを編集した場合は名前とモデル選択を追従させる（`resolve_model`）。編集時のボタンは「保存」
 - 削除: 編集ダイアログの「削除」（`delete-provider`）→ `confirm_delete` に名前を入れて確認ダイアログへ。`cancel_delete_provider` で編集ダイアログに戻り、`confirm_delete_provider` で `providers::remove`。選択中のプロバイダを削除すると Mock に戻る
@@ -101,7 +102,7 @@ nsh run
 
 ## ダイアログ UI の実装メモ
 
-- プロバイダ登録/編集モーダル（`register_dialog`）と削除確認モーダル（`confirm_delete_dialog`）は共通の `modal_frame(label, panel)` を使う
+- 設定モーダル（`settings_dialog`）、プロバイダ登録/編集モーダル（`register_dialog`）、削除確認モーダル（`confirm_delete_dialog`）は共通の `modal_frame(label, panel)`（`src/ui/widgets.rs`）を使う。登録/編集・削除確認は設定モーダルの上に重なって表示される
 - `dialog().label(label).animation(ModalAnimation::Fade)`（既定のスライドではなくフェードイン）の子に `w(window().width)` / `h(window().height)` のフルサイズ view（半透明背景 `rgba(0x00000073)` + `.backdrop_blur(px(12.0))`、`flex_col + items_center + justify_center`、`on_press(|| {})` で背面のクリックを遮る）を置き、その中央にパネル（登録/編集 `test_id("register-dialog")` 幅 460、削除確認 `test_id("confirm-delete-dialog")` 幅 420）を入れる
 - 登録/編集ダイアログは `editing_provider` の有無でタイトル・アイコン・保存ラベル・削除ボタンの表示を切り替える
 - 注意: `overlay()` や `absolute().inset_0()` を `when` の内側や `dialog()` の外側に置くと、モーダルルート／リージョンの都合で左上 (0,0) に寄る。中央寄せは必ず `dialog()` の子として行い、E2E で `app.layout("id:register-dialog")` がビューポート中央（±4px）にあることを検証している
