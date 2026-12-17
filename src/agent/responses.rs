@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::openai::{system_prompt, tool_specs};
-use super::{AgentProvider, ProviderConfig, ProviderEvent, ProviderMessage, ToolCall};
+use super::{AgentMode, AgentProvider, ProviderConfig, ProviderEvent, ProviderMessage, ToolCall};
 
 /// The provider for any OpenAI-compatible Responses endpoint.
 pub struct ResponsesProvider {
@@ -67,12 +67,14 @@ fn tools() -> Value {
 
 /// Builds the Responses API request body, with the user's prompt segment
 /// settings, `agents_md` (the workspace's `AGENTS.md`) and `skills_catalog`
-/// (available skills) included in `instructions`.
+/// (available skills) included in `instructions`. Tools are included only in
+/// Action mode.
 pub fn request_body(
 	model: &str,
 	agents_md: Option<&str>,
 	skills_catalog: Option<&str>,
 	prompt_settings: &crate::system_prompt::PromptSettings,
+	mode: AgentMode,
 	messages: &[ProviderMessage],
 ) -> Value {
 	let mut input = Vec::new();
@@ -106,13 +108,16 @@ pub fn request_body(
 			}
 		}
 	}
-	json!({
+	let mut body = json!({
 		"model": model,
-		"instructions": system_prompt(agents_md, skills_catalog, prompt_settings),
+		"instructions": system_prompt(agents_md, skills_catalog, prompt_settings, mode),
 		"input": input,
-		"tools": tools(),
 		"stream": true,
-	})
+	});
+	if mode.tools_enabled() {
+		body["tools"] = tools();
+	}
+	body
 }
 
 fn stream_responses(
@@ -126,6 +131,7 @@ fn stream_responses(
 		config.agents_md.as_deref(),
 		config.skills_catalog.as_deref(),
 		&config.prompt_settings,
+		config.mode,
 		messages,
 	)
 	.to_string();
@@ -387,7 +393,14 @@ mod tests {
 				content: "data".into(),
 			},
 		];
-		let body = request_body("test-model", None, None, &Default::default(), &messages);
+		let body = request_body(
+			"test-model",
+			None,
+			None,
+			&Default::default(),
+			AgentMode::Action,
+			&messages,
+		);
 		assert_eq!(body["model"], "test-model");
 		assert_eq!(body["stream"], true);
 		assert!(body["instructions"].as_str().is_some());
@@ -414,6 +427,7 @@ mod tests {
 			Some("Follow AGENTS.md."),
 			None,
 			&Default::default(),
+			AgentMode::Action,
 			&messages,
 		);
 		let instructions = with_agents["instructions"].as_str().unwrap();
@@ -430,6 +444,7 @@ mod tests {
 			Some("Follow AGENTS.md."),
 			Some("# Skills\n\n<available_skills></available_skills>"),
 			&settings,
+			AgentMode::Action,
 			&messages,
 		);
 		let instructions = with_skills["instructions"].as_str().unwrap();
@@ -444,6 +459,27 @@ mod tests {
 			instructions.contains("<available_skills></available_skills>"),
 			"{instructions}"
 		);
+
+		// Chat mode omits tools and the skill catalog.
+		let chat = request_body(
+			"test-model",
+			Some("Follow AGENTS.md."),
+			Some("# Skills\n\n<available_skills></available_skills>"),
+			&settings,
+			AgentMode::Chat,
+			&messages,
+		);
+		assert!(chat.get("tools").is_none());
+		let instructions = chat["instructions"].as_str().unwrap();
+		assert!(
+			instructions.starts_with(crate::system_prompt::CHAT_MODE_SEGMENT),
+			"{instructions}"
+		);
+		assert!(
+			instructions.contains("Don't ask too much"),
+			"{instructions}"
+		);
+		assert!(!instructions.contains("# Skills"), "{instructions}");
 	}
 
 	#[test]
@@ -554,6 +590,7 @@ mod tests {
 			agents_md: None,
 			skills_catalog: None,
 			prompt_settings: Default::default(),
+			mode: AgentMode::Action,
 		});
 		let cancel = Arc::new(AtomicBool::new(false));
 		let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();

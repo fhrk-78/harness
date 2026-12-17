@@ -366,7 +366,7 @@ test("registers providers and switches models", async () => {
   expect(app.shows("id:provider-name-input")).toBe(false);
 });
 
-test("changes the model next to the message input with provider groups", async () => {
+test("changes the model below the message input with provider groups", async () => {
   const app = await open(".", WINDOW);
   // The Mock provider has no model selector.
   expect(app.shows("id:chat-model-select")).toBe(false);
@@ -390,16 +390,30 @@ test("changes the model next to the message input with provider groups", async (
   await app.waitFor("id:chat-model-select");
   expect(app.texts()).toContain("Chat Model / model-a");
   const inputLayout = app.layout("id:message-input");
+  const modeLayout = app.layout("id:chat-mode-toggle");
   const selectorLayout = app.layout("id:chat-model-select");
   const sendLayout = app.layout("id:send");
-  expect(inputLayout !== null && selectorLayout !== null && sendLayout !== null).toBe(true);
+  expect(
+    inputLayout !== null &&
+      modeLayout !== null &&
+      selectorLayout !== null &&
+      sendLayout !== null,
+  ).toBe(true);
   let initialWidth = 0;
-  if (inputLayout && selectorLayout && sendLayout) {
-    expect(selectorLayout.x).toBeGreaterThan(inputLayout.x + inputLayout.width);
-    expect(Math.abs(selectorLayout.x + selectorLayout.width - sendLayout.x)).toBeLessThan(12);
+  if (inputLayout && modeLayout && selectorLayout && sendLayout) {
+    // The input and Send/Stop button are on the upper row.
+    expect(sendLayout.x).toBeGreaterThan(inputLayout.x + inputLayout.width);
+    expect(
+      Math.abs(sendLayout.y + sendLayout.height / 2 - (inputLayout.y + inputLayout.height / 2)),
+    ).toBeLessThan(8);
+    // The mode switch and model selector are on the lower row, below the input.
+    expect(modeLayout.y).toBeGreaterThan(inputLayout.y + inputLayout.height - 1);
+    expect(selectorLayout.y).toBeGreaterThan(inputLayout.y + inputLayout.height - 1);
+    expect(selectorLayout.x).toBeGreaterThan(modeLayout.x + modeLayout.width - 1);
+    expect(selectorLayout.x - (modeLayout.x + modeLayout.width)).toBeLessThan(20);
     expect(
       Math.abs(
-        selectorLayout.y + selectorLayout.height / 2 - (inputLayout.y + inputLayout.height / 2),
+        selectorLayout.y + selectorLayout.height / 2 - (modeLayout.y + modeLayout.height / 2),
       ),
     ).toBeLessThan(8);
     initialWidth = selectorLayout.width;
@@ -447,6 +461,39 @@ test("changes the model next to the message input with provider groups", async (
   await app.waitFor("id:settings-dialog");
   await app.press("id:settings-tab-providers");
   await app.waitUntil(() => app.texts().some((t) => t.includes("Chat Model / model-a")));
+});
+
+test("switches between Action and Chat modes next to the model selector", async () => {
+  const dir = makeWorkspace("modes");
+  await mkdir(dir, { recursive: true });
+  try {
+    const app = await open(".", WINDOW);
+    await app.type("id:workspace-input", dir);
+    await app.submit("id:workspace-input");
+    await app.waitFor("id:chat-mode-action");
+    await app.waitFor("id:chat-mode-chat");
+    expect(app.texts()).toContain("Action");
+    expect(app.texts()).toContain("Chat");
+
+    // Chat mode sends without tools, so no proposal is made.
+    await app.press("id:chat-mode-chat");
+    await app.type("id:message-input", "hello.txt を作成して");
+    await app.press("id:send");
+    await app.waitUntil(() =>
+      app.texts().some((t) => t.includes("Chat モードのためツールは使用しません。")),
+    );
+    await app.waitFor("id:send");
+    expect(app.shows("id:approve")).toBe(false);
+    expect(await exists(`${dir}/hello.txt`)).toBe(false);
+
+    // Switching back to Action restores the tool catalog and proposals.
+    await app.press("id:chat-mode-action");
+    await app.type("id:message-input", "hello.txt を作成して");
+    await app.press("id:send");
+    await app.waitFor("id:approve");
+  } finally {
+    await removeWorkspace(dir);
+  }
 });
 
 test("shows estimated context usage at the bottom of the review pane", async () => {

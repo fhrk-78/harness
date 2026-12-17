@@ -11,12 +11,12 @@ src/
     controller.rs       # Controller（シグナル状態、セッション/プロバイダ/ツール/承認フロー）
     sidebar.rs          # サイドバー（ワークスペース入力、セッション一覧、エラー表示、下部に固定した設定ボタン）
     settings_dialog.rs  # 設定モーダル（全般タブ・プロバイダータブ・システムプロンプトタブ）
-    chat.rs             # チャット欄（スレッド、メッセージ描画、コンポーザーとモデル選択、送信/停止の切替）
+    chat.rs             # チャット欄（スレッド、メッセージ描画、コンポーザーとモデル選択・Action/Chat 切替、送信/停止の切替）
     review.rs           # レビューペイン（DiffView / コマンド提案、承認・拒否、履歴）
     register_dialog.rs  # プロバイダ登録/編集モーダルと削除確認モーダル（設定モーダルの上に重なる）
     widgets.rs          # 共通ヘルパー（icon_label, label, field_caption, tool_icon, truncate, modal_frame 等）
   agent/
-    mod.rs              # プロバイダ非依存の型・AgentProvider trait・ProviderConfig（NSH 非依存）
+    mod.rs              # プロバイダ非依存の型・AgentMode・AgentProvider trait・ProviderConfig（NSH 非依存）
     mock.rs             # 決定論的 MockProvider（ヘッドレス E2E 専用。実アプリの UI には表示しない）
     openai.rs           # OpenAI 互換 Chat Completions アダプタ（ureq + SSE パース、tool_specs、/models 取得）
     responses.rs        # OpenAI 互換 Responses API アダプタ（/responses、SSE イベントの蓄積）
@@ -59,6 +59,7 @@ UI とコアは `AgentProvider` trait と共通イベント（`TextDelta` / `Too
 - ワークスペース直下の `AGENTS.md` は `Controller::active_provider` が毎ターン読み込み（`Workspace::agents_md`、20,000 文字で切り詰め）、`ProviderConfig::agents_md` として渡す（[providers.md](providers.md) 参照）
 - スキルも `Controller::active_provider` が毎ターン探索する（`SkillCatalog::discover`）。`~/.agents/skills/<name>/SKILL.md` とワークスペースの `.agents/skills/<name>/SKILL.md` を読み、`# Skills` セクションを `ProviderConfig::skills_catalog` として追記する。本文の読み込みは `read_skill` ツールが `SkillCatalog::read` で行う（[tools-and-safety.md](tools-and-safety.md) 参照）
 - コンテキスト使用量は `src/context.rs` が文字数から概算する（ASCII 約4文字/トークン、非 ASCII 約1文字/トークン、128k トークン基準）。`Controller::system_prompt_tokens` が有効なセグメント・`AGENTS.md`・スキルカタログ・ツール定義のトークン数を計算し、右レビューペイン下部の `context_footer` が会話履歴のトークン数を足して割合とプログレスバーを表示する
+- `AgentMode` はセッションごとの実行モード。`Action` はツールカタログ付き（現在のエージェント動作）、`Chat` はツール定義・ツール用プロンプトセグメント・スキルカタログを送らない通常チャット。Chat モードのシステムプロンプトは `CHAT_MODE_SEGMENT` + ユーザー追加セグメント + `AGENTS.md` になる。モードは `Controller::mode` に保持し、`SessionData::mode` として保存・復元する（旧セッションファイルは `Action`）
 
 ## 非同期・スレッドモデルと NSH の作法（`src/ui/`）
 
@@ -94,15 +95,15 @@ UI とコアは `AgentProvider` trait と共通イベント（`TextDelta` / `Too
 ### セッションとフォルダの対応
 
 - `sessions/index.json` は `{ active, sessions: [{ id, workspace, title, updated_at }] }`。`id` → ワークスペースフォルダの対応（と表示用タイトル）を保存する
-- `sessions/<session-id>.json` は `SessionData`（`id`, `workspace`, `title`, `selected_provider`, `selected_model`, `conversation`, `proposals`, `updated_at`）
+- `sessions/<session-id>.json` は `SessionData`（`id`, `workspace`, `title`, `selected_provider`, `selected_model`, `mode`, `conversation`, `proposals`, `updated_at`）
 - 旧 `session.json` が残っていて `sessions/index.json` が無い場合、`session::load_all` が1セッションとして新レイアウトに移行して書き出す
 - セッションIDは `s-<millis hex>-<sequence hex>`。ファイル名に使うため英数字・`-`・`_` のみ許可し、それ以外は拒否する
 - `Controller` は `sessions: Signal<Vec<SessionMeta>>`（サイドバー表示用、新しい順）、`active_session: Signal<Option<String>>`、全セッションの `store: Rc<RefCell<Vec<SessionData>>>` を持つ
-- アクティブなセッションのライブ状態は従来どおり信号（workspace / conversation / proposals / selected_provider / selected_model）に置き、`save_session()` でストアへ同期して `sessions/<active>.json` と `sessions/index.json` を書き、`sessions` シグナルを更新する
+- アクティブなセッションのライブ状態は従来どおり信号（workspace / conversation / proposals / selected_provider / selected_model / mode）に置き、`save_session()` でストアへ同期して `sessions/<active>.json` と `sessions/index.json` を書き、`sessions` シグナルを更新する
 - 起動時: 保存された `active` セッションのワークスペースが存在すれば復元する。承認待ち（または実行中）の提案が残っていれば `busy` を立てて復帰する
 - ワークスペースを開く（`open_workspace`）: そのフォルダに紐づく既存セッションがあればそれを選択し、無ければ新しいセッションを作って先頭に追加する
 - 「新しい会話」（`new_conversation`）: 現在のセッションを保存してから、同じワークスペースに紐づく空の新セッションを先頭に追加して選択する（現在のセッションが空なら何もしない）
-- セッション選択（`select_session`）: ワークスペースが存在することを確認してアクティブを切り替え、そのセッションのワークスペース・選択プロバイダ/モデル・会話・提案を復元する。プロバイダが削除済みなら未選択（ヘッドレステストでは Mock）にフォールバックする
+- セッション選択（`select_session`）: ワークスペースが存在することを確認してアクティブを切り替え、そのセッションのワークスペース・選択プロバイダ/モデル・Action/Chat モード・会話・提案を復元する。プロバイダが削除済みなら未選択（ヘッドレステストでは Mock）にフォールバックする
 - タイトルは最初のユーザーメッセージから生成する（空白をまとめ、28文字で切り詰めて `…`）。まだ無ければ「新しい会話」のまま
-- 保存タイミング: 送信、ターン完了/エラー/ツール呼び出し、承認・拒否、停止、新しい会話、ワークスペースを開く、セッション選択、プロバイダ選択・モデル選択、プロバイダ登録/削除、システムプロンプトのセグメント追加・削除・オン/オフ
+- 保存タイミング: 送信、ターン完了/エラー/ツール呼び出し、承認・拒否、停止、新しい会話、ワークスペースを開く、セッション選択、プロバイダ選択・モデル選択、Action/Chat モード切替、プロバイダ登録/削除、システムプロンプトのセグメント追加・削除・オン/オフ
 - プロバイダ設定は別ファイル `providers.json`（[providers.md](providers.md) 参照）

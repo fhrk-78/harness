@@ -4,7 +4,7 @@
 //! are not available from every endpoint, so this module estimates tokens
 //! from character counts and compares them against a 128k baseline.
 
-use crate::agent::ProviderMessage;
+use crate::agent::{AgentMode, ProviderMessage};
 use crate::system_prompt::{self, PromptSettings};
 
 /// The baseline context window used for the percentage (tokens).
@@ -57,15 +57,20 @@ pub fn messages_tokens(messages: &[ProviderMessage]) -> usize {
 }
 
 /// Estimated tokens of the system prompt (the active segments, `AGENTS.md`,
-/// the skill catalog and the tool definitions).
+/// the skill catalog in Action mode and the tool definitions in Action mode).
 pub fn system_tokens(
 	settings: &PromptSettings,
 	agents_md: Option<&str>,
 	skills_catalog: Option<&str>,
+	mode: AgentMode,
 ) -> usize {
-	let prompt = system_prompt::compose(agents_md, skills_catalog, settings);
-	let tools = crate::agent::openai::tool_specs().to_string();
-	estimate_tokens(&prompt) + estimate_tokens(&tools)
+	let prompt = system_prompt::compose(agents_md, skills_catalog, settings, mode);
+	if mode.tools_enabled() {
+		let tools = crate::agent::openai::tool_specs().to_string();
+		estimate_tokens(&prompt) + estimate_tokens(&tools)
+	} else {
+		estimate_tokens(&prompt)
+	}
 }
 
 /// Percentage of `limit` used, rounded up so any non-zero usage shows at
@@ -138,29 +143,40 @@ mod tests {
 
 	#[test]
 	fn system_tokens_include_custom_segments_agents_and_skills() {
-		let base = system_tokens(&PromptSettings::default(), None, None);
+		let base = system_tokens(&PromptSettings::default(), None, None, AgentMode::Action);
 		assert!(base > 0);
 
 		let mut settings = PromptSettings::default();
 		settings.segments.push(
 			crate::system_prompt::new_segment("言語", "Reply in the user's language").unwrap(),
 		);
-		let with_custom = system_tokens(&settings, None, None);
+		let with_custom = system_tokens(&settings, None, None, AgentMode::Action);
 		assert!(with_custom > base);
 
-		let with_agents = system_tokens(&settings, Some("Workspace rules."), None);
+		let with_agents =
+			system_tokens(&settings, Some("Workspace rules."), None, AgentMode::Action);
 		assert!(with_agents > with_custom);
 
 		let with_skills = system_tokens(
 			&settings,
 			Some("Workspace rules."),
 			Some("# Skills\n\n<available_skills></available_skills>"),
+			AgentMode::Action,
 		);
 		assert!(with_skills > with_agents);
 
 		// Disabling a default segment lowers the estimate.
 		settings.toggle_default("role");
-		assert!(system_tokens(&settings, None, None) < with_custom);
+		assert!(system_tokens(&settings, None, None, AgentMode::Action) < with_custom);
+
+		// Chat mode has no skill catalog or tool definitions, so it is smaller.
+		let chat = system_tokens(
+			&PromptSettings::default(),
+			None,
+			Some("# Skills\n\n<available_skills></available_skills>"),
+			AgentMode::Chat,
+		);
+		assert!(chat < base);
 	}
 
 	#[test]

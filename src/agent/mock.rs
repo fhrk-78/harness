@@ -8,9 +8,17 @@ use std::time::Duration;
 
 use tokio::sync::mpsc::UnboundedSender;
 
-use super::{AgentProvider, ProviderEvent, ProviderMessage, ToolCall};
+use super::{AgentMode, AgentProvider, ProviderEvent, ProviderMessage, ToolCall};
 
-pub struct MockProvider;
+pub struct MockProvider {
+	mode: AgentMode,
+}
+
+impl MockProvider {
+	pub fn new(mode: AgentMode) -> Self {
+		Self { mode }
+	}
+}
 
 impl AgentProvider for MockProvider {
 	fn stream_turn(
@@ -20,6 +28,7 @@ impl AgentProvider for MockProvider {
 		tx: UnboundedSender<ProviderEvent>,
 	) {
 		let last = messages.last().cloned();
+		let mode = self.mode;
 		std::thread::spawn(move || {
 			let send = |event: ProviderEvent| -> bool { tx.send(event).is_ok() };
 			let sleep = |cancel: &Arc<AtomicBool>| -> bool {
@@ -32,6 +41,15 @@ impl AgentProvider for MockProvider {
 				true
 			};
 			match last {
+				Some(ProviderMessage::User { .. }) if mode == AgentMode::Chat => {
+					for chunk in ["了解しました。", " Chat モードのためツールは使用しません。"]
+					{
+						if !sleep(&cancel) || !send(ProviderEvent::TextDelta(chunk.into())) {
+							return;
+						}
+					}
+					let _ = send(ProviderEvent::Done);
+				}
 				Some(ProviderMessage::User { content }) if content.contains("コマンド") => {
 					for chunk in ["了解しました。", " コマンドの実行を提案します。"]
 					{

@@ -237,7 +237,9 @@ fn context_footer(ctrl: &Controller) -> impl IntoElement + use<> {
 			move || {
 				let workspace = ctrl.workspace.get();
 				let settings = ctrl.prompt_settings.get();
-				let system_tokens = ctrl.system_prompt_tokens(workspace.as_deref(), &settings);
+				let mode = ctrl.mode.get();
+				let system_tokens =
+					ctrl.system_prompt_tokens(workspace.as_deref(), &settings, mode);
 				let limit = context::DEFAULT_CONTEXT_LIMIT_TOKENS;
 				view().flex_col().gap_1().child(dynamic({
 					let ctrl = ctrl.clone();

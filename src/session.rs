@@ -14,7 +14,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::agent::ProviderMessage;
+use crate::agent::{AgentMode, ProviderMessage};
 use crate::workspace::ChangeProposal;
 
 const LEGACY_FILE: &str = "session.json";
@@ -56,6 +56,8 @@ pub struct SessionData {
 	pub selected_provider: Option<String>,
 	/// The selected model of that profile.
 	pub selected_model: String,
+	/// Action (tools) or Chat (no tools).
+	pub mode: AgentMode,
 	/// The conversation so far.
 	pub conversation: Vec<ProviderMessage>,
 	/// The proposals the agent made and how they were decided.
@@ -72,6 +74,7 @@ impl Default for SessionData {
 			title: default_title(),
 			selected_provider: None,
 			selected_model: String::new(),
+			mode: AgentMode::default(),
 			conversation: Vec::new(),
 			proposals: Vec::new(),
 			updated_at: 0,
@@ -313,6 +316,7 @@ mod tests {
 			title: title_from_messages(&conversation),
 			selected_provider: Some("Local".into()),
 			selected_model: "model-b".into(),
+			mode: AgentMode::Action,
 			conversation,
 			proposals: Vec::new(),
 			updated_at: 42,
@@ -324,7 +328,8 @@ mod tests {
 		let dir = temp_dir("roundtrip");
 		assert_eq!(load_all(&dir), LoadedSessions::default());
 		let first = sample("C:\\work\\alpha", "alpha の作業");
-		let second = sample("D:\\work\\beta", "beta の作業");
+		let mut second = sample("D:\\work\\beta", "beta の作業");
+		second.mode = AgentMode::Chat;
 		let sessions = vec![second.clone(), first.clone()];
 		save_all(&dir, &sessions, Some(&second.id)).unwrap();
 
@@ -363,6 +368,8 @@ mod tests {
 		let session = &loaded.sessions[0];
 		assert_eq!(session.workspace.as_deref(), Some("C:\\work\\old"));
 		assert_eq!(session.title, "古い会話の最初のメッセージ");
+		// Files saved before modes existed default to Action.
+		assert_eq!(session.mode, AgentMode::Action);
 		assert_eq!(loaded.active.as_deref(), Some(session.id.as_str()));
 		// The migrated layout is written, and the second load reads it.
 		assert!(index_path(&dir).is_file());

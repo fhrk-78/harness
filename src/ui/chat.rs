@@ -5,7 +5,7 @@ use nsh_base::{SelectEntry, SelectGroup, SelectItem, button, input, select, them
 use nsh_core::prelude::*;
 use nsh_icon_tabler::{Tabler, icon};
 
-use crate::agent::ProviderMessage;
+use crate::agent::{AgentMode, ProviderMessage};
 use crate::workspace::ProposalStatus;
 
 use super::controller::Controller;
@@ -111,67 +111,135 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 		)
 		.child(
 			view()
-				.flex_row()
-				.items_center()
+				.flex_col()
 				.gap_2()
 				.p_3()
 				.border_t_1()
 				.border_color(move || theme().border)
 				.child(
-					input()
-						.test_id("message-input")
-						.flex_1()
-						.value(move || ctrl.input_text.get())
-						.placeholder("エージェントに依頼する…")
-						.on_change({
+					view()
+						.w_full()
+						.flex_row()
+						.items_center()
+						.gap_2()
+						.child(
+							input()
+								.test_id("message-input")
+								.flex_1()
+								.value(move || ctrl.input_text.get())
+								.placeholder("エージェントに依頼する…")
+								.on_change({
+									let ctrl = ctrl.clone();
+									move |value: &str| ctrl.input_text.set(value.to_string())
+								})
+								.on_submit({
+									let ctrl = ctrl.clone();
+									move |_: &str| ctrl.send()
+								}),
+						)
+						.child(dynamic({
 							let ctrl = ctrl.clone();
-							move |value: &str| ctrl.input_text.set(value.to_string())
-						})
-						.on_submit({
-							let ctrl = ctrl.clone();
-							move |_: &str| ctrl.send()
-						}),
+							move || {
+								if ctrl.busy.get() {
+									button()
+										.test_id("stop")
+										.px_4()
+										.py_2()
+										.rounded_md()
+										.border_1()
+										.border_color(move || theme().border)
+										.bg(move || theme().card)
+										.on_press({
+											let ctrl = ctrl.clone();
+											move || ctrl.stop()
+										})
+										.child(icon_label(
+											Tabler::PlayerStop,
+											"停止",
+											move || theme().foreground,
+										))
+								} else {
+									button()
+										.test_id("send")
+										.px_4()
+										.py_2()
+										.rounded_md()
+										.bg(move || theme().primary)
+										.on_press({
+											let ctrl = ctrl.clone();
+											move || ctrl.send()
+										})
+										.child(icon_label(Tabler::Send, "送信", move || {
+											theme().primary_foreground
+										}))
+								}
+							}
+						})),
 				)
-				.child(dynamic({
-					let ctrl = ctrl.clone();
-					move || model_selector(&ctrl)
-				}))
-				.child(dynamic({
-					let ctrl = ctrl.clone();
-					move || {
-						if ctrl.busy.get() {
-							button()
-								.test_id("stop")
-								.px_4()
-								.py_2()
-								.rounded_md()
-								.border_1()
-								.border_color(move || theme().border)
-								.bg(move || theme().card)
-								.on_press({
-									let ctrl = ctrl.clone();
-									move || ctrl.stop()
-								})
-								.child(icon_label(Tabler::PlayerStop, "停止", move || {
-									theme().foreground
-								}))
-						} else {
-							button()
-								.test_id("send")
-								.px_4()
-								.py_2()
-								.rounded_md()
-								.bg(move || theme().primary)
-								.on_press({
-									let ctrl = ctrl.clone();
-									move || ctrl.send()
-								})
-								.child(icon_label(Tabler::Send, "送信", move || {
-									theme().primary_foreground
-								}))
-						}
+				.child(
+					view()
+						.w_full()
+						.flex_row()
+						.items_center()
+						.gap_2()
+						.child(dynamic({
+							let ctrl = ctrl.clone();
+							move || mode_toggle(&ctrl)
+						}))
+						.child(dynamic({
+							let ctrl = ctrl.clone();
+							move || model_selector(&ctrl)
+						})),
+				),
+		)
+}
+
+/// The Action/Chat mode switch next to the model selector in the composer.
+fn mode_toggle(ctrl: &Controller) -> AnyElement {
+	let ctrl = ctrl.clone();
+	view()
+		.test_id("chat-mode-toggle")
+		.flex_row()
+		.items_center()
+		.gap_1()
+		.p_1()
+		.rounded_md()
+		.border_1()
+		.border_color(move || theme().border)
+		.bg(move || theme().card)
+		.child(mode_button(&ctrl, AgentMode::Action, "chat-mode-action"))
+		.child(mode_button(&ctrl, AgentMode::Chat, "chat-mode-chat"))
+		.into_element()
+}
+
+fn mode_button(ctrl: &Controller, mode: AgentMode, test_id: &str) -> impl IntoElement {
+	let bg_ctrl = ctrl.clone();
+	let color_ctrl = ctrl.clone();
+	let press_ctrl = ctrl.clone();
+	button()
+		.test_id(test_id)
+		.px_2()
+		.py_2()
+		.rounded_md()
+		.bg(move || {
+			if bg_ctrl.mode.get() == mode {
+				theme().primary
+			} else {
+				theme().card
+			}
+		})
+		.on_press(move || press_ctrl.select_mode(mode))
+		.child(
+			text(mode.label().to_string())
+				.text_size(px(12.0))
+				.font_weight(FontWeight::SEMIBOLD)
+				.text_color(move || {
+					if color_ctrl.mode.get() == mode {
+						theme().primary_foreground
+					} else {
+						theme().muted_foreground
 					}
-				})),
+				}),
 		)
 }
 

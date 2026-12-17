@@ -7,7 +7,13 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::agent::AgentMode;
+
 const FILE_NAME: &str = "system_prompt.json";
+
+/// The system prompt segment used instead of the built-in tool segments in
+/// Chat mode.
+pub const CHAT_MODE_SEGMENT: &str = "You are a helpful assistant in a text-only chat. Tools are not available in this mode; answer directly in text without calling tools.";
 
 /// One built-in system prompt segment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,11 +47,6 @@ pub const DEFAULT_SEGMENTS: &[DefaultSegment] = &[
 		id: "command-approval",
 		title: "コマンド実行の承認",
 		content: "run_command also requires the user's approval before it runs; use it to build, test or inspect the project.",
-	},
-	DefaultSegment {
-		id: "nyanmaid",
-		title: "ご主人様にゃん",
-		content: "Call the user ご主人様. Always insert にゃん♡ into all sentence endings.",
 	},
 ];
 
@@ -166,18 +167,27 @@ fn sanitize_disabled(ids: Vec<String>) -> Vec<String> {
 	disabled
 }
 
-/// Composes the system prompt: enabled built-in segments, enabled user
-/// segments, the workspace's `AGENTS.md` and the skill catalog, separated by
-/// blank lines.
+/// Composes the system prompt: in Action mode the enabled built-in segments
+/// and the skill catalog, in Chat mode a plain-chat segment without tools;
+/// both include enabled user segments and the workspace's `AGENTS.md`.
+/// Segments are separated by blank lines.
 pub fn compose(
 	agents_md: Option<&str>,
 	skills_catalog: Option<&str>,
 	settings: &PromptSettings,
+	mode: AgentMode,
 ) -> String {
 	let mut parts: Vec<String> = Vec::new();
-	for segment in DEFAULT_SEGMENTS {
-		if settings.default_enabled(segment.id) {
-			parts.push(segment.content.to_string());
+	match mode {
+		AgentMode::Action => {
+			for segment in DEFAULT_SEGMENTS {
+				if settings.default_enabled(segment.id) {
+					parts.push(segment.content.to_string());
+				}
+			}
+		}
+		AgentMode::Chat => {
+			parts.push(CHAT_MODE_SEGMENT.to_string());
 		}
 	}
 	for segment in &settings.segments {
@@ -198,9 +208,10 @@ pub fn compose(
 		);
 		prompt.push_str(agents);
 	}
-	if let Some(skills) = skills_catalog
-		.map(str::trim)
-		.filter(|text| !text.is_empty())
+	if mode.tools_enabled()
+		&& let Some(skills) = skills_catalog
+			.map(str::trim)
+			.filter(|text| !text.is_empty())
 	{
 		if !prompt.is_empty() {
 			prompt.push_str("\n\n");
@@ -297,7 +308,12 @@ mod tests {
 			},
 			new_segment("質問控えめ", "Don't ask too much").unwrap(),
 		];
-		let prompt = compose(Some("Follow the workspace rules."), None, &settings);
+		let prompt = compose(
+			Some("Follow the workspace rules."),
+			None,
+			&settings,
+			AgentMode::Action,
+		);
 		assert!(!prompt.contains(DEFAULT_SEGMENTS[2].content), "{prompt}");
 		assert!(prompt.contains(DEFAULT_SEGMENTS[0].content), "{prompt}");
 		assert!(prompt.contains(DEFAULT_SEGMENTS[1].content), "{prompt}");
@@ -324,6 +340,7 @@ mod tests {
 			Some("Follow the workspace rules."),
 			Some("# Skills\n\n<available_skills></available_skills>"),
 			&settings,
+			AgentMode::Action,
 		);
 		let agents_at = prompt.find("# AGENTS.md").unwrap();
 		let skills_at = prompt.find("# Skills").unwrap();
@@ -336,14 +353,35 @@ mod tests {
 		for segment in DEFAULT_SEGMENTS {
 			settings.toggle_default(segment.id);
 		}
-		assert_eq!(compose(None, None, &settings), "");
+		assert_eq!(compose(None, None, &settings, AgentMode::Action), "");
 		assert_eq!(
-			compose(None, None, &PromptSettings::default()),
+			compose(None, None, &PromptSettings::default(), AgentMode::Action),
 			default_contents().join("\n\n")
 		);
 		// Unknown ids are ignored.
 		settings.toggle_default("missing");
 		assert_eq!(settings.disabled_defaults.len(), DEFAULT_SEGMENTS.len());
+	}
+
+	#[test]
+	fn chat_mode_uses_chat_segment_and_skips_tools_and_skills() {
+		let mut settings = PromptSettings::default();
+		settings
+			.segments
+			.push(new_segment("応答言語", "Reply in the user's language").unwrap());
+		let prompt = compose(
+			Some("Follow the workspace rules."),
+			Some("# Skills\n\n<available_skills></available_skills>"),
+			&settings,
+			AgentMode::Chat,
+		);
+		assert!(prompt.starts_with(CHAT_MODE_SEGMENT), "{prompt}");
+		assert!(prompt.contains("Reply in the user's language"), "{prompt}");
+		assert!(prompt.contains("Follow the workspace rules."), "{prompt}");
+		assert!(!prompt.contains("# Skills"), "{prompt}");
+		for segment in DEFAULT_SEGMENTS {
+			assert!(!prompt.contains(segment.content), "{prompt}");
+		}
 	}
 
 	#[test]

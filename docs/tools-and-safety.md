@@ -19,6 +19,8 @@
 
 設定の「システムプロンプト」タブでユーザーが追加・オン/オフするセグメントはモデルへの指示文を増減するだけで、承認フロー自体はこのハーネスのコードが強制する（セグメントの設定によって承認を省略できるようにはならない）。
 
+**Action / Chat モード**: Action モードではツールカタログ（`list_files` / `read_file` / `read_skill` / `write_file` / `replace_in_file` / `run_command`）がモデルに渡され、変更系ツールは上記の承認フローに従う。Chat モードではツール定義・`tools` / `tool_choice`・スキルカタログを送らず、ツール用のデフォルトプロンプトセグメントも使わない。万一 Chat モードでプロバイダがツール呼び出しを返しても、ハーネスは実行せず「Chat モードではツールを利用できません。」エラーでターンを止める。Chat モードでも承認フローのコード上の強制は維持される。
+
 `ProposalStatus` は `Pending` / `Running` / `Applied` / `Rejected` / `Failed(String)`。
 
 ## ツール語彙（プロバイダ非依存）
@@ -36,7 +38,7 @@
 
 ## スキル（`.agents/skills`）
 
-- 探索場所はユーザーフォルダの `~/.agents/skills/<name>/SKILL.md` とワークスペースの `.agents/skills/<name>/SKILL.md`（`src/skills.rs`）。`Controller::active_provider` が毎ターン探索し、`# Skills` カタログとしてモデルに渡す
+- 探索場所はユーザーフォルダの `~/.agents/skills/<name>/SKILL.md` とワークスペースの `.agents/skills/<name>/SKILL.md`（`src/skills.rs`）。`Controller::active_provider` が毎ターン探索し、Action モードでは `# Skills` カタログとしてモデルに渡す（Chat モードでは渡さない）
 - 有効なスキルは frontmatter の `name`（小文字英数字とハイフン、64 文字以内、フォルダ名と一致）と `description` を持つものだけ。同名はワークスペース側を優先する
 - エージェントは読み取り専用ツール `read_skill` で `SKILL.md` や同梱ファイルを読む。`path` はスキルフォルダ内に正規化後も収まることを確認する（ワークスペース外のユーザースキルも読めるが、スキルフォルダ外へは出られない）
 - `read_skill` は読み取り専用なので承認なしで自動実行してよい

@@ -10,7 +10,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedSender;
 
-use super::{AgentProvider, ProviderConfig, ProviderEvent, ProviderMessage, ToolCall};
+use super::{AgentMode, AgentProvider, ProviderConfig, ProviderEvent, ProviderMessage, ToolCall};
 
 /// The system instructions sent to the model: the enabled built-in
 /// segments, enabled user segments, the workspace's `AGENTS.md` and the
@@ -19,8 +19,9 @@ pub(crate) fn system_prompt(
 	agents_md: Option<&str>,
 	skills_catalog: Option<&str>,
 	prompt_settings: &crate::system_prompt::PromptSettings,
+	mode: AgentMode,
 ) -> String {
-	crate::system_prompt::compose(agents_md, skills_catalog, prompt_settings)
+	crate::system_prompt::compose(agents_md, skills_catalog, prompt_settings, mode)
 }
 
 /// The provider for any OpenAI-compatible Chat Completions endpoint.
@@ -56,17 +57,19 @@ impl AgentProvider for OpenAiProvider {
 
 /// Builds the Chat Completions request body, with the user's prompt segment
 /// settings, `agents_md` (the workspace's `AGENTS.md`) and `skills_catalog`
-/// (available skills) included in the system message.
+/// (available skills) included in the system message. Tools are included
+/// only in Action mode.
 pub fn request_body(
 	model: &str,
 	agents_md: Option<&str>,
 	skills_catalog: Option<&str>,
 	prompt_settings: &crate::system_prompt::PromptSettings,
+	mode: AgentMode,
 	messages: &[ProviderMessage],
 ) -> Value {
 	let mut out = vec![json!({
 		"role": "system",
-		"content": system_prompt(agents_md, skills_catalog, prompt_settings),
+		"content": system_prompt(agents_md, skills_catalog, prompt_settings, mode),
 	})];
 	for message in messages {
 		match message {
@@ -106,13 +109,16 @@ pub fn request_body(
 			}
 		}
 	}
-	json!({
+	let mut body = json!({
 		"model": model,
 		"stream": true,
 		"messages": out,
-		"tools": tools(),
-		"tool_choice": "auto",
-	})
+	});
+	if mode.tools_enabled() {
+		body["tools"] = tools();
+		body["tool_choice"] = json!("auto");
+	}
+	body
 }
 
 /// The function tools every OpenAI-compatible model is offered, in the flat
@@ -219,6 +225,7 @@ fn stream_openai(
 		config.agents_md.as_deref(),
 		config.skills_catalog.as_deref(),
 		&config.prompt_settings,
+		config.mode,
 		messages,
 	)
 	.to_string();
@@ -542,6 +549,7 @@ mod tests {
 			agents_md: None,
 			skills_catalog: None,
 			prompt_settings: Default::default(),
+			mode: AgentMode::Action,
 		});
 		let cancel = Arc::new(AtomicBool::new(false));
 		let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
@@ -631,7 +639,14 @@ mod tests {
 				content: "data".into(),
 			},
 		];
-		let body = request_body("test-model", None, None, &Default::default(), &messages);
+		let body = request_body(
+			"test-model",
+			None,
+			None,
+			&Default::default(),
+			AgentMode::Action,
+			&messages,
+		);
 		assert_eq!(body["model"], "test-model");
 		assert_eq!(body["stream"], true);
 		assert_eq!(body["messages"][0]["role"], "system");
@@ -648,6 +663,7 @@ mod tests {
 				.iter()
 				.any(|tool| tool["function"]["name"] == "read_skill")
 		);
+		assert_eq!(body["tool_choice"], "auto");
 
 		// The workspace's AGENTS.md is appended to the system message.
 		let with_agents = request_body(
@@ -655,6 +671,7 @@ mod tests {
 			Some("Always run the tests."),
 			None,
 			&Default::default(),
+			AgentMode::Action,
 			&messages,
 		);
 		let system = with_agents["messages"][0]["content"].as_str().unwrap();
@@ -671,6 +688,7 @@ mod tests {
 			Some("Always run the tests."),
 			Some("# Skills\n\n<available_skills></available_skills>"),
 			&settings,
+			AgentMode::Action,
 			&messages,
 		);
 		let system = with_skills["messages"][0]["content"].as_str().unwrap();
@@ -682,5 +700,26 @@ mod tests {
 			system.contains("<available_skills></available_skills>"),
 			"{system}"
 		);
+
+		// Chat mode omits tools, tool_choice, the skill catalog and the
+		// tool-oriented prompt segments, and uses the plain-chat segment.
+		let chat = request_body(
+			"test-model",
+			Some("Always run the tests."),
+			Some("# Skills\n\n<available_skills></available_skills>"),
+			&settings,
+			AgentMode::Chat,
+			&messages,
+		);
+		assert!(chat.get("tools").is_none());
+		assert!(chat.get("tool_choice").is_none());
+		let system = chat["messages"][0]["content"].as_str().unwrap();
+		assert!(
+			system.starts_with(crate::system_prompt::CHAT_MODE_SEGMENT),
+			"{system}"
+		);
+		assert!(system.contains("Reply in the user's language"), "{system}");
+		assert!(system.contains("Always run the tests."), "{system}");
+		assert!(!system.contains("# Skills"), "{system}");
 	}
 }

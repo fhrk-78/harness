@@ -9,7 +9,9 @@ use std::time::Duration;
 
 use nsh_core::prelude::*;
 
-use crate::agent::{self, AgentProvider, ProviderConfig, ProviderEvent, ProviderMessage, ToolCall};
+use crate::agent::{
+	self, AgentMode, AgentProvider, ProviderConfig, ProviderEvent, ProviderMessage, ToolCall,
+};
 use crate::context;
 use crate::providers::{self, ApiFlavor, ProviderProfile};
 use crate::session::{self, SessionData, SessionMeta};
@@ -53,6 +55,8 @@ pub(crate) struct Controller {
 	pub(super) selected_provider: Signal<Option<String>>,
 	/// The selected model of the selected profile.
 	pub(super) selected_model: Signal<String>,
+	/// Action (tools) or Chat (no tools) for the active session.
+	pub(super) mode: Signal<AgentMode>,
 	/// Whether the built-in Mock provider is available (headless tests only:
 	/// `data_dir()` is `None`; real runs never show or use Mock).
 	pub(super) mock_available: bool,
@@ -121,6 +125,7 @@ impl Controller {
 			profiles: signal(profiles),
 			selected_provider: signal(None),
 			selected_model: signal(String::new()),
+			mode: signal(AgentMode::Action),
 			mock_available,
 			show_register: signal(false),
 			fetching_models: signal(false),
@@ -212,6 +217,7 @@ impl Controller {
 			self.busy.set(pending);
 			self.selected_provider.set(provider);
 			self.selected_model.set(model);
+			self.mode.set(session.mode);
 			self.error.set(None);
 		});
 	}
@@ -223,6 +229,7 @@ impl Controller {
 		let workspace = self.workspace.get_untracked();
 		let provider = self.selected_provider.get_untracked();
 		let model = self.selected_model.get_untracked();
+		let mode = self.mode.get_untracked();
 		let conversation = self.conversation.get_untracked();
 		let proposals = self.proposals.get_untracked();
 		let active = self.active_session.get_untracked();
@@ -232,6 +239,7 @@ impl Controller {
 				data.workspace = workspace;
 				data.selected_provider = provider;
 				data.selected_model = model;
+				data.mode = mode;
 				data.conversation = conversation;
 				data.proposals = proposals;
 				if data.title.is_empty() || data.title == session::DEFAULT_TITLE {
@@ -265,6 +273,7 @@ impl Controller {
 			title: session::DEFAULT_TITLE.to_string(),
 			selected_provider: self.selected_provider.get_untracked(),
 			selected_model: self.selected_model.get_untracked(),
+			mode: self.mode.get_untracked(),
 			conversation: Vec::new(),
 			proposals: Vec::new(),
 			updated_at: session::now_millis(),
@@ -324,6 +333,15 @@ impl Controller {
 			self.selected_provider.set(Some(profile.name.clone()));
 			self.selected_model.set(model);
 		});
+		self.save_session();
+	}
+
+	/// Switches between Action mode (tools offered) and Chat mode (no tools).
+	pub(super) fn select_mode(&self, mode: AgentMode) {
+		if self.mode.get_untracked() == mode {
+			return;
+		}
+		self.mode.set(mode);
 		self.save_session();
 	}
 
@@ -631,8 +649,11 @@ impl Controller {
 	/// each turn, and passed to the model. The built-in Mock provider is only
 	/// available in headless tests.
 	fn active_provider(&self) -> Result<Box<dyn AgentProvider>, String> {
+		let mode = self.mode.get_untracked();
 		match self.selected_provider.get_untracked() {
-			None if self.mock_available => Ok(Box::new(agent::mock::MockProvider)),
+			None if self.mock_available => {
+				Ok(Box::new(agent::mock::MockProvider::new(mode)))
+			}
 			None => Err(
 				"プロバイダが選択されていません。設定の「プロバイダー」タブで登録・選択してください。"
 					.into(),
@@ -665,6 +686,7 @@ impl Controller {
 					agents_md,
 					skills_catalog,
 					prompt_settings: self.prompt_settings.get_untracked(),
+					mode,
 				};
 				let provider: Box<dyn AgentProvider> = match profile.api {
 					ApiFlavor::ChatCompletions => {
@@ -686,6 +708,7 @@ impl Controller {
 		&self,
 		workspace_root: Option<&str>,
 		settings: &system_prompt::PromptSettings,
+		mode: AgentMode,
 	) -> usize {
 		let workspace = workspace_root.and_then(|root| Workspace::open(root).ok());
 		let agents_md = workspace
@@ -696,7 +719,12 @@ impl Controller {
 		let skills =
 			SkillCatalog::discover(home.as_deref(), workspace.as_ref().map(Workspace::root));
 		let skills_catalog = skills.prompt_section();
-		context::system_tokens(settings, agents_md.as_deref(), skills_catalog.as_deref())
+		context::system_tokens(
+			settings,
+			agents_md.as_deref(),
+			skills_catalog.as_deref(),
+			mode,
+		)
 	}
 
 	/// Cancels the in-flight worker (if any) and ignores its late events.
@@ -951,6 +979,14 @@ impl Controller {
 							});
 						}
 						ProviderEvent::ToolCalls(calls) => {
+							if ctrl.mode.get_untracked() != AgentMode::Action {
+								ctrl.error
+									.set(Some("Chat モードではツールを利用できません。".into()));
+								ctrl.busy.set(false);
+								ctrl.cancel.borrow_mut().take();
+								ctrl.save_session();
+								return;
+							}
 							ctrl.conversation.update(|messages| {
 								if !assistant_open {
 									messages.push(ProviderMessage::Assistant {

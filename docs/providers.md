@@ -45,13 +45,20 @@ pub struct ProviderProfile {
 
 ## 選択状態とモデル解決
 
-- `Controller` は `profiles: Signal<Vec<ProviderProfile>>`、`selected_provider: Signal<Option<String>>`（`None` = 未選択。ヘッドレステストのみ Mock）、`selected_model: Signal<String>`、`mock_available: bool`（`data_dir()` が `None` のヘッドレステストだけ true）、`editing_provider: Signal<Option<String>>`、`confirm_delete: Signal<Option<String>>`、`new_api: Signal<ApiFlavor>` を持つ
+- `Controller` は `profiles: Signal<Vec<ProviderProfile>>`、`selected_provider: Signal<Option<String>>`（`None` = 未選択。ヘッドレステストのみ Mock）、`selected_model: Signal<String>`、`mode: Signal<AgentMode>`（`Action` = 既定、`Chat` = ツールなし）、`mock_available: bool`（`data_dir()` が `None` のヘッドレステストだけ true）、`editing_provider: Signal<Option<String>>`、`confirm_delete: Signal<Option<String>>`、`new_api: Signal<ApiFlavor>` を持つ
 - `ProviderProfile::resolve_model(preferred)` は、そのプロバイダが `preferred` を持つならそれを、なければ先頭のモデルを返す。プロバイダ切替時に直前のモデルが使えなければ先頭にフォールバックする
-- 選択中のプロバイダとモデルは設定ダイアログの「プロバイダー」タブに `名前 / モデル` として表示し、チャット入力欄の隣のモデル選択ドロップダウンからもプロバイダ・モデルを切り替えられる（選択肢はプロバイダごとにグループ化され、設定側のモデルボタンと同期。`Controller::select_provider_model` で両方まとめて更新）。未選択（実プロバイダが無い／Mock のみ）では設定側に「プロバイダが選択されていません。「プロバイダを登録」から追加してください。」を表示し、入力欄の隣のモデル選択は非表示、送信時はエラーになる
-- 送信時: `Controller::active_provider` が選択プロファイル + `selected_model` から `ProviderConfig { base_url, api_key, model, agents_md, skills_catalog, prompt_settings }` を作り、`profile.api` に応じて `agent::openai::OpenAiProvider`（Chat Completions）か `agent::responses::ResponsesProvider`（Responses API）を返す。未選択かつ `mock_available` のときだけ `MockProvider` を返す
+- 選択中のプロバイダとモデルは設定ダイアログの「プロバイダー」タブに `名前 / モデル` として表示し、チャット入力欄の下の段のモデル選択ドロップダウンからもプロバイダ・モデルを切り替えられる（選択肢はプロバイダごとにグループ化され、設定側のモデルボタンと同期。`Controller::select_provider_model` で両方まとめて更新）。未選択（実プロバイダが無い／Mock のみ）では設定側に「プロバイダが選択されていません。「プロバイダを登録」から追加してください。」を表示し、入力欄の下のモデル選択は非表示、送信時はエラーになる
+- 送信時: `Controller::active_provider` が選択プロファイル + `selected_model` + `mode` から `ProviderConfig { base_url, api_key, model, agents_md, skills_catalog, prompt_settings, mode }` を作り、`profile.api` に応じて `agent::openai::OpenAiProvider`（Chat Completions）か `agent::responses::ResponsesProvider`（Responses API）を返す。未選択かつ `mock_available` のときだけ `MockProvider::new(mode)` を返す
 - システムプロンプト: `system_prompt::compose` が `DEFAULT_SEGMENTS`（`id` / タイトル / 内容を持つ4つの基本セグメント。`PromptSettings::disabled_defaults` でオン/オフ）→ ユーザーが「システムプロンプト」タブで追加した `PromptSegment { title, content, enabled }` → `AGENTS.md` → `skills_catalog` の順に空行区切りで連結する。設定は `Controller::prompt_settings` に保持し、追加・削除・オン/オフのたびに `system_prompt.json`（`{ "segments": [{ "title", "content", "enabled" }], "disabled_defaults": ["..."] }`）へ保存する。追加はタイトル・内容とも必須で前後空白をトリムし、空入力は無視する。旧形式の文字列配列は内容からタイトルを補った有効セグメントとして読み込む
 - `AGENTS.md`: `active_provider` がワークスペース直下の `AGENTS.md` を毎ターン読み（`Workspace::agents_md`）、20,000 文字で切り詰めて `ProviderConfig::agents_md` に渡す。Chat Completions では system メッセージ、Responses API では `instructions` の末尾（スキルカタログの前）に `# AGENTS.md` セクションとして追記される（無ければ有効なセグメントのみ）
-- スキルカタログ: `active_provider` が毎ターン `SkillCatalog::discover(home, workspace)` を実行し、`~/.agents/skills` と `<workspace>/.agents/skills` の直下にある `<name>/SKILL.md` を探す。frontmatter の `name`（小文字英数字とハイフン、64 文字以内、フォルダ名と一致）と `description` が有効なものだけを採用し（description は空白をまとめて 1024 文字まで）、同名はワークスペース側を優先、名前順に並べて `<available_skills>` を含む `# Skills` セクションを `ProviderConfig::skills_catalog` として `AGENTS.md` の後に追記する。エージェントは読み取り専用ツール `read_skill(name, path?)` で `SKILL.md`（既定）や同梱ファイルを読む（`path` はスキルフォルダ外に出られず、20,000 文字で切り詰め）
+- スキルカタログ: `active_provider` が毎ターン `SkillCatalog::discover(home, workspace)` を実行し、`~/.agents/skills` と `<workspace>/.agents/skills` の直下にある `<name>/SKILL.md` を探す。frontmatter の `name`（小文字英数字とハイフン、64 文字以内、フォルダ名と一致）と `description` が有効なものだけを採用し（description は空白をまとめて 1024 文字まで）、同名はワークスペース側を優先、名前順に並べて `<available_skills>` を含む `# Skills` セクションを `ProviderConfig::skills_catalog` として `AGENTS.md` の後に追記する（Action モードのみ）。エージェントは読み取り専用ツール `read_skill(name, path?)` で `SKILL.md`（既定）や同梱ファイルを読む（`path` はスキルフォルダ外に出られず、20,000 文字で切り詰め）
+
+## Action / Chat モード
+
+- `AgentMode` はセッションごとの実行モードで、`Action`（既定）と `Chat` がある。`Controller::mode` に保持し、`SessionData::mode` として保存・復元する（旧セッションファイルは `Action` 扱い）
+- **Action**: ツール定義（6ツール）と `tool_choice: "auto"` をリクエストに含める。システムプロンプトは有効なデフォルトセグメント + ユーザー追加セグメント + `AGENTS.md` + スキルカタログ。ツール呼び出しは承認フローに従う
+- **Chat**: `tools` / `tool_choice` を送らず、ツール用のデフォルトセグメントとスキルカタログも使わない。システムプロンプトは `CHAT_MODE_SEGMENT` + ユーザー追加セグメント + `AGENTS.md`。万一プロバイダがツール呼び出しを返しても実行せず、「Chat モードではツールを利用できません。」エラーでターンを止める。Mock は Chat モードでツールを使わない定型応答を返す
+- 切替 UI: 入力欄・送信ボタンの下の段でモデル選択の左隣にある `chat-mode-action` / `chat-mode-chat` ボタン（`chat-mode-toggle`）。切替時に `select_mode` がセッションを保存する
 - 選択中プロバイダ・モデルは各セッションの `sessions/<id>.json` に保存し、セッション選択・起動時に復元する。プロファイルが存在しなければ未選択（ヘッドレステストでは Mock）にフォールバックし、モデルも `resolve_model` で補正する
 
 ## API 仕様
@@ -61,18 +68,19 @@ pub struct ProviderProfile {
 ### Chat Completions（`agent/openai.rs`）
 
 - `POST {ベースURL}/chat/completions`
-- メッセージ: `system`（有効なデフォルトセグメント + 有効なユーザー追加セグメント + ワークスペースの `AGENTS.md` + スキルカタログ）+ `messages[]`（`user` / `assistant` + `tool_calls` / `tool` + `tool_call_id`）
+- メッセージ: `system`（Action: 有効なデフォルトセグメント + 有効なユーザー追加セグメント + ワークスペースの `AGENTS.md` + スキルカタログ / Chat: `CHAT_MODE_SEGMENT` + ユーザー追加セグメント + `AGENTS.md`）+ `messages[]`（`user` / `assistant` + `tool_calls` / `tool` + `tool_call_id`）
+- `tools` と `tool_choice: "auto"` は Action モードのみ。Chat モードではリクエストに含めない
 - tools は `{ "type": "function", "function": { name, description, parameters } }` 形式
 - SSE の `data:` JSON を読み、`choices[0].delta.content` をテキスト差分、`delta.tool_calls[]` を index ごとに断片結合して `ToolCall` にする。`data: [DONE]` で終了
 
 ### Responses API（`agent/responses.rs`）
 
 - `POST {ベースURL}/responses`
-- `instructions`（有効なデフォルトセグメント + 有効なユーザー追加セグメント + ワークスペースの `AGENTS.md` + スキルカタログ）+ `input` 配列:
+- `instructions`（Action: 有効なデフォルトセグメント + 有効なユーザー追加セグメント + ワークスペースの `AGENTS.md` + スキルカタログ / Chat: `CHAT_MODE_SEGMENT` + ユーザー追加セグメント + `AGENTS.md`）+ `input` 配列:
   - `ProviderMessage::User` → `{ "role": "user", "content": ... }`
   - `ProviderMessage::Assistant` → 内容があれば `{ "role": "assistant", "content": ... }`、各ツール呼び出しは `{ "type": "function_call", "call_id", "name", "arguments" }`
   - `ProviderMessage::Tool` → `{ "type": "function_call_output", "call_id", "output" }`
-- tools はフラット形式（`type: "function"`, `name`, `description`, `parameters`）
+- tools は Action モードのみで、フラット形式（`type: "function"`, `name`, `description`, `parameters`）。Chat モードでは `tools` を含めない
 - SSE イベント:
   - `response.output_text.delta` → テキスト差分
   - `response.output_item.added` / `done` の `item.type == "function_call"` → `call_id` / `name` / `arguments` を記録
@@ -87,7 +95,7 @@ pub struct ProviderProfile {
 - ツール定義（`agent::openai::tool_specs()`）
 - 会話履歴（`ProviderMessage` の内容・ツール呼び出しの名前と引数・メッセージごとのオーバーヘッド）
 
-トークン数は `src/context.rs` の文字数ベースの概算（ASCII は約4文字で1トークン、非 ASCII は約1文字で1トークン）。正確なトークン数やコンテキスト上限はプロバイダやモデルに依存し、API から一律には取得できないため、表示は「推定」として扱う。割合は切り上げ（0 より大きければ最低 1%）、100% で上限。
+トークン数は `src/context.rs` の文字数ベースの概算（ASCII は約4文字で1トークン、非 ASCII は約1文字で1トークン）。Chat モードではスキルカタログとツール定義を含めず、Chat 用システムプロンプトで計算する。正確なトークン数やコンテキスト上限はプロバイダやモデルに依存し、API から一律には取得できないため、表示は「推定」として扱う。割合は切り上げ（0 より大きければ最低 1%）、100% で上限。
 
 ## 環境変数（初期プロバイダ）
 

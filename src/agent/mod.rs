@@ -60,6 +60,33 @@ pub trait AgentProvider: Send + Sync {
 	);
 }
 
+/// How a chat turn is run: with the tool catalog (Action) or as plain chat
+/// without any tools (Chat).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AgentMode {
+	/// The coding agent mode: tools are offered and follow the approval flow.
+	#[default]
+	Action,
+	/// Plain chat: no tools are offered to the model.
+	Chat,
+}
+
+impl AgentMode {
+	/// Label shown in the chat composer's switch.
+	pub fn label(self) -> &'static str {
+		match self {
+			AgentMode::Action => "Action",
+			AgentMode::Chat => "Chat",
+		}
+	}
+
+	/// Whether tool definitions are sent to the provider.
+	pub fn tools_enabled(self) -> bool {
+		matches!(self, AgentMode::Action)
+	}
+}
+
 /// Settings of one OpenAI-compatible endpoint, resolved from the selected
 /// provider profile and its selected model.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,4 +103,6 @@ pub struct ProviderConfig {
 	pub skills_catalog: Option<String>,
 	/// User system prompt settings (added segments and default on/off).
 	pub prompt_settings: crate::system_prompt::PromptSettings,
+	/// Whether this turn runs with tools (Action) or plain chat (Chat).
+	pub mode: AgentMode,
 }
