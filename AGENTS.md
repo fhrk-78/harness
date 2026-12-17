@@ -40,15 +40,31 @@ cargo run          # Win32 バックエンドで直接起動
 - UI を変更したら `nsh check` と `nsh test` の両方を通す
 - ビルドが重い場合、`nsh check` 初回は数分かかることがある
 
-## 環境変数（OpenAI 互換プロバイダ）
+## プロバイダ登録とモデル切替
+
+プロバイダは「名前 / ベース URL / トークン / モデル名の配列」を1セットとする `ProviderProfile`（`src/providers.rs`）として複数登録できる。
+
+- 保存先: `data_dir()/providers.json`（`providers::load` / `providers::save`）。`data_dir()` が `None` のヘッドレステストでは保存されない
+- 登録・上書き: サイドバーのフォーム（`profile_from_form`）→ `providers::upsert`（名前は大文字小文字を無視して同一視）。`Mock` は予約名
+- 検証: 名前必須 / ベース URL は `http://` か `https://` / モデルはカンマ・改行区切りで重複除去し1件以上 / トークンは空可（空なら `Authorization` ヘッダを付けない）
+- 削除: `providers::remove`。選択中のプロバイダを削除すると Mock に戻る
+- 状態: `Controller` は `profiles: Signal<Vec<ProviderProfile>>`、`selected_provider: Signal<Option<String>>`（`None` = 組み込み Mock）、`selected_model: Signal<String>` を持つ
+- モデル解決: `ProviderProfile::resolve_model(preferred)` は、そのプロバイダが `preferred` を持つならそれを、なければ先頭のモデルを返す。プロバイダ切替時に直前のモデルが使えなければ先頭にフォールバックする
+- 送信時: `Controller::active_provider` が選択プロファイル + `selected_model` から `ProviderConfig { base_url, api_key, model }` を作り、`OpenAiProvider` か `MockProvider` を返す
+- 永続化: `session.json` に `selected_provider` と `selected_model` を保存。起動時にプロファイルが存在しなければ Mock にフォールバックし、モデルも `resolve_model` で補正する
+- トークンは `providers.json` に平文で保存される（ローカル PC 前提）。ログ・会話・`session.json` には書き出さない
+
+### 環境変数（初期プロバイダ）
+
+`providers.json` が無い（読み込み結果が空の）ときだけ、`providers::seed_from_env()` が「OpenAI (env)」プロバイダを1件作る。`OPENAI_API_KEY` が無ければ空。
 
 | 変数 | 既定値 | 用途 |
 |---|---|---|
-| `OPENAI_API_KEY` | なし（未設定ならエラー表示） | Bearer トークン |
-| `OPENAI_BASE_URL` | `https://api.openai.com/v1` | `/chat/completions` をぶら下げるベース URL |
-| `OPENAI_MODEL` | `gpt-4o-mini` | モデル名 |
+| `OPENAI_API_KEY` | なし | 設定されていれば `token` としてシード |
+| `OPENAI_BASE_URL` | `https://api.openai.com/v1` | ベース URL |
+| `OPENAI_MODEL` | `gpt-4o-mini` | モデル名（1要素の配列） |
 
-API キーはログ・会話・保存物に書き出さない。設定は送信時に `ProviderConfig::openai_from_env()` で読む。
+`ProviderConfig::openai_from_env()` は廃止済み。環境変数の読み取りは `providers.rs` に集約する。
 
 ## アーキテクチャ
 
@@ -59,6 +75,7 @@ src/
     mod.rs          # プロバイダ非依存の型・trait・設定（NSH 非依存）
     mock.rs         # 決定論的 MockProvider（テスト・デモ用）
     openai.rs       # OpenAI 互換 API アダプタ（ureq + SSE パース）
+  providers.rs      # ProviderProfile の登録・検証・providers.json 保存、環境変数シード（NSH 非依存）
   workspace.rs      # パス検証、読み書き、ChangeProposal、適用・競合検出、コマンド実行（NSH 非依存）
   session.rs        # セッションの保存・復元（data_dir/session.json、NSH 非依存）
 App.test.tsx        # ヘッドレステスト（nsh test）
@@ -66,9 +83,9 @@ App.test.tsx        # ヘッドレステスト（nsh test）
 
 ### 依存の向き
 
-- `agent/`・`workspace.rs`・`session.rs` は NSH UI に依存させない（`cargo test` で検証するため）
+- `agent/`・`providers.rs`・`workspace.rs`・`session.rs` は NSH UI に依存させない（`cargo test` で検証するため）
 - UI（`src/lib.rs`）は `Controller` 経由で状態を更新し、プロバイダ固有の型を持ち込まない
-- 新しいプロバイダは `AgentProvider` trait を実装し、`agent::build_provider` と `ProviderKind` に追加する
+- OpenAI 互換のプロバイダは UI から登録する `ProviderProfile` で増やせる。別種のバックエンドを足す場合は `AgentProvider` trait を実装し、`Controller::active_provider` の分岐に追加する（`build_provider` / `ProviderKind` は廃止済み）
 
 ### NSH の作法（`src/lib.rs`）
 
@@ -113,7 +130,7 @@ labeled_icon(Tabler::X, "閉じる").size(px(16.0))
 
 - `icon()` は周囲の文字色を継承する。ボタン内でラベルだけに色を付けるとアイコンが別色になるため、`icon_label` か親の `.text_color(...)` でまとめて指定する
 - アイコンはテキストノードを増やさないので、`App.test.tsx` の `text:` セレクタや `texts()` には影響しない
-- 現在の使用箇所: サイドバー見出し（Robot / FolderOpen / Plug / Activity）、プロバイダボタン（Flask / Api）、開く・参照・送信・停止・新しい会話、チャット見出し、レビュー見出し、承認（Check）・拒否（X）、ツール呼び出しカード、履歴
+- 現在の使用箇所: サイドバー見出し（Robot / FolderOpen / Plug / Activity）、プロバイダボタン（Flask / Api）、フォルダ選択・送信・停止・新しい会話、チャット見出し、レビュー見出し、承認（Check）・拒否（X）、ツール呼び出しカード、履歴
 
 ### ツール語彙（プロバイダ非依存）
 
@@ -131,16 +148,24 @@ labeled_icon(Tabler::X, "閉じる").size(px(16.0))
 
 ## テスト方針
 
-- `cargo test`: `workspace.rs`（パス検証・適用・競合・拒否、コマンド実行・タイムアウト）、`agent::openai`（SSE チャンク解析・ツール呼び出し断片の結合・ローカル互換サーバーとのストリーミング）、`session.rs`（保存・復元・破損ファイル）
-- `App.test.tsx`: Mock プロバイダを選び、一時フォルダをワークスペースとして開き、送信 → ストリーミング表示 → 差分表示 → 承認でファイル反映 / 拒否で未反映、コマンドの承認・拒否、停止、新しい会話、を検証
+- `cargo test`: `workspace.rs`（パス検証・適用・競合・拒否、コマンド実行・タイムアウト）、`agent::openai`（SSE チャンク解析・ツール呼び出し断片の結合・ローカル互換サーバーとのストリーミング）、`providers.rs`（モデル文字列パース・フォーム検証・upsert/remove・resolve_model・保存/復元）、`session.rs`（保存・復元・旧形式/破損ファイル）
+- `App.test.tsx`: Mock プロバイダを選び、一時フォルダをワークスペースとして開き、送信 → ストリーミング表示 → 差分表示 → 承認でファイル反映 / 拒否で未反映、コマンドの承認・拒否、プロバイダ登録とモデル切替、停止、新しい会話、を検証
 - UI 要素には `test_id` を付け、テストは `id:` セレクタで操作する
-  - `workspace-input`, `open-workspace`, `pick-folder`, `provider-mock`, `provider-openai`, `message-input`, `send`, `stop`, `new-conversation`, `approve`, `reject`
+  - ワークスペース: `workspace-input`（パスを直接編集し Enter = `on_submit` で適用。「開く」ボタンは無い）、`pick-folder`（フォルダ選択ダイアログ）
+  - プロバイダ: `provider-mock`（組み込み Mock）、`provider-profile-{index}`（登録プロファイル、0始まり）、`delete-provider-{index}`、`model-{index}`（選択中プロファイルのモデル）
+  - 登録ダイアログ: 開く `open-register-dialog`、閉じる `close-register-dialog` / `cancel-register-provider`、フィールド `provider-name-input`, `provider-base-url-input`, `provider-token-input`, `provider-models-input`、登録 `register-provider`
+  - チャット/レビュー: `message-input`, `send`, `stop`, `new-conversation`, `approve`, `reject`
+- コンポーザーの送信/停止は `busy` シグナルで排他切替: `busy == false` のときだけ `send`、`busy == true`（応答待ち・承認待ち・コマンド実行中）のときだけ `stop` が描画される。テストで両方が同時に出ていないことを確認している
+- プロバイダ登録画面は `Controller::show_register` で開閉するモーダル（`register_dialog`）。`when(show_register, ...)` を App ルートの子に置き、`dialog().label("プロバイダを登録")` の子に `w(window().width)` / `h(window().height)` のフルサイズ view（半透明背景 `rgba(0x00000073)`、`flex_col + items_center + justify_center`、`on_press(|| {})` で背面のクリックを遮る）を置き、その中央にパネル（`test_id("register-dialog")`, 幅 460）を入れる
+  - 注意: `overlay()` や `absolute().inset_0()` を `when` の内側や `dialog()` の外側に置くと、モーダルルート／リージョンの都合で左上 (0,0) に寄る。中央寄せは必ず `dialog()` の子として行い、E2E で `app.layout("id:register-dialog")` がビューポート中央（±4px）にあることを検証している
+  - 登録成功で閉じ、検証エラー時は開いたままダイアログ内にエラーを表示する。ダイアログ内の入力はサイドバーから削除済みなので、同じ `test_id` が重複しない
 - Mock プロバイダは決定論的:
   - ユーザー発言（「コマンド」を含まない）→ `hello.txt` の作成を提案
   - ユーザー発言（「コマンド」を含む）→ `echo mock-command-ok` の実行を提案
   - ツール結果 → 完了メッセージ（`Applied` →「変更を適用しました。完了です。」、`Command finished` →「コマンドを実行しました。完了です。」、その他 →「変更は適用しませんでした。」）
 - ヘッドレスの既定ビューポートはスマホサイズ（390×844）なので、`open(".", { width: 1280, height: 800 })` でデスクトップサイズを指定する
 - `nsh.json` の `capabilities`（`homeDir` と `${homeDir}` の fs read/write）は `App.test.tsx` が `fs/promises` で一時ワークスペースを作るためのもの。Rust 側のファイルアクセスは capability の対象外（ゲートされない）
+- 既定の選択は Mock（`selected_provider = None`）なので、環境変数に `OPENAI_API_KEY` があっても Mock 前提の既存テストは影響を受けない
 
 ## ロードマップ
 

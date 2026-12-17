@@ -1,11 +1,12 @@
 //! Saving and restoring the one running session: the open workspace, the
-//! provider choice, the conversation and the proposals with their decisions.
+//! selected provider and model, the conversation and the proposals with
+//! their decisions.
 
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::agent::{ProviderKind, ProviderMessage};
+use crate::agent::ProviderMessage;
 use crate::workspace::ChangeProposal;
 
 const FILE_NAME: &str = "session.json";
@@ -16,8 +17,10 @@ const FILE_NAME: &str = "session.json";
 pub struct SessionData {
 	/// The canonical root of the open workspace.
 	pub workspace: Option<String>,
-	/// The provider the user selected.
-	pub provider: ProviderKind,
+	/// The selected provider profile's name (`None`: the built-in Mock).
+	pub selected_provider: Option<String>,
+	/// The selected model of that profile.
+	pub selected_model: String,
 	/// The conversation so far.
 	pub conversation: Vec<ProviderMessage>,
 	/// The proposals the agent made and how they were decided.
@@ -63,7 +66,8 @@ mod tests {
 		assert_eq!(load(&dir), None);
 		let session = SessionData {
 			workspace: Some("C:\\work\\demo".into()),
-			provider: ProviderKind::OpenAi,
+			selected_provider: Some("Local".into()),
+			selected_model: "model-b".into(),
 			conversation: vec![
 				ProviderMessage::User {
 					content: "hello".into(),
@@ -80,6 +84,9 @@ mod tests {
 		// A corrupt file reads as no session rather than failing.
 		std::fs::write(path(&dir), "{ not json").unwrap();
 		assert_eq!(load(&dir), None);
+		// An old session file without the provider fields still parses.
+		std::fs::write(path(&dir), r#"{"provider":"Mock"}"#).unwrap();
+		assert_eq!(load(&dir).unwrap().selected_provider, None);
 		let _ = std::fs::remove_dir_all(&dir);
 	}
 }

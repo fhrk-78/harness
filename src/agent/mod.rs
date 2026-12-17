@@ -59,56 +59,12 @@ pub trait AgentProvider: Send + Sync {
 	);
 }
 
-/// Which provider the UI selected.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub enum ProviderKind {
-	#[default]
-	Mock,
-	OpenAi,
-}
-
-impl ProviderKind {
-	pub fn label(self) -> &'static str {
-		match self {
-			ProviderKind::Mock => "Mock",
-			ProviderKind::OpenAi => "OpenAI互換",
-		}
-	}
-}
-
-/// Settings of the OpenAI-compatible provider, read from the environment.
+/// Settings of one OpenAI-compatible endpoint, resolved from the selected
+/// provider profile and its selected model.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProviderConfig {
 	pub base_url: String,
+	/// The Bearer token; empty when the endpoint needs none.
 	pub api_key: String,
 	pub model: String,
-}
-
-impl ProviderConfig {
-	/// Reads `OPENAI_BASE_URL`, `OPENAI_API_KEY` and `OPENAI_MODEL`.
-	pub fn openai_from_env() -> Self {
-		let env = |name: &str| {
-			std::env::var(name)
-				.ok()
-				.filter(|value| !value.trim().is_empty())
-		};
-		Self {
-			base_url: env("OPENAI_BASE_URL").unwrap_or_else(|| "https://api.openai.com/v1".into()),
-			api_key: env("OPENAI_API_KEY").unwrap_or_default(),
-			model: env("OPENAI_MODEL").unwrap_or_else(|| "gpt-4o-mini".into()),
-		}
-	}
-
-	/// Whether an API key is present.
-	pub fn configured(&self) -> bool {
-		!self.api_key.trim().is_empty()
-	}
-}
-
-/// Makes the provider `kind` uses.
-pub fn build_provider(kind: ProviderKind, config: ProviderConfig) -> Box<dyn AgentProvider> {
-	match kind {
-		ProviderKind::Mock => Box::new(mock::MockProvider),
-		ProviderKind::OpenAi => Box::new(openai::OpenAiProvider::new(config)),
-	}
 }

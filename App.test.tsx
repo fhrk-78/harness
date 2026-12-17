@@ -35,16 +35,19 @@ test("approves a proposed change and writes the file", async () => {
     const app = await open(".", WINDOW);
     await app.press("id:provider-mock");
     await app.type("id:workspace-input", dir);
-    await app.press("id:open-workspace");
+    await app.submit("id:workspace-input");
     expect(app.texts().some((t) => t.includes("開いているフォルダ"))).toBe(true);
 
     await app.type("id:message-input", "hello.txt を作成して");
     await app.press("id:send");
 
-    // Streaming text and the proposed diff.
+    // Streaming text and the proposed diff. While the turn is active the
+    // composer shows Stop instead of Send.
     await app.waitFor("id:approve");
     expect(app.texts().some((t) => t.includes("hello.txt を作成する提案をします"))).toBe(true);
     expect(app.texts()).toContain("承認待ち: 1 件");
+    expect(app.shows("id:send")).toBe(false);
+    expect(app.shows("id:stop")).toBe(true);
 
     // Nothing is written before approval.
     expect(await exists(`${dir}/hello.txt`)).toBe(false);
@@ -53,6 +56,9 @@ test("approves a proposed change and writes the file", async () => {
     await app.waitFor("text:変更を適用しました。完了です。");
     expect(await readFile(`${dir}/hello.txt`, "utf8")).toBe("Hello from harness!\n");
     expect(app.texts().some((t) => t.includes("hello.txt — 適用済み"))).toBe(true);
+    // Once the turn is over the composer shows Send again.
+    await app.waitFor("id:send");
+    expect(app.shows("id:stop")).toBe(false);
   } finally {
     await removeWorkspace(dir);
   }
@@ -65,7 +71,7 @@ test("rejects a proposed change and leaves the workspace untouched", async () =>
     const app = await open(".", WINDOW);
     await app.press("id:provider-mock");
     await app.type("id:workspace-input", dir);
-    await app.press("id:open-workspace");
+    await app.submit("id:workspace-input");
 
     await app.type("id:message-input", "hello.txt を作成して");
     await app.press("id:send");
@@ -86,7 +92,7 @@ test("approves a proposed command and shows its output", async () => {
   try {
     const app = await open(".", WINDOW);
     await app.type("id:workspace-input", dir);
-    await app.press("id:open-workspace");
+    await app.submit("id:workspace-input");
     await app.type("id:message-input", "コマンドを実行して");
     await app.press("id:send");
     await app.waitFor("id:approve");
@@ -108,7 +114,7 @@ test("rejects a proposed command without running it", async () => {
   try {
     const app = await open(".", WINDOW);
     await app.type("id:workspace-input", dir);
-    await app.press("id:open-workspace");
+    await app.submit("id:workspace-input");
     await app.type("id:message-input", "コマンドを実行して");
     await app.press("id:send");
     await app.waitFor("id:approve");
@@ -120,6 +126,77 @@ test("rejects a proposed command without running it", async () => {
   } finally {
     await removeWorkspace(dir);
   }
+});
+
+test("registers providers and switches models", async () => {
+  const app = await open(".", WINDOW);
+  expect(app.shows("id:provider-name-input")).toBe(false);
+
+  // The registration form lives in a dialog that can be cancelled.
+  await app.press("id:open-register-dialog");
+  await app.waitFor("id:provider-name-input");
+  // The dialog panel is centered in the window.
+  const dialogLayout = app.layout("id:register-dialog");
+  expect(dialogLayout !== null).toBe(true);
+  if (dialogLayout) {
+    expect(Math.abs(dialogLayout.x + dialogLayout.width / 2 - WINDOW.width / 2)).toBeLessThan(4);
+    expect(Math.abs(dialogLayout.y + dialogLayout.height / 2 - WINDOW.height / 2)).toBeLessThan(4);
+  }
+  await app.press("id:cancel-register-provider");
+  await app.waitUntil(() => !app.shows("id:provider-name-input"));
+  expect(app.texts().some((t) => t.includes("Local Test"))).toBe(false);
+
+  // An incomplete form shows an error inside the dialog and keeps it open.
+  await app.press("id:open-register-dialog");
+  await app.waitFor("id:register-provider");
+  await app.press("id:register-provider");
+  await app.waitFor("text:エラー: プロバイダ名を入力してください");
+  expect(app.shows("id:provider-name-input")).toBe(true);
+
+  // Register the first provider with two models; the dialog closes.
+  await app.type("id:provider-name-input", "Local Test");
+  await app.type("id:provider-base-url-input", "http://127.0.0.1:11434/v1");
+  await app.type("id:provider-token-input", "test-token");
+  await app.type("id:provider-models-input", "model-a, model-b");
+  await app.press("id:register-provider");
+  await app.waitFor("text:model-a");
+  await app.waitUntil(() => !app.shows("id:provider-name-input"));
+  expect(app.texts()).toContain("model-b");
+  await app.waitUntil(() => app.texts().some((t) => t.includes("Local Test / model-a")));
+
+  // Switch the model.
+  await app.press("id:model-1");
+  await app.waitUntil(() => app.texts().some((t) => t.includes("Local Test / model-b")));
+
+  // Register a second provider: it becomes selected with its first model.
+  await app.press("id:open-register-dialog");
+  await app.waitFor("id:provider-name-input");
+  await app.type("id:provider-name-input", "Other");
+  await app.type("id:provider-base-url-input", "https://api.example.com/v1");
+  await app.type("id:provider-models-input", "other-1, other-2");
+  await app.press("id:register-provider");
+  await app.waitFor("text:other-1");
+  await app.waitUntil(() => app.texts().some((t) => t.includes("Other / other-1")));
+
+  // Switching back keeps a model the profile offers if it still fits,
+  // otherwise falls back to its first model.
+  await app.press("id:provider-profile-0");
+  await app.waitUntil(() => app.texts().some((t) => t.includes("Local Test / model-a")));
+  await app.press("id:model-1");
+  await app.waitUntil(() => app.texts().some((t) => t.includes("Local Test / model-b")));
+
+  // Mock hides the model switcher; returning restores model-b.
+  await app.press("id:provider-mock");
+  await app.waitUntil(() => app.texts().some((t) => t.includes("テスト・デモ用の応答を返します")));
+  expect(app.shows("id:model-0")).toBe(false);
+  await app.press("id:provider-profile-0");
+  await app.waitUntil(() => app.texts().some((t) => t.includes("Local Test / model-b")));
+
+  // Deleting the selected provider falls back to Mock.
+  await app.press("id:delete-provider-0");
+  await app.waitUntil(() => app.texts().some((t) => t.includes("テスト・デモ用の応答を返します")));
+  expect(app.texts().some((t) => t.includes("Local Test"))).toBe(false);
+  expect(app.texts().some((t) => t.includes("Other"))).toBe(true);
 });
 
 test("asks for a workspace before sending", async () => {
@@ -135,7 +212,7 @@ test("stopping while awaiting approval rejects the proposal", async () => {
   try {
     const app = await open(".", WINDOW);
     await app.type("id:workspace-input", dir);
-    await app.press("id:open-workspace");
+    await app.submit("id:workspace-input");
     await app.type("id:message-input", "hello.txt を作成して");
     await app.press("id:send");
     await app.waitFor("id:approve");
@@ -160,7 +237,7 @@ test("new conversation clears the thread and proposals", async () => {
   try {
     const app = await open(".", WINDOW);
     await app.type("id:workspace-input", dir);
-    await app.press("id:open-workspace");
+    await app.submit("id:workspace-input");
     await app.type("id:message-input", "hello.txt を作成して");
     await app.press("id:send");
     await app.waitFor("id:approve");
@@ -174,3 +251,7 @@ test("new conversation clears the thread and proposals", async () => {
     await removeWorkspace(dir);
   }
 });
+
+
+
+

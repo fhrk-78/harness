@@ -42,13 +42,6 @@ impl AgentProvider for OpenAiProvider {
 		let messages = messages.to_vec();
 		std::thread::spawn(move || {
 			let send = |event: ProviderEvent| tx.send(event).is_ok();
-			if config.api_key.trim().is_empty() {
-				let _ = send(ProviderEvent::Error(
-					"OPENAI_API_KEY が設定されていません。環境変数を設定して起動し直してください。"
-						.into(),
-				));
-				return;
-			}
 			if let Err(error) = stream_openai(&config, &messages, &cancel, &tx) {
 				if !cancel.load(Ordering::SeqCst) {
 					let _ = send(ProviderEvent::Error(error));
@@ -203,11 +196,15 @@ fn stream_openai(
 		.timeout_connect(Some(Duration::from_secs(30)))
 		.build()
 		.into();
-	let mut response = agent
+	let mut request = agent
 		.post(&url)
-		.header("Authorization", &format!("Bearer {}", config.api_key))
 		.header("Content-Type", "application/json")
-		.header("Accept", "text/event-stream")
+		.header("Accept", "text/event-stream");
+	let token = config.api_key.trim();
+	if !token.is_empty() {
+		request = request.header("Authorization", &format!("Bearer {token}"));
+	}
+	let mut response = request
 		.send(body)
 		.map_err(|error| format!("API に接続できません: {error}"))?;
 
