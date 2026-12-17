@@ -134,10 +134,11 @@ fn providers_panel(ctrl: &Controller) -> impl IntoElement + use<> { ... }
 
 ## 永続化
 
-- セッション（ワークスペース、選択プロバイダ/モデル、会話、提案）は `session.rs` 経由で `data_dir()/session.json` に保存。設定変更を伴うアクションの最後に `self.save_session()` を呼ぶ
-- プロバイダ登録内容は `providers.rs` 経由で `providers.json` に保存。`save_profiles()` を呼ぶ
+- 半永続保存ディレクトリは `~/.fhrk78-harness`（Windows は `%USERPROFILE%\.fhrk78-harness`）。`nsh.json` の `"dataDir": "${homeDir}/.fhrk78-harness"` と `src/storage.rs` の `default_data_dir()` で統一
+- セッションは `session.rs` 経由で `sessions/index.json`（`active` と `{id, workspace, title, updated_at}` の対応表）と `sessions/<id>.json`（会話・提案・選択プロバイダ/モデル）に保存。`Controller` は `sessions: Signal<Vec<SessionMeta>>`、`active_session: Signal<Option<String>>`、`store: Rc<RefCell<Vec<SessionData>>>` を持ち、`save_session()` がアクティブ信号をストアへ同期してファイル更新と一覧シグナル更新を行う
 - 画面の一時状態（開いているタブ、モーダルの開閉、フォーム下書き、取得中フラグ、エラー）は保存しない
-- `data_dir()` はヘッドレステストでは `None`。`save_session()` / `save_profiles()` は何もしないのでテスト環境に漏れない
+- `data_dir()` はヘッドレステストでは `None`。`save_session()` / `save_profiles()` は何もしないのでテスト環境に漏れない（ヘッドレスでもセッションのインメモリ切替は動く）
+- セッションを切り替えるときは必ず `cancel_active()` と現在セッションの `save_session()` を先に行い、`show_session` 後に再度 `save_session()` する。実行中コマンドの完了はアクティブセッションかどうかを確認し、別セッションなら `apply_stored_command_result` でストアだけ更新する
 
 ## 禁止・非推奨
 

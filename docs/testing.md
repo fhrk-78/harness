@@ -20,7 +20,8 @@ cargo run          # Win32 バックエンドで直接起動
 - `agent::openai`: SSE チャンク解析、ツール呼び出し断片の結合、リクエスト生成、ローカル互換サーバーとのストリーミング、`/models` の解析と取得
 - `agent::responses`: リクエストの input 変換、SSE イベント蓄積、エラーイベント、ローカル互換サーバーとのストリーミング
 - `providers.rs`: モデル文字列パース、フォーム検証、upsert/remove、`resolve_model`、保存/復元、旧形式（`api` なし）のデフォルト
-- `session.rs`: 保存・復元、旧形式・破損ファイルの扱い
+- `session.rs`: 複数セッションとフォルダ対応（`sessions/index.json`）の保存・復元、旧 `session.json` からの移行、不正ID・破損ファイルの扱い、タイトル生成
+- `storage.rs`: `default_data_dir()` は `%USERPROFILE%` / `$HOME` 配下の `.fhrk78-harness` を返す（`nsh.json` の `dataDir` と同じパス）
 
 ## E2E テスト（`App.test.tsx`）
 
@@ -31,6 +32,7 @@ cargo run          # Win32 バックエンドで直接起動
 - 設定ダイアログ: サイドバー下部の設定ボタン（レイアウト位置）、「全般」タブ（空）と「プロバイダー」タブの切替、閉じる
 - プロバイダ（設定の「プロバイダー」タブ内）: 登録（API 種類の選択）とモデル切替、編集（リネーム・API 切替・キャンセル）、削除確認（キャンセルで編集に戻る／確定で Mock へフォールバック）
 - 送信/停止ボタンの排他切替
+- セッション一覧（サイドバー）: ワークスペースを開くとセッションが作られてフォルダ名が表示される、最初のメッセージがタイトルになる、「新しい会話」で同フォルダにセッションが増える、セッション選択で会話・提案・ワークスペースが復元される、別フォルダを開くと新セッション・同じフォルダを開き直すと既存セッションが選ばれる
 - 停止時の提案拒否、新しい会話、ワークスペース未選択エラー
 
 プロバイダ系の操作は `open-settings-dialog` → `settings-tab-providers` の後に行う。テストを追加するときは、設定モーダルが開いている前提に注意すること（モーダル越しに背面のワークスペース入力などは操作しない）。
@@ -55,7 +57,7 @@ cargo run          # Win32 バックエンドで直接起動
 
 ## test_id 一覧（`id:` セレクタ）
 
-- サイドバー: `workspace-input`（パスを直接編集し Enter = `on_submit` で適用。「開く」ボタンは無い）、`pick-folder`（フォルダ選択ダイアログ）、`open-settings-dialog`（サイドバー最下部に固定）
+- サイドバー: `workspace-input`（パスを直接編集し Enter = `on_submit` で適用。「開く」ボタンは無い）、`pick-folder`（フォルダ選択ダイアログ）、`session-{index}`（セッション一覧、0始まり・新しい順）、`open-settings-dialog`（サイドバー最下部に固定）
 - 設定ダイアログ: `settings-dialog`, `close-settings-dialog`, タブ `settings-tab-general` / `settings-tab-providers`
 - プロバイダ（「プロバイダー」タブ内）: `provider-mock`（組み込み Mock）、`provider-profile-{index}`（登録プロファイル、0始まり）、`edit-provider-{index}`、`model-{index}`（選択中プロファイルのモデル）
 - 登録/編集ダイアログ: 開く `open-register-dialog`、閉じる `close-register-dialog` / `cancel-register-provider`、フィールド `provider-name-input`, `provider-base-url-input`, `provider-token-input`, `provider-models-input`、API 種類 `api-chat-completions` / `api-responses`、モデル取得 `fetch-models`、保存 `register-provider`、編集時のみ `delete-provider`

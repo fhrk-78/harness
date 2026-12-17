@@ -80,6 +80,8 @@ test("settings dialog opens from the bottom of the sidebar with tabs", async () 
   `open-settings-dialog` → `waitFor("id:settings-dialog")` → `settings-tab-providers` → `waitFor("id:provider-mock")` の順で開く
 - 既定のプロバイダは Mock。Mock 前提のテストでは `provider-mock` を押さなくてよい（サイドバーにも表示されない）
 - 一時ワークスペースを使うテストは `try { ... } finally { await removeWorkspace(dir); }` で後片付けする
+- `app.type` は入力欄の末尾に**追記**する。アプリが値を入れた入力欄（ワークスペース入力は開いたパスで埋まる）を別の値に変えるときは、先に `app.clear("id:...")` してから `app.type` する
+- セッション一覧は `session-{index}`（新しい順、0始まり）。ワークスペースを開くとセッションが作られ、同じフォルダを開き直すと既存セッションが選ばれる。E2E では `session-0` / `session-1` の切替で会話・提案・ワークスペースが戻ることを確認している
 - テストは `open(".", WINDOW)` ごとに独立したヘッドレスエンジン
 - 既存 UI の文言・空状態・既定値を変える場合は、それを検証している既存テストのアサーションも同じ変更で更新する（例:「全般の設定はまだありません。」→ 新しい設定 UI の test_id/文言）。新しいテストを追加するだけでなく、壊れた既存テストを放置しない
 - 追加した状態がタブ切替やダイアログ再オープンで保持されることを確かめたいときは、`close-settings-dialog` → `open-settings-dialog` の往復をテストに含める
@@ -112,7 +114,7 @@ if (settingsButton) {
 新しい要素には kebab-case で `test_id` を付け、重複しない名前を選び、`docs/testing.md` の一覧にも追記する。
 
 - ワークスペース: `workspace-input`（パス直接入力、Enter = `on_submit` で適用）、`pick-folder`
-- サイドバー: `open-settings-dialog`
+- サイドバー: `workspace-input`, `pick-folder`, `session-{index}`（セッション一覧）, `open-settings-dialog`
 - 設定ダイアログ: `settings-dialog`, `close-settings-dialog`, `settings-tab-general`, `settings-tab-providers`
 - プロバイダ（「プロバイダー」タブ内）: `provider-mock`, `provider-profile-{index}`, `edit-provider-{index}`, `model-{index}`
 - 登録/編集ダイアログ: `register-dialog`, `open-register-dialog`（タブ内）, `close-register-dialog`, `cancel-register-provider`, `register-provider`, `provider-name-input`, `provider-base-url-input`, `provider-token-input`, `provider-models-input`, `fetch-models`, `api-chat-completions`, `api-responses`, `delete-provider`（編集時のみ）
@@ -134,6 +136,7 @@ if (settingsButton) {
 
 - ヘッドレスエンジンでは `data_dir()` が `None`。セッション/`providers.json` の保存はテスト間で共有されない
 - `nsh.json` の `capabilities`（`homeDir` と `${homeDir}` の fs read/write）は、テストが `fs/promises` で一時ワークスペースを作るためのもの。Rust 側のファイルアクセスは capability の対象外
+- 実アプリの保存先は `~/.fhrk78-harness`（`nsh.json` の `dataDir`、`src/storage.rs`）。ヘッドレスでは `data_dir()` が `None` だが、セッションの一覧・切替はインメモリで動く
 - プロバイダの選択状態は既定で Mock（`selected_provider = None`）。環境変数 `OPENAI_API_KEY` があっても Mock 前提のテストには影響しない
 - ビルドがデバッグだと、チャットの自動スクロール effect により
   `a signal was written in an effect...` の警告がテストログに出ることがある（テスト結果には影響しない）

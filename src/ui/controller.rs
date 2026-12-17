@@ -11,7 +11,7 @@ use nsh_core::prelude::*;
 
 use crate::agent::{self, AgentProvider, ProviderConfig, ProviderEvent, ProviderMessage, ToolCall};
 use crate::providers::{self, ApiFlavor, ProviderProfile};
-use crate::session;
+use crate::session::{self, SessionData, SessionMeta};
 use crate::workspace::{ChangeProposal, CommandOutput, ProposalKind, ProposalStatus, Workspace};
 
 use super::widgets::{display_path, truncate};
@@ -31,6 +31,13 @@ pub(super) enum SettingsTab {
 pub(crate) struct Controller {
 	pub(super) workspace: Signal<Option<String>>,
 	pub(super) workspace_input: Signal<String>,
+	/// Every session's id, workspace folder and title, in sidebar order.
+	pub(super) sessions: Signal<Vec<SessionMeta>>,
+	/// The active session's id (`None`: no session created yet).
+	pub(super) active_session: Signal<Option<String>>,
+	/// Full data of every session (the active one's live fields are in the
+	/// signals above and synced here when saving or switching).
+	store: Rc<RefCell<Vec<SessionData>>>,
 	/// Whether the settings dialog is open and which tab it shows.
 	pub(super) show_settings: Signal<bool>,
 	pub(super) settings_tab: Signal<SettingsTab>,
@@ -76,9 +83,19 @@ impl Controller {
 		} else {
 			saved_profiles
 		};
+		let loaded = data_dir
+			.as_deref()
+			.map(session::load_all)
+			.unwrap_or_default();
+		let session_metas: Vec<SessionMeta> =
+			loaded.sessions.iter().map(SessionData::meta).collect();
+		let active_on_disk = loaded.active;
 		let ctrl = Self {
 			workspace: signal(None),
 			workspace_input: signal(String::new()),
+			sessions: signal(session_metas),
+			active_session: signal(None),
+			store: Rc::new(RefCell::new(loaded.sessions)),
 			show_settings: signal(false),
 			settings_tab: signal(SettingsTab::General),
 			profiles: signal(profiles),
@@ -103,65 +120,138 @@ impl Controller {
 			owner: Owner::current(),
 			data_dir: data_dir.clone(),
 		};
-		// Restore the last session when its workspace still exists.
-		if let Some(dir) = &data_dir {
-			if let Some(saved) = session::load(dir) {
+		// Restore the active session when its workspace still exists.
+		if let Some(active_id) = &active_on_disk {
+			let saved = ctrl
+				.store
+				.borrow()
+				.iter()
+				.find(|session| &session.id == active_id)
+				.cloned();
+			if let Some(saved) = saved {
 				let workspace_ok = saved
 					.workspace
 					.as_deref()
 					.map(|path| std::path::Path::new(path).is_dir())
 					.unwrap_or(false);
 				if workspace_ok {
-					let pending = saved
-						.proposals
-						.iter()
-						.any(|p| p.status == ProposalStatus::Pending);
-					ctrl.workspace_input.set(
-						saved
-							.workspace
-							.as_deref()
-							.map(display_path)
-							.unwrap_or_default(),
-					);
-					ctrl.workspace.set(saved.workspace);
-					ctrl.conversation.set(saved.conversation);
-					ctrl.proposals.set(saved.proposals);
-					ctrl.busy.set(pending);
-					// Restore the selected provider and model if the profile
-					// still exists; otherwise fall back to the Mock provider.
-					if let Some(name) = saved.selected_provider {
-						if let Some(profile) = ctrl
-							.profiles
-							.get_untracked()
-							.iter()
-							.find(|p| p.name == name)
-						{
-							let model = profile.resolve_model(&saved.selected_model);
-							ctrl.selected_provider.set(Some(name));
-							ctrl.selected_model.set(model);
-						}
-					} else {
-						ctrl.selected_model.set(saved.selected_model);
-					}
+					ctrl.show_session(&saved);
 				}
 			}
 		}
 		ctrl
 	}
 
-	/// Writes the current session to the app's data directory.
+	/// Resolves the provider and model saved in a session against the
+	/// registered profiles; a missing profile falls back to the Mock.
+	fn resolve_provider_selection(
+		&self,
+		provider: Option<&str>,
+		model: &str,
+	) -> (Option<String>, String) {
+		match provider {
+			Some(name) => {
+				let profiles = self.profiles.get_untracked();
+				if let Some(profile) = profiles.iter().find(|p| p.name == name) {
+					(Some(name.to_string()), profile.resolve_model(model))
+				} else {
+					(None, String::new())
+				}
+			}
+			None => (None, model.to_string()),
+		}
+	}
+
+	/// Loads `session` into the active view signals without cancelling any
+	/// worker (callers cancel before switching sessions).
+	fn show_session(&self, session: &SessionData) {
+		let (provider, model) = self.resolve_provider_selection(
+			session.selected_provider.as_deref(),
+			&session.selected_model,
+		);
+		let pending = session
+			.proposals
+			.iter()
+			.any(|p| matches!(p.status, ProposalStatus::Pending | ProposalStatus::Running));
+		batch(|| {
+			self.active_session.set(Some(session.id.clone()));
+			self.workspace_input.set(
+				session
+					.workspace
+					.as_deref()
+					.map(display_path)
+					.unwrap_or_default(),
+			);
+			self.workspace.set(session.workspace.clone());
+			self.conversation.set(session.conversation.clone());
+			self.proposals.set(session.proposals.clone());
+			self.busy.set(pending);
+			self.selected_provider.set(provider);
+			self.selected_model.set(model);
+			self.error.set(None);
+		});
+	}
+
+	/// Syncs the active signals into the session store (updating the title
+	/// from the first user message while it is still the default), refreshes
+	/// the sidebar list and writes the active session and index to disk.
 	fn save_session(&self) {
-		let Some(dir) = &self.data_dir else {
-			return;
-		};
-		let data = session::SessionData {
-			workspace: self.workspace.get_untracked(),
+		let workspace = self.workspace.get_untracked();
+		let provider = self.selected_provider.get_untracked();
+		let model = self.selected_model.get_untracked();
+		let conversation = self.conversation.get_untracked();
+		let proposals = self.proposals.get_untracked();
+		let active = self.active_session.get_untracked();
+		let mut store = self.store.borrow_mut();
+		if let Some(id) = &active {
+			if let Some(data) = store.iter_mut().find(|session| &session.id == id) {
+				data.workspace = workspace;
+				data.selected_provider = provider;
+				data.selected_model = model;
+				data.conversation = conversation;
+				data.proposals = proposals;
+				if data.title.is_empty() || data.title == session::DEFAULT_TITLE {
+					let derived = session::title_from_messages(&data.conversation);
+					if derived != session::DEFAULT_TITLE {
+						data.title = derived;
+					}
+				}
+				data.updated_at = session::now_millis();
+			}
+		}
+		let metas: Vec<SessionMeta> = store.iter().map(SessionData::meta).collect();
+		if let Some(dir) = &self.data_dir {
+			if let Some(id) = &active {
+				if let Some(data) = store.iter().find(|session| &session.id == id) {
+					let _ = session::save_one(dir, data);
+				}
+			}
+			let _ = session::save_index(dir, active.as_deref(), &store);
+		}
+		drop(store);
+		self.sessions.set(metas);
+	}
+
+	/// Creates an empty session attached to `workspace` with the current
+	/// provider and model selected.
+	fn new_session_data(&self, workspace: Option<String>) -> SessionData {
+		SessionData {
+			id: session::new_id(),
+			workspace,
+			title: session::DEFAULT_TITLE.to_string(),
 			selected_provider: self.selected_provider.get_untracked(),
 			selected_model: self.selected_model.get_untracked(),
-			conversation: self.conversation.get_untracked(),
-			proposals: self.proposals.get_untracked(),
-		};
-		let _ = session::save(dir, &data);
+			conversation: Vec::new(),
+			proposals: Vec::new(),
+			updated_at: session::now_millis(),
+		}
+	}
+
+	fn find_session_slot(&self, predicate: impl Fn(&SessionData) -> bool) -> Option<usize> {
+		self.store
+			.borrow()
+			.iter()
+			.position(|session| predicate(session))
 	}
 
 	/// Saves the registered provider profiles into the app's data directory.
@@ -479,36 +569,122 @@ impl Controller {
 		self.generation.set(self.generation.get() + 1);
 	}
 
-	/// Opens the folder typed in the workspace input.
+	/// Opens the folder typed in the workspace input: selects the session
+	/// already linked to that folder (if any) or creates a new one.
 	pub(super) fn open_workspace(&self) {
 		let raw = self.workspace_input.get_untracked();
 		match Workspace::open(raw.trim()) {
 			Ok(workspace) => {
 				self.cancel_active();
+				// Keep the current session's state before switching.
+				self.save_session();
 				let root = workspace.root().to_string_lossy().into_owned();
-				self.workspace_input.set(display_path(&root));
-				self.workspace.set(Some(root));
-				batch(|| {
-					self.conversation.set(Vec::new());
-					self.proposals.set(Vec::new());
-					self.busy.set(false);
-					self.error.set(None);
-				});
+				let existing = self
+					.find_session_slot(|session| {
+						session
+							.workspace
+							.as_deref()
+							.is_some_and(|ws| same_workspace(ws, &root))
+					})
+					.and_then(|index| self.store.borrow().get(index).cloned());
+				if let Some(session) = existing {
+					self.show_session(&session);
+				} else {
+					let session = self.new_session_data(Some(root));
+					self.store.borrow_mut().insert(0, session.clone());
+					self.show_session(&session);
+				}
 				self.save_session();
 			}
 			Err(error) => self.error.set(Some(error)),
 		}
 	}
 
-	/// Clears the conversation and proposals, keeping the open workspace.
+	/// Selects a session from the sidebar: restores its workspace, provider,
+	/// conversation and proposals.
+	pub(super) fn select_session(&self, id: &str) {
+		if self.active_session.get_untracked().as_deref() == Some(id) {
+			return;
+		}
+		let target = self
+			.store
+			.borrow()
+			.iter()
+			.find(|session| session.id == id)
+			.cloned();
+		let Some(target) = target else {
+			return;
+		};
+		if let Some(workspace) = target.workspace.as_deref() {
+			if !std::path::Path::new(workspace).is_dir() {
+				self.error.set(Some(format!(
+					"セッションのワークスペースが見つかりません: {}",
+					display_path(workspace)
+				)));
+				return;
+			}
+		}
+		self.cancel_active();
+		self.save_session();
+		self.show_session(&target);
+		self.save_session();
+	}
+
+	/// Applies a command's outcome to a session the user switched away from
+	/// while the command was running: updates its stored state and files
+	/// without touching the currently active signals.
+	fn apply_stored_command_result(
+		&self,
+		session_id: &str,
+		id: u64,
+		status: ProposalStatus,
+		call_id: &str,
+		content: &str,
+	) {
+		let mut store = self.store.borrow_mut();
+		let Some(session) = store.iter_mut().find(|session| session.id == session_id) else {
+			return;
+		};
+		if let Some(proposal) = session.proposals.iter_mut().find(|p| p.id == id) {
+			proposal.status = status;
+		}
+		session.conversation.push(ProviderMessage::Tool {
+			call_id: call_id.to_string(),
+			content: content.to_string(),
+		});
+		session.updated_at = session::now_millis();
+		if let Some(dir) = &self.data_dir {
+			let _ = session::save_one(dir, session);
+			let _ =
+				session::save_index(dir, self.active_session.get_untracked().as_deref(), &store);
+		}
+	}
+
+	/// Starts a new empty session for the open workspace (a no-op when the
+	/// active session is still empty).
 	pub(super) fn new_conversation(&self) {
 		self.cancel_active();
-		batch(|| {
-			self.conversation.set(Vec::new());
-			self.proposals.set(Vec::new());
-			self.busy.set(false);
-			self.error.set(None);
+		self.save_session();
+		let workspace = self.workspace.get_untracked();
+		let active_empty = self.active_session.get_untracked().is_some_and(|id| {
+			self.store
+				.borrow()
+				.iter()
+				.find(|session| session.id == id)
+				.is_some_and(|session| {
+					session.conversation.is_empty() && session.proposals.is_empty()
+				})
 		});
+		if active_empty {
+			batch(|| {
+				self.busy.set(false);
+				self.error.set(None);
+			});
+			return;
+		}
+		let session = self.new_session_data(workspace);
+		self.store.borrow_mut().insert(0, session.clone());
+		self.show_session(&session);
 		self.save_session();
 	}
 
@@ -528,6 +704,11 @@ impl Controller {
 		}
 		self.input_text.set(String::new());
 		self.error.set(None);
+		if self.active_session.get_untracked().is_none() {
+			let session = self.new_session_data(self.workspace.get_untracked());
+			self.active_session.set(Some(session.id.clone()));
+			self.store.borrow_mut().insert(0, session);
+		}
 		self.conversation
 			.update(|messages| messages.push(ProviderMessage::User { content: text }));
 		let messages = self.conversation.get_untracked();
@@ -941,6 +1122,7 @@ impl Controller {
 				};
 				self.set_proposal_status(id, ProposalStatus::Running);
 				self.save_session();
+				let session_id = self.active_session.get_untracked();
 				let call_id = proposal.call_id;
 				let (tx, rx) = tokio::sync::oneshot::channel();
 				std::thread::spawn(move || {
@@ -961,18 +1143,36 @@ impl Controller {
 								format!("Command failed: {error}"),
 							),
 						};
-						batch(|| {
-							ctrl.set_proposal_status(id, status);
-							ctrl.conversation.update(|messages| {
-								messages.push(ProviderMessage::Tool { call_id, content });
+						let still_active = session_id.is_some()
+							&& ctrl.active_session.get_untracked() == session_id;
+						if still_active {
+							batch(|| {
+								ctrl.set_proposal_status(id, status);
+								ctrl.conversation.update(|messages| {
+									messages.push(ProviderMessage::Tool { call_id, content });
+								});
+								ctrl.maybe_continue_turn();
 							});
-							ctrl.maybe_continue_turn();
-						});
-						ctrl.save_session();
+							ctrl.save_session();
+						} else if let Some(session_id) = &session_id {
+							ctrl.apply_stored_command_result(
+								session_id, id, status, &call_id, &content,
+							);
+						}
 					});
 				});
 			}
 		}
+	}
+}
+
+/// Whether two stored workspace roots name the same folder (Windows paths
+/// compare case-insensitively).
+fn same_workspace(a: &str, b: &str) -> bool {
+	if cfg!(windows) {
+		a.eq_ignore_ascii_case(b)
+	} else {
+		a == b
 	}
 }
 

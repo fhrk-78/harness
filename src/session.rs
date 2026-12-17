@@ -1,22 +1,57 @@
-//! Saving and restoring the one running session: the open workspace, the
-//! selected provider and model, the conversation and the proposals with
-//! their decisions.
+//! Sessions saved in the app's semi-persistent data directory: an index
+//! mapping each session to its workspace folder, and one JSON file per
+//! session with its conversation and proposals.
+//!
+//! Layout under `data_dir`:
+//! - `sessions/index.json`: `{ active, sessions: [{ id, workspace, title, updated_at }] }`
+//! - `sessions/<id>.json`: the full [`SessionData`]
+//!
+//! A legacy single `session.json` is migrated into this layout on first load.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
 use crate::agent::ProviderMessage;
 use crate::workspace::ChangeProposal;
 
-const FILE_NAME: &str = "session.json";
+const LEGACY_FILE: &str = "session.json";
+/// The directory under `data_dir` holding the index and session files.
+pub const SESSIONS_DIR: &str = "sessions";
+const INDEX_FILE: &str = "index.json";
+/// The title of a session that has no user message yet.
+pub const DEFAULT_TITLE: &str = "新しい会話";
+const TITLE_MAX_CHARS: usize = 28;
 
-/// The state kept between runs.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+/// The metadata of one session: the link between the session id, the
+/// workspace folder and the sidebar's title.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionMeta {
+	/// The session id (also the file name under `sessions/`).
+	pub id: String,
+	/// The canonical root of the session's workspace folder.
+	#[serde(default)]
+	pub workspace: Option<String>,
+	/// The sidebar title (the first user message, shortened).
+	#[serde(default = "default_title")]
+	pub title: String,
+	/// When the session was last saved, in milliseconds since the epoch.
+	#[serde(default)]
+	pub updated_at: u64,
+}
+
+/// The full state of one session.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SessionData {
-	/// The canonical root of the open workspace.
+	/// The session id.
+	pub id: String,
+	/// The canonical root of the session's workspace folder.
 	pub workspace: Option<String>,
+	/// The sidebar title (the first user message, shortened).
+	pub title: String,
 	/// The selected provider profile's name (`None`: the built-in Mock).
 	pub selected_provider: Option<String>,
 	/// The selected model of that profile.
@@ -25,68 +60,355 @@ pub struct SessionData {
 	pub conversation: Vec<ProviderMessage>,
 	/// The proposals the agent made and how they were decided.
 	pub proposals: Vec<ChangeProposal>,
+	/// When the session was last saved, in milliseconds since the epoch.
+	pub updated_at: u64,
 }
 
-/// The path of the session file in `data_dir`.
-pub fn path(data_dir: &Path) -> PathBuf {
-	data_dir.join(FILE_NAME)
+impl Default for SessionData {
+	fn default() -> Self {
+		Self {
+			id: String::new(),
+			workspace: None,
+			title: default_title(),
+			selected_provider: None,
+			selected_model: String::new(),
+			conversation: Vec::new(),
+			proposals: Vec::new(),
+			updated_at: 0,
+		}
+	}
 }
 
-/// Reads the session saved in `data_dir`; `None` when there is none or it is
-/// unreadable.
-pub fn load(data_dir: &Path) -> Option<SessionData> {
-	let text = std::fs::read_to_string(path(data_dir)).ok()?;
-	serde_json::from_str(&text).ok()
+impl SessionData {
+	/// The metadata for the index and the sidebar.
+	pub fn meta(&self) -> SessionMeta {
+		SessionMeta {
+			id: self.id.clone(),
+			workspace: self.workspace.clone(),
+			title: if self.title.is_empty() {
+				default_title()
+			} else {
+				self.title.clone()
+			},
+			updated_at: self.updated_at,
+		}
+	}
 }
 
-/// Writes `session` into `data_dir`.
-pub fn save(data_dir: &Path, session: &SessionData) -> Result<(), String> {
-	std::fs::create_dir_all(data_dir)
+/// The index file: the active session and each session's folder mapping.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SessionIndex {
+	/// The session that was active when the app last saved.
+	pub active: Option<String>,
+	/// Every session's metadata, in display order.
+	pub sessions: Vec<SessionMeta>,
+}
+
+/// What was loaded from the data directory at startup.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LoadedSessions {
+	/// Full session data, in index order.
+	pub sessions: Vec<SessionData>,
+	/// The session id that was active last time.
+	pub active: Option<String>,
+}
+
+fn default_title() -> String {
+	DEFAULT_TITLE.to_string()
+}
+
+/// Milliseconds since the Unix epoch (0 if the clock is before it).
+pub fn now_millis() -> u64 {
+	SystemTime::now()
+		.duration_since(UNIX_EPOCH)
+		.map(|duration| duration.as_millis() as u64)
+		.unwrap_or(0)
+}
+
+/// Generates a unique session id (`s-<millis in hex>-<sequence in hex>`).
+pub fn new_id() -> String {
+	static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+	let millis = now_millis();
+	let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed);
+	format!("s-{millis:x}-{sequence:x}")
+}
+
+/// Whether `id` is safe to use as a file name.
+fn valid_id(id: &str) -> bool {
+	!id.is_empty()
+		&& id.len() <= 128
+		&& id
+			.chars()
+			.all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+}
+
+/// The title derived from the first user message: whitespace collapsed,
+/// truncated to `TITLE_MAX_CHARS` with an ellipsis; `DEFAULT_TITLE` when
+/// there is no user message yet.
+pub fn title_from_messages(messages: &[ProviderMessage]) -> String {
+	for message in messages {
+		if let ProviderMessage::User { content } = message {
+			let line = content.split_whitespace().collect::<Vec<_>>().join(" ");
+			if !line.is_empty() {
+				let count = line.chars().count();
+				let mut title: String = line.chars().take(TITLE_MAX_CHARS).collect();
+				if count > TITLE_MAX_CHARS {
+					title.push('…');
+				}
+				return title;
+			}
+		}
+	}
+	default_title()
+}
+
+/// The `sessions/` directory under `data_dir`.
+pub fn sessions_dir(data_dir: &Path) -> PathBuf {
+	data_dir.join(SESSIONS_DIR)
+}
+
+/// The path of the session index file in `data_dir`.
+pub fn index_path(data_dir: &Path) -> PathBuf {
+	sessions_dir(data_dir).join(INDEX_FILE)
+}
+
+/// The path of one session file in `data_dir`.
+pub fn session_path(data_dir: &Path, id: &str) -> PathBuf {
+	sessions_dir(data_dir).join(format!("{id}.json"))
+}
+
+/// Loads all sessions and the active id from `data_dir`. When the index
+/// does not exist yet, a legacy `session.json` is migrated into the new
+/// layout and written to disk.
+pub fn load_all(data_dir: &Path) -> LoadedSessions {
+	if let Ok(text) = std::fs::read_to_string(index_path(data_dir)) {
+		if let Ok(index) = serde_json::from_str::<SessionIndex>(&text) {
+			let mut sessions = Vec::new();
+			for meta in index.sessions {
+				if let Some(data) = load_one(data_dir, &meta.id) {
+					sessions.push(data);
+				}
+			}
+			return LoadedSessions {
+				sessions,
+				active: index.active,
+			};
+		}
+	}
+	migrate_legacy(data_dir)
+}
+
+/// Loads one session file, or `None` when it is missing or unreadable.
+pub fn load_one(data_dir: &Path, id: &str) -> Option<SessionData> {
+	if !valid_id(id) {
+		return None;
+	}
+	let text = std::fs::read_to_string(session_path(data_dir, id)).ok()?;
+	let mut data: SessionData = serde_json::from_str(&text).ok()?;
+	if data.id.is_empty() {
+		data.id = id.to_string();
+	}
+	if data.title.is_empty() {
+		data.title = title_from_messages(&data.conversation);
+	}
+	Some(data)
+}
+
+/// Converts the old single `session.json` into the sessions layout.
+fn migrate_legacy(data_dir: &Path) -> LoadedSessions {
+	let Ok(text) = std::fs::read_to_string(data_dir.join(LEGACY_FILE)) else {
+		return LoadedSessions::default();
+	};
+	let Ok(mut legacy) = serde_json::from_str::<SessionData>(&text) else {
+		return LoadedSessions::default();
+	};
+	legacy.id = new_id();
+	if legacy.title.is_empty() || legacy.title == DEFAULT_TITLE {
+		legacy.title = title_from_messages(&legacy.conversation);
+	}
+	legacy.updated_at = now_millis();
+	let loaded = LoadedSessions {
+		active: Some(legacy.id.clone()),
+		sessions: vec![legacy],
+	};
+	let _ = save_all(data_dir, &loaded.sessions, loaded.active.as_deref());
+	loaded
+}
+
+/// Writes one session file into `data_dir/sessions/`.
+pub fn save_one(data_dir: &Path, session: &SessionData) -> Result<(), String> {
+	if !valid_id(&session.id) {
+		return Err(format!("セッションIDが不正です: {}", session.id));
+	}
+	let dir = sessions_dir(data_dir);
+	std::fs::create_dir_all(&dir)
 		.map_err(|error| format!("セッションのフォルダを作れません: {error}"))?;
 	let json = serde_json::to_string_pretty(session)
 		.map_err(|error| format!("セッションを保存できません: {error}"))?;
-	std::fs::write(path(data_dir), json)
+	std::fs::write(session_path(data_dir, &session.id), json)
 		.map_err(|error| format!("セッションを保存できません: {error}"))
+}
+
+/// Writes `sessions/index.json`: the active id and each session's folder
+/// mapping and title.
+pub fn save_index(
+	data_dir: &Path,
+	active: Option<&str>,
+	sessions: &[SessionData],
+) -> Result<(), String> {
+	let dir = sessions_dir(data_dir);
+	std::fs::create_dir_all(&dir)
+		.map_err(|error| format!("セッションのフォルダを作れません: {error}"))?;
+	let index = SessionIndex {
+		active: active.map(str::to_owned),
+		sessions: sessions.iter().map(SessionData::meta).collect(),
+	};
+	let json = serde_json::to_string_pretty(&index)
+		.map_err(|error| format!("セッションの索引を保存できません: {error}"))?;
+	std::fs::write(index_path(data_dir), json)
+		.map_err(|error| format!("セッションの索引を保存できません: {error}"))
+}
+
+/// Writes every session file and the index.
+pub fn save_all(
+	data_dir: &Path,
+	sessions: &[SessionData],
+	active: Option<&str>,
+) -> Result<(), String> {
+	for session in sessions {
+		save_one(data_dir, session)?;
+	}
+	save_index(data_dir, active, sessions)
 }
 
 #[cfg(test)]
 mod tests {
 	use super::*;
 
-	#[test]
-	fn round_trips_a_session() {
-		let dir = std::env::temp_dir().join(format!(
-			"harness-session-test-{}-{}",
+	fn temp_dir(name: &str) -> PathBuf {
+		std::env::temp_dir().join(format!(
+			"harness-session-{name}-{}-{}",
 			std::process::id(),
-			std::time::SystemTime::now()
-				.duration_since(std::time::UNIX_EPOCH)
+			SystemTime::now()
+				.duration_since(UNIX_EPOCH)
 				.unwrap()
 				.as_nanos()
-		));
-		assert_eq!(load(&dir), None);
-		let session = SessionData {
-			workspace: Some("C:\\work\\demo".into()),
+		))
+	}
+
+	fn sample(workspace: &str, text: &str) -> SessionData {
+		let conversation = vec![
+			ProviderMessage::User {
+				content: text.into(),
+			},
+			ProviderMessage::Assistant {
+				content: "hi".into(),
+				tool_calls: Vec::new(),
+			},
+		];
+		SessionData {
+			id: new_id(),
+			workspace: Some(workspace.into()),
+			title: title_from_messages(&conversation),
 			selected_provider: Some("Local".into()),
 			selected_model: "model-b".into(),
-			conversation: vec![
-				ProviderMessage::User {
-					content: "hello".into(),
-				},
-				ProviderMessage::Assistant {
-					content: "hi".into(),
-					tool_calls: Vec::new(),
-				},
-			],
+			conversation,
 			proposals: Vec::new(),
-		};
-		save(&dir, &session).unwrap();
-		assert_eq!(load(&dir), Some(session));
-		// A corrupt file reads as no session rather than failing.
-		std::fs::write(path(&dir), "{ not json").unwrap();
-		assert_eq!(load(&dir), None);
-		// An old session file without the provider fields still parses.
-		std::fs::write(path(&dir), r#"{"provider":"Mock"}"#).unwrap();
-		assert_eq!(load(&dir).unwrap().selected_provider, None);
+			updated_at: 42,
+		}
+	}
+
+	#[test]
+	fn round_trips_sessions_and_the_folder_index() {
+		let dir = temp_dir("roundtrip");
+		assert_eq!(load_all(&dir), LoadedSessions::default());
+		let first = sample("C:\\work\\alpha", "alpha の作業");
+		let second = sample("D:\\work\\beta", "beta の作業");
+		let sessions = vec![second.clone(), first.clone()];
+		save_all(&dir, &sessions, Some(&second.id)).unwrap();
+
+		let loaded = load_all(&dir);
+		assert_eq!(loaded.active.as_deref(), Some(second.id.as_str()));
+		assert_eq!(loaded.sessions, sessions);
+
+		// The index saves each session's folder mapping.
+		let index_text = std::fs::read_to_string(index_path(&dir)).unwrap();
+		let index: SessionIndex = serde_json::from_str(&index_text).unwrap();
+		assert_eq!(index.sessions.len(), 2);
+		assert_eq!(
+			index.sessions[0].workspace.as_deref(),
+			Some("D:\\work\\beta")
+		);
+		assert_eq!(index.sessions[1].title, "alpha の作業");
+		assert!(session_path(&dir, &first.id).is_file());
 		let _ = std::fs::remove_dir_all(&dir);
+	}
+
+	#[test]
+	fn migrates_a_legacy_session_file() {
+		let dir = temp_dir("legacy");
+		std::fs::create_dir_all(&dir).unwrap();
+		let legacy = r#"{
+			"workspace": "C:\\work\\old",
+			"selected_provider": null,
+			"selected_model": "",
+			"conversation": [{"User": {"content": "古い会話の最初のメッセージ"}}],
+			"proposals": []
+		}"#;
+		std::fs::write(dir.join(LEGACY_FILE), legacy).unwrap();
+
+		let loaded = load_all(&dir);
+		assert_eq!(loaded.sessions.len(), 1);
+		let session = &loaded.sessions[0];
+		assert_eq!(session.workspace.as_deref(), Some("C:\\work\\old"));
+		assert_eq!(session.title, "古い会話の最初のメッセージ");
+		assert_eq!(loaded.active.as_deref(), Some(session.id.as_str()));
+		// The migrated layout is written, and the second load reads it.
+		assert!(index_path(&dir).is_file());
+		assert!(session_path(&dir, &session.id).is_file());
+		let again = load_all(&dir);
+		assert_eq!(again.active, loaded.active);
+		assert_eq!(again.sessions[0].id, session.id);
+		let _ = std::fs::remove_dir_all(&dir);
+	}
+
+	#[test]
+	fn rejects_unsafe_ids_and_corrupt_files() {
+		let dir = temp_dir("corrupt");
+		let mut bad = sample("C:\\work\\alpha", "x");
+		bad.id = "../escape".into();
+		assert!(save_one(&dir, &bad).is_err());
+		std::fs::create_dir_all(sessions_dir(&dir)).unwrap();
+		std::fs::write(index_path(&dir), "not json").unwrap();
+		assert_eq!(load_all(&dir), LoadedSessions::default());
+		std::fs::write(
+			index_path(&dir),
+			r#"{"active":null,"sessions":[{"id":"s-1","workspace":"C:\\w","title":"t"}]}"#,
+		)
+		.unwrap();
+		std::fs::write(session_path(&dir, "s-1"), "not json").unwrap();
+		assert_eq!(load_all(&dir), LoadedSessions::default());
+		let _ = std::fs::remove_dir_all(&dir);
+	}
+
+	#[test]
+	fn titles_come_from_the_first_user_message() {
+		assert_eq!(title_from_messages(&[]), DEFAULT_TITLE);
+		let messages = vec![
+			ProviderMessage::Assistant {
+				content: "hi".into(),
+				tool_calls: Vec::new(),
+			},
+			ProviderMessage::User {
+				content: "  hello\n  world  ".into(),
+			},
+		];
+		assert_eq!(title_from_messages(&messages), "hello world");
+		let long = "あ".repeat(40);
+		let title = title_from_messages(&[ProviderMessage::User { content: long }]);
+		assert_eq!(title.chars().count(), TITLE_MAX_CHARS + 1);
+		assert!(title.ends_with('…'));
+		assert_ne!(new_id(), new_id());
 	}
 }

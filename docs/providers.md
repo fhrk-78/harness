@@ -16,7 +16,7 @@ pub struct ProviderProfile {
 }
 ```
 
-`providers.json` の旧形式（`api` なし）は `serde(default)` で `ChatCompletions` になる。プロファイルは `data_dir()/providers.json` に保存される（`providers::load` / `providers::save`）。`data_dir()` が `None` のヘッドレステストでは保存されない。
+`providers.json` の旧形式（`api` なし）は `serde(default)` で `ChatCompletions` になる。プロファイルはデータディレクトリ `~/.fhrk78-harness`（Windows は `%USERPROFILE%\.fhrk78-harness`）直下の `providers.json` に保存される（`providers::load` / `providers::save`）。`data_dir()` が `None` のヘッドレステストでは保存されない。データディレクトリの詳細は [architecture.md](architecture.md) の「セッションの永続化」を参照。
 
 ## 登録・編集・削除
 
@@ -47,9 +47,9 @@ pub struct ProviderProfile {
 
 - `Controller` は `profiles: Signal<Vec<ProviderProfile>>`、`selected_provider: Signal<Option<String>>`（`None` = 組み込み Mock）、`selected_model: Signal<String>`、`editing_provider: Signal<Option<String>>`、`confirm_delete: Signal<Option<String>>`、`new_api: Signal<ApiFlavor>` を持つ
 - `ProviderProfile::resolve_model(preferred)` は、そのプロバイダが `preferred` を持つならそれを、なければ先頭のモデルを返す。プロバイダ切替時に直前のモデルが使えなければ先頭にフォールバックする
-- 選択中のプロバイダとモデルは `名前 / モデル` としてサイドバーに表示する
+- 選択中のプロバイダとモデルは設定ダイアログの「プロバイダー」タブに `名前 / モデル` として表示する
 - 送信時: `Controller::active_provider` が選択プロファイル + `selected_model` から `ProviderConfig { base_url, api_key, model }` を作り、`profile.api` に応じて `agent::openai::OpenAiProvider`（Chat Completions）か `agent::responses::ResponsesProvider`（Responses API）を返す。Mock 選択時は `MockProvider`
-- 選択中プロバイダ・モデルは `session.json` に保存し、起動時に復元する。プロファイルが存在しなければ Mock にフォールバックし、モデルも `resolve_model` で補正する
+- 選択中プロバイダ・モデルは各セッションの `sessions/<id>.json` に保存し、セッション選択・起動時に復元する。プロファイルが存在しなければ Mock にフォールバックし、モデルも `resolve_model` で補正する
 
 ## API 仕様
 
@@ -97,7 +97,7 @@ nsh run
 ## セキュリティ上の注意
 
 - 登録内容（トークンを含む）は `providers.json` に**平文**で保存される（ローカル PC 前提。OS の資格情報ストアは未使用）
-- トークンはログ・会話・`session.json` には書き出さない
+- トークンはログ・会話・セッションファイル（`sessions/*.json`）には書き出さない
 - 既定の選択は Mock（`selected_provider = None`）なので、環境変数に `OPENAI_API_KEY` があっても Mock 前提の既存テストは影響を受けない
 
 ## ダイアログ UI の実装メモ

@@ -309,6 +309,69 @@ test("stopping while awaiting approval rejects the proposal", async () => {
   }
 });
 
+test("lists sessions in the sidebar and switches folders and sessions", async () => {
+  const dirA = makeWorkspace("sessions-a");
+  const dirB = makeWorkspace("sessions-b");
+  await mkdir(dirA, { recursive: true });
+  await mkdir(dirB, { recursive: true });
+  const folderA = dirA.split("/").pop()!;
+  const folderB = dirB.split("/").pop()!;
+  try {
+    const app = await open(".", WINDOW);
+    expect(app.texts()).toContain("まだセッションがありません");
+
+    // Opening a workspace creates a session linked to that folder.
+    await app.type("id:workspace-input", dirA);
+    await app.submit("id:workspace-input");
+    await app.waitFor("id:session-0");
+    expect(app.texts()).toContain("新しい会話");
+    expect(app.texts()).toContain(folderA);
+
+    // The first user message becomes the sidebar title.
+    await app.type("id:message-input", "hello.txt を作成して");
+    await app.press("id:send");
+    await app.waitFor("id:approve");
+    await app.waitUntil(() => app.texts().includes("hello.txt を作成して"));
+    expect(app.texts()).toContain("承認して適用");
+
+    // A new conversation creates a second session in the same folder.
+    await app.press("id:new-conversation");
+    await app.waitFor("text:メッセージを入力して、エージェントに依頼してください。");
+    await app.waitFor("id:session-1");
+    expect(app.texts()).toContain("承認待ちの変更はありません。");
+
+    await app.type("id:message-input", "コマンドを実行して");
+    await app.press("id:send");
+    await app.waitFor("id:approve");
+    await app.waitUntil(() => app.texts().includes("コマンドを実行して"));
+    expect(app.texts()).toContain("承認して実行");
+
+    // Selecting the older session restores its proposal and workspace.
+    await app.press("id:session-1");
+    await app.waitUntil(() => app.texts().includes("承認して適用"));
+    expect(app.texts().some((t) => t.includes("承認して実行"))).toBe(false);
+
+    // Opening another folder creates a session for it; reopening the first
+    // folder reuses its existing session.
+    await app.clear("id:workspace-input");
+    await app.type("id:workspace-input", dirB);
+    await app.submit("id:workspace-input");
+    await app.waitFor("text:承認待ちの変更はありません。");
+    expect(app.texts()).toContain(folderB);
+    expect(app.texts()).toContain("新しい会話");
+
+    await app.clear("id:workspace-input");
+    await app.type("id:workspace-input", dirA);
+    await app.submit("id:workspace-input");
+    await app.waitFor("id:approve");
+    await app.waitUntil(() => app.texts().includes("承認して実行"));
+    expect(app.texts()).toContain(folderA);
+  } finally {
+    await removeWorkspace(dirA);
+    await removeWorkspace(dirB);
+  }
+});
+
 test("new conversation clears the thread and proposals", async () => {
   const dir = makeWorkspace("new");
   await mkdir(dir, { recursive: true });

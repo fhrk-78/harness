@@ -139,6 +139,88 @@ pub(super) fn sidebar(ctrl: &Controller) -> impl IntoElement {
 								}
 							})),
 					)
+					// Sessions
+					.child(
+						view()
+							.flex_col()
+							.gap_2()
+							.child(label(Tabler::Messages, "セッション"))
+							.child(dynamic({
+								let ctrl = ctrl.clone();
+								move || {
+									let sessions = ctrl.sessions.get();
+									let active = ctrl.active_session.get();
+									let mut column = view().flex_col().gap_1();
+									if sessions.is_empty() {
+										return column.child(
+											text("まだセッションがありません")
+												.text_size(px(12.0))
+												.text_color(move || theme().muted_foreground),
+										);
+									}
+									for (index, session) in sessions.into_iter().enumerate() {
+										let selected =
+											active.as_deref() == Some(session.id.as_str());
+										let click_ctrl = ctrl.clone();
+										let id = session.id.clone();
+										let folder = session
+											.workspace
+											.as_deref()
+											.map(folder_name)
+											.unwrap_or_else(|| "フォルダ未選択".into());
+										column = column.child(
+											button()
+												.test_id(&format!("session-{index}"))
+												.w_full()
+												.flex_col()
+												.items_start()
+												.gap_1()
+												.px_3()
+												.py_2()
+												.rounded_md()
+												.border_1()
+												.border_color(move || theme().border)
+												.bg(move || {
+													if selected {
+														theme().primary
+													} else {
+														theme().card
+													}
+												})
+												.on_press(move || click_ctrl.select_session(&id))
+												.child(
+													text(session.title)
+														.w_full()
+														.truncate()
+														.text_size(px(12.0))
+														.font_weight(FontWeight::SEMIBOLD)
+														.text_color(move || {
+															if selected {
+																theme().primary_foreground
+															} else {
+																theme().foreground
+															}
+														}),
+												)
+												.child(
+													text(folder)
+														.w_full()
+														.truncate()
+														.text_size(px(11.0))
+														.text_color(move || {
+															if selected {
+																theme().primary_foreground
+															} else {
+																theme().muted_foreground
+															}
+														}),
+												),
+										);
+									}
+									column
+								}
+							})),
+					)
 					// Status
 					.child(
 						view()
@@ -201,4 +283,18 @@ pub(super) fn sidebar(ctrl: &Controller) -> impl IntoElement {
 						})),
 				),
 		)
+}
+
+/// The last path component of a workspace path for the session rows.
+fn folder_name(path: &str) -> String {
+	let path = display_path(path);
+	let name = path
+		.rsplit(['\\', '/'])
+		.find(|part| !part.is_empty())
+		.unwrap_or("");
+	if name.is_empty() {
+		path
+	} else {
+		name.to_string()
+	}
 }

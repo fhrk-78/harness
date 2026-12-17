@@ -5,6 +5,7 @@
   "build": 1,
   "rust": ".",
   "root": "App",
+  "dataDir": "${homeDir}/.fhrk78-harness",
   "dependencies": {
     "nsh-icon": "^0.2.5",
     "nsh-icon-tabler": "^0.2.5"

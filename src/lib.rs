@@ -10,8 +10,11 @@
 mod agent;
 mod providers;
 mod session;
+pub mod storage;
 mod ui;
 mod workspace;
+
+pub use storage::default_data_dir;
 
 use nsh_core::element::desktop::window as app_window;
 use nsh_core::prelude::*;

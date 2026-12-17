@@ -9,7 +9,7 @@ src/
   ui/
     mod.rs              # shell（サイドバー + チャット + レビュー + ダイアログ）と main_pane
     controller.rs       # Controller（シグナル状態、セッション/プロバイダ/ツール/承認フロー）
-    sidebar.rs          # サイドバー（ワークスペース入力、状態、下部に固定した設定ボタン）
+    sidebar.rs          # サイドバー（ワークスペース入力、セッション一覧、状態、下部に固定した設定ボタン）
     settings_dialog.rs  # 設定モーダル（全般タブ・プロバイダータブ。プロバイダ一覧/モデル切替/登録ボタンはここ）
     chat.rs             # チャット欄（スレッド、メッセージ描画、コンポーザー、送信/停止の切替）
     review.rs           # レビューペイン（DiffView / コマンド提案、承認・拒否、履歴）
@@ -20,9 +20,10 @@ src/
     mock.rs             # 決定論的 MockProvider（テスト・デモ用）
     openai.rs           # OpenAI 互換 Chat Completions アダプタ（ureq + SSE パース、tool_specs、/models 取得）
     responses.rs        # OpenAI 互換 Responses API アダプタ（/responses、SSE イベントの蓄積）
+  storage.rs            # 半永続保存ディレクトリ `~/.fhrk78-harness` の解決（main.rs 用、NSH 非依存）
   providers.rs          # ProviderProfile の登録・検証・providers.json 保存、環境変数シード（NSH 非依存）
   workspace.rs          # パス検証、読み書き、ChangeProposal、適用・競合検出、コマンド実行（NSH 非依存）
-  session.rs            # セッションの保存・復元（data_dir/session.json、NSH 非依存）
+  session.rs            # セッションの保存・復元（sessions/index.json + sessions/<id>.json、旧 session.json 移行、NSH 非依存）
 App.test.tsx            # ヘッドレステスト（nsh test）
 docs/                   # このドキュメント群
 AGENTS.md               # エージェント向けの入口（読むべき docs の案内）
@@ -30,7 +31,7 @@ AGENTS.md               # エージェント向けの入口（読むべき docs 
 
 ## 依存の向きと可視性
 
-- `agent/`・`providers.rs`・`workspace.rs`・`session.rs` は NSH UI に依存させない（`cargo test` で検証するため）
+- `agent/`・`storage.rs`・`providers.rs`・`workspace.rs`・`session.rs` は NSH UI に依存させない（`cargo test` で検証するため）
 - `ui/controller.rs` は状態とアクションだけを持ち、NSH のウィジェット（`button` / `input` / `diff_view` など）は描画しない。各 view モジュールは `Controller` のシグナルを読み、`pub(super)` のアクションメソッドを呼ぶ
 - `Controller` のフィールドと UI から使うメソッドは `pub(super)`（`ui` サブツリー内で共有）、`Controller::new` と `ui::shell` は `pub(crate)`（`lib.rs` から利用）
 - UI（`src/ui/`）は `Controller` 経由で状態を更新し、プロバイダ固有の型を持ち込まない
@@ -63,8 +64,37 @@ UI とコアは `AgentProvider` trait と共通イベント（`TextDelta` / `Too
 
 ## セッションの永続化
 
-- `session.json`（`data_dir()` 配下）にワークスペース、選択プロバイダ、選択モデル、会話、提案と承認履歴を保存する
-- 起動時にワークスペースが存在すれば復元する。承認待ちが残っていれば「承認待ち」状態で復帰する
-- 保存タイミング: 送信、ターン完了/エラー/ツール呼び出し、承認・拒否、停止、新しい会話、ワークスペースを開く、プロバイダ選択・モデル選択
-- ヘッドレスの `data_dir()` は `None` なのでテストには影響しない
+### 半永続保存ディレクトリ
+
+保存先は **`~/.fhrk78-harness`**（Windows では `%USERPROFILE%\.fhrk78-harness`）に固定する。
+
+- `nsh.json` の `"dataDir": "${homeDir}/.fhrk78-harness"` が `nsh run` / パッケージ版の `data_dir()` を決める
+- `cargo run`（`src/main.rs`）は同じパスを `storage::default_data_dir()`（`USERPROFILE` / `HOME` + `.fhrk78-harness`）で `AppOptions::data_dir` に渡す
+- ヘッドレステストの `data_dir()` は `None` で、このディレクトリには触れない
+
+レイアウト:
+
+```
+~/.fhrk78-harness/
+  providers.json              # 登録プロバイダ設定（providers.rs）
+  sessions/
+    index.json                # active なセッションIDと全セッションの対応表
+    <session-id>.json         # 各セッションの会話・提案・選択プロバイダ/モデル
+  session.json                # 旧形式（初回起動時に自動移行。以後は使わない）
+```
+
+### セッションとフォルダの対応
+
+- `sessions/index.json` は `{ active, sessions: [{ id, workspace, title, updated_at }] }`。`id` → ワークスペースフォルダの対応（と表示用タイトル）を保存する
+- `sessions/<session-id>.json` は `SessionData`（`id`, `workspace`, `title`, `selected_provider`, `selected_model`, `conversation`, `proposals`, `updated_at`）
+- 旧 `session.json` が残っていて `sessions/index.json` が無い場合、`session::load_all` が1セッションとして新レイアウトに移行して書き出す
+- セッションIDは `s-<millis hex>-<sequence hex>`。ファイル名に使うため英数字・`-`・`_` のみ許可し、それ以外は拒否する
+- `Controller` は `sessions: Signal<Vec<SessionMeta>>`（サイドバー表示用、新しい順）、`active_session: Signal<Option<String>>`、全セッションの `store: Rc<RefCell<Vec<SessionData>>>` を持つ
+- アクティブなセッションのライブ状態は従来どおり信号（workspace / conversation / proposals / selected_provider / selected_model）に置き、`save_session()` でストアへ同期して `sessions/<active>.json` と `sessions/index.json` を書き、`sessions` シグナルを更新する
+- 起動時: 保存された `active` セッションのワークスペースが存在すれば復元する。承認待ち（または実行中）の提案が残っていれば `busy` を立てて復帰する
+- ワークスペースを開く（`open_workspace`）: そのフォルダに紐づく既存セッションがあればそれを選択し、無ければ新しいセッションを作って先頭に追加する
+- 「新しい会話」（`new_conversation`）: 現在のセッションを保存してから、同じワークスペースに紐づく空の新セッションを先頭に追加して選択する（現在のセッションが空なら何もしない）
+- セッション選択（`select_session`）: ワークスペースが存在することを確認してアクティブを切り替え、そのセッションのワークスペース・選択プロバイダ/モデル・会話・提案を復元する。プロバイダが削除済みなら Mock にフォールバックする
+- タイトルは最初のユーザーメッセージから生成する（空白をまとめ、28文字で切り詰めて `…`）。まだ無ければ「新しい会話」のまま
+- 保存タイミング: 送信、ターン完了/エラー/ツール呼び出し、承認・拒否、停止、新しい会話、ワークスペースを開く、セッション選択、プロバイダ選択・モデル選択、プロバイダ登録/削除
 - プロバイダ設定は別ファイル `providers.json`（[providers.md](providers.md) 参照）

@@ -6,7 +6,7 @@ UI を変更する際の作業手順・デザインの基準・コードレシ�
 
 `src/ui/mod.rs` の `shell(ctrl)` が全体を組み立てる。
 
-- **左サイドバー**（`sidebar.rs`）: 上部のスクロール領域にワークスペース入力と状態、**一番下に固定した「設定」ボタン**（`open-settings-dialog`）。プロバイダ系の設定は置かない
+- **左サイドバー**（`sidebar.rs`）: 上部のスクロール領域にワークスペース入力・**セッション一覧**・状態、**一番下に固定した「設定」ボタン**（`open-settings-dialog`）。プロバイダ系の設定は置かない
 - **中央チャット欄**（`chat.rs`）: スレッド（自動スクロール）、メッセージ描画、コンポーザー、送信/停止ボタン
 - **右レビューペイン**（`review.rs`）: 最初の `Pending` 提案（ファイル差分は `DiffView`、コマンドは `$ command`）、承認/拒否ボタン、決定済み提案の履歴
 - **設定モーダル**（`settings_dialog.rs`）: サイドバー下部の設定ボタンで開く。「全般」タブ（`settings-tab-general`、現在は空で「全般の設定はまだありません。」を表示）と「プロバイダー」タブ（`settings-tab-providers`、プロバイダ一覧・選択中プロバイダのサマリー・モデル切替・「プロバイダを登録」ボタン）を切り替える。閉じるは `close-settings-dialog`
@@ -15,6 +15,8 @@ UI を変更する際の作業手順・デザインの基準・コードレシ�
 ### 各領域の挙動
 
 - ワークスペース: `workspace-input` にパスを直接入力して **Enter**（`on_submit`）で適用する。「開く」ボタンは無い。右のフォルダアイコン（`pick-folder`）はシステムのフォルダ選択ダイアログを開く
+- セッション一覧: サイドバーの「セッション」セクションに `session-{index}`（0始まり、新しい順）の行を並べる。各行はタイトル（最初のユーザーメッセージ由来、無ければ「新しい会話」）とワークスペースのフォルダ名を表示し、選択中は primary 背景＋primary_foreground、非選択は card 背景＋border＋foreground。クリックで `select_session(id)` がそのセッションのワークスペース・会話・提案・プロバイダ/モデルを復元する。セッションが無いときは「まだセッションがありません」
+- セッションの作成・切替: ワークスペースを開くと、そのフォルダに紐づく既存セッションがあればそれを開き、無ければ新しいセッションを作る（`session-0` として先頭に追加）。チャットヘッダーの「新しい会話」（`new-conversation`）は同じフォルダに新しい空セッションを作る（現在のセッションが空なら何もしない）
 - 設定: サイドバー下部の `open-settings-dialog` で設定モーダルを開く。`open_settings()` は毎回「全般」タブから開き、`settings_tab` シグナルでタブを切り替える。モーダルは他と同じく `modal_frame` を使い、フェードイン・背景ブラー・中央寄せ。パネルは `test_id("settings-dialog")`、幅 560・高さ 520 で、コンテンツ領域はスクロール可能
 - プロバイダ（「プロバイダー」タブ内）: 組み込み Mock（`provider-mock`）と登録プロファイル（`provider-profile-{index}`）を並べる。各行の鉛筆ボタン（`edit-provider-{index}`）で編集モーダルを開く
 - モデル（「プロバイダー」タブ内）: 選択中プロファイルの `models` を `model-{index}` ボタンで並べ、クリックで切替。Mock 選択時は非表示。選択中は `名前 / モデル` とベース URL・API 種別を表示
@@ -53,5 +55,5 @@ labeled_icon(Tabler::X, "閉じる").size(px(16.0))
 
 - `icon()` は周囲の文字色を継承する。ボタン内でラベルだけに色を付けるとアイコンが別色になるため、`icon_label` か親の `.text_color(...)` でまとめて指定する
 - アイコンはテキストノードを増やさないので、`App.test.tsx` の `text:` セレクタや `texts()` には影響しない
-- 現在の使用箇所: サイドバー見出し（Robot / FolderOpen / Activity）と設定ボタン（Settings）、設定ダイアログのタブ（Adjustments / Plug）と見出し・閉じる（Settings / X）、プロバイダボタン（Flask / Api）、モデル見出し（Cpu）、プロバイダ一覧の編集（Pencil）、フォルダ選択・送信・停止・新しい会話、チャット見出し（MessageDots）、レビュー見出し（FileDiff）、承認（Check）・拒否（X）、API 種類（Messages / Sparkles）、モデル取得（Refresh / Loader2）、削除（Trash）、削除確認（AlertTriangle）、ツール呼び出しカード、履歴（History）
+- 現在の使用箇所: サイドバー見出し（Robot / FolderOpen / Messages / Activity）と設定ボタン（Settings）、設定ダイアログのタブ（Adjustments / Plug）と見出し・閉じる（Settings / X）、プロバイダボタン（Flask / Api）、モデル見出し（Cpu）、プロバイダ一覧の編集（Pencil）、フォルダ選択・送信・停止・新しい会話、チャット見出し（MessageDots）、レビュー見出し（FileDiff）、承認（Check）・拒否（X）、API 種類（Messages / Sparkles）、モデル取得（Refresh / Loader2）、削除（Trash）、削除確認（AlertTriangle）、ツール呼び出しカード、履歴（History）
 - テスト用の `test_id` 一覧は [testing.md](testing.md) を参照

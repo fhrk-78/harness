@@ -18,6 +18,7 @@ fn main() -> impl std::process::Termination {
 			title: "fhrk-78/harness".to_owned(),
 			#[cfg(any(target_os = "linux", target_os = "windows"))]
 			app_id: "dev.hapichan.harness".to_owned(),
+			data_dir: fhrk78_harness::default_data_dir(),
 			size: (1280, 800),
 			..Default::default()
 		},
