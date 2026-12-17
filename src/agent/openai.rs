@@ -255,6 +255,80 @@ fn stream_openai(
 	Ok(())
 }
 
+/// Fetches the model ids an OpenAI-compatible endpoint lists at
+/// `GET {base_url}/models`.
+pub fn fetch_models(base_url: &str, api_key: &str) -> Result<Vec<String>, String> {
+	let base = base_url.trim().trim_end_matches('/');
+	if base.is_empty() {
+		return Err("ベースURLを入力してください".into());
+	}
+	let url = format!("{base}/models");
+	let agent: ureq::Agent = ureq::Agent::config_builder()
+		.http_status_as_error(false)
+		.timeout_global(Some(Duration::from_secs(30)))
+		.timeout_connect(Some(Duration::from_secs(15)))
+		.build()
+		.into();
+	let mut request = agent.get(&url).header("Accept", "application/json");
+	let token = api_key.trim();
+	if !token.is_empty() {
+		request = request.header("Authorization", &format!("Bearer {token}"));
+	}
+	let mut response = request
+		.call()
+		.map_err(|error| format!("モデル一覧を取得できません: {error}"))?;
+	let status = response.status();
+	let text = response.body_mut().read_to_string().unwrap_or_default();
+	if !status.is_success() {
+		let message = serde_json::from_str::<Value>(&text)
+			.ok()
+			.and_then(|value| {
+				value
+					.pointer("/error/message")
+					.and_then(|message| message.as_str())
+					.map(str::to_owned)
+			})
+			.unwrap_or_else(|| text.chars().take(200).collect());
+		return Err(format!(
+			"モデル一覧を取得できません (HTTP {status}): {message}"
+		));
+	}
+	parse_models_response(&text)
+}
+
+/// Parses an OpenAI-compatible `GET /models` response
+/// (`{ "data": [{ "id": "…" }] }`; also accepts `models[].id` / `name`),
+/// returning the ids sorted and deduplicated.
+pub fn parse_models_response(text: &str) -> Result<Vec<String>, String> {
+	let value: Value = serde_json::from_str(text)
+		.map_err(|error| format!("モデル一覧の応答が不正です: {error}"))?;
+	let list = value
+		.get("data")
+		.and_then(|data| data.as_array())
+		.or_else(|| value.get("models").and_then(|models| models.as_array()))
+		.ok_or_else(|| "モデル一覧の応答に data がありません".to_string())?;
+	let mut models = Vec::new();
+	for item in list {
+		let id = item
+			.as_str()
+			.map(str::to_owned)
+			.or_else(|| item.get("id").and_then(|id| id.as_str()).map(str::to_owned))
+			.or_else(|| {
+				item.get("name")
+					.and_then(|name| name.as_str())
+					.map(str::to_owned)
+			});
+		if let Some(id) = id {
+			let id = id.trim().to_string();
+			if !id.is_empty() && !models.contains(&id) {
+				models.push(id);
+			}
+		}
+	}
+	models.sort();
+	Ok(models)
+}
+
 /// Accumulates the deltas of a streaming Chat Completions response.
 #[derive(Debug, Default)]
 pub struct StreamAccumulator {
@@ -458,6 +532,48 @@ mod tests {
 			other => panic!("expected tool calls, got {other:?}"),
 		}
 		assert_eq!(events.len(), 3);
+	}
+
+	#[test]
+	fn parses_models_lists_sorted_and_deduplicated() {
+		let text =
+			r#"{"object":"list","data":[{"id":"model-b"},{"id":"model-a"},{"id":"model-b"}]}"#;
+		assert_eq!(
+			parse_models_response(text).unwrap(),
+			vec!["model-a", "model-b"]
+		);
+		let alt = r#"{"models":[{"name":"m2"},{"id":"m1"}]}"#;
+		assert_eq!(parse_models_response(alt).unwrap(), vec!["m1", "m2"]);
+		assert!(parse_models_response("{}").is_err());
+		assert!(parse_models_response("not json").is_err());
+	}
+
+	#[test]
+	fn fetches_models_from_a_local_compatible_server() {
+		use std::io::{Read, Write};
+		use std::net::TcpListener;
+
+		let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+		let addr = listener.local_addr().unwrap();
+		let server = std::thread::spawn(move || {
+			let (mut stream, _) = listener.accept().unwrap();
+			let mut buffer = [0u8; 4096];
+			let n = stream.read(&mut buffer).unwrap();
+			let request = String::from_utf8_lossy(&buffer[..n]).into_owned();
+			assert!(request.starts_with("GET /v1/models HTTP/1.1"), "{request}");
+			assert!(request.contains("Bearer test-key"), "{request}");
+			let body = r#"{"object":"list","data":[{"id":"model-b"},{"id":"model-a"}]}"#;
+			write!(
+				stream,
+				"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+				body.len(),
+				body
+			)
+			.unwrap();
+		});
+		let models = fetch_models(&format!("http://{addr}/v1/"), "test-key").unwrap();
+		server.join().unwrap();
+		assert_eq!(models, vec!["model-a", "model-b"]);
 	}
 
 	#[test]

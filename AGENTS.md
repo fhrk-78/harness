@@ -51,6 +51,8 @@ cargo run          # Win32 バックエンドで直接起動
 - 状態: `Controller` は `profiles: Signal<Vec<ProviderProfile>>`、`selected_provider: Signal<Option<String>>`（`None` = 組み込み Mock）、`selected_model: Signal<String>` を持つ
 - モデル解決: `ProviderProfile::resolve_model(preferred)` は、そのプロバイダが `preferred` を持つならそれを、なければ先頭のモデルを返す。プロバイダ切替時に直前のモデルが使えなければ先頭にフォールバックする
 - 送信時: `Controller::active_provider` が選択プロファイル + `selected_model` から `ProviderConfig { base_url, api_key, model }` を作り、`OpenAiProvider` か `MockProvider` を返す
+- モデル自動取得: 登録ダイアログの「モデルを取得」（`fetch-models`）→ `Controller::fetch_models` がバックグラウンドスレッドで `agent::openai::fetch_models(base_url, token)` を呼ぶ。`GET {base_url}/models` の `data[].id`（`models[].id` / `name` も可）をソート・重複除去してモデル名欄へカンマ区切りで反映。取得中は `fetching_models` シグナルで「取得中…」表示、エラーはダイアログ内に表示
+- **API 仕様**: `agent/openai.rs` は Chat Completions API（`/chat/completions` + SSE）のアダプタであり、OpenAI Responses API（`/responses`）ではない。モデル一覧だけ `GET /models` を使う
 - 永続化: `session.json` に `selected_provider` と `selected_model` を保存。起動時にプロファイルが存在しなければ Mock にフォールバックし、モデルも `resolve_model` で補正する
 - トークンは `providers.json` に平文で保存される（ローカル PC 前提）。ログ・会話・`session.json` には書き出さない
 
@@ -158,15 +160,15 @@ labeled_icon(Tabler::X, "閉じる").size(px(16.0))
 
 ## テスト方針
 
-- `cargo test`: `workspace.rs`（パス検証・適用・競合・拒否、コマンド実行・タイムアウト）、`agent::openai`（SSE チャンク解析・ツール呼び出し断片の結合・ローカル互換サーバーとのストリーミング）、`providers.rs`（モデル文字列パース・フォーム検証・upsert/remove・resolve_model・保存/復元）、`session.rs`（保存・復元・旧形式/破損ファイル）
+- `cargo test`: `workspace.rs`（パス検証・適用・競合・拒否、コマンド実行・タイムアウト）、`agent::openai`（SSE チャンク解析・ツール呼び出し断片の結合・ローカル互換サーバーとのストリーミング・`/models` の解析と取得）、`providers.rs`（モデル文字列パース・フォーム検証・upsert/remove・resolve_model・保存/復元）、`session.rs`（保存・復元・旧形式/破損ファイル）
 - `App.test.tsx`: Mock プロバイダを選び、一時フォルダをワークスペースとして開き、送信 → ストリーミング表示 → 差分表示 → 承認でファイル反映 / 拒否で未反映、コマンドの承認・拒否、プロバイダ登録とモデル切替、停止、新しい会話、を検証
 - UI 要素には `test_id` を付け、テストは `id:` セレクタで操作する
   - ワークスペース: `workspace-input`（パスを直接編集し Enter = `on_submit` で適用。「開く」ボタンは無い）、`pick-folder`（フォルダ選択ダイアログ）
   - プロバイダ: `provider-mock`（組み込み Mock）、`provider-profile-{index}`（登録プロファイル、0始まり）、`delete-provider-{index}`、`model-{index}`（選択中プロファイルのモデル）
-  - 登録ダイアログ: 開く `open-register-dialog`、閉じる `close-register-dialog` / `cancel-register-provider`、フィールド `provider-name-input`, `provider-base-url-input`, `provider-token-input`, `provider-models-input`、登録 `register-provider`
+  - 登録ダイアログ: 開く `open-register-dialog`、閉じる `close-register-dialog` / `cancel-register-provider`、フィールド `provider-name-input`, `provider-base-url-input`, `provider-token-input`, `provider-models-input`、モデル取得 `fetch-models`、登録 `register-provider`
   - チャット/レビュー: `message-input`, `send`, `stop`, `new-conversation`, `approve`, `reject`
 - コンポーザーの送信/停止は `busy` シグナルで排他切替: `busy == false` のときだけ `send`、`busy == true`（応答待ち・承認待ち・コマンド実行中）のときだけ `stop` が描画される。テストで両方が同時に出ていないことを確認している
-- プロバイダ登録画面は `Controller::show_register` で開閉するモーダル（`register_dialog`）。`when(show_register, ...)` を App ルートの子に置き、`dialog().label("プロバイダを登録")` の子に `w(window().width)` / `h(window().height)` のフルサイズ view（半透明背景 `rgba(0x00000073)`、`flex_col + items_center + justify_center`、`on_press(|| {})` で背面のクリックを遮る）を置き、その中央にパネル（`test_id("register-dialog")`, 幅 460）を入れる
+- プロバイダ登録画面は `Controller::show_register` で開閉するモーダル（`register_dialog`）。`when(show_register, ...)` を App ルートの子に置き、`dialog().label("プロバイダを登録").animation(ModalAnimation::Fade)`（既定のスライドではなくフェードイン）の子に `w(window().width)` / `h(window().height)` のフルサイズ view（半透明背景 `rgba(0x00000073)` + `.backdrop_blur(px(12.0))`、`flex_col + items_center + justify_center`、`on_press(|| {})` で背面のクリックを遮る）を置き、その中央にパネル（`test_id("register-dialog")`, 幅 460）を入れる
   - 注意: `overlay()` や `absolute().inset_0()` を `when` の内側や `dialog()` の外側に置くと、モーダルルート／リージョンの都合で左上 (0,0) に寄る。中央寄せは必ず `dialog()` の子として行い、E2E で `app.layout("id:register-dialog")` がビューポート中央（±4px）にあることを検証している
   - 登録成功で閉じ、検証エラー時は開いたままダイアログ内にエラーを表示する。ダイアログ内の入力はサイドバーから削除済みなので、同じ `test_id` が重複しない
 - Mock プロバイダは決定論的:

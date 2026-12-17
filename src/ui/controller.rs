@@ -29,6 +29,8 @@ pub(crate) struct Controller {
 	pub(super) selected_model: Signal<String>,
 	/// The registration form's fields and whether its dialog is open.
 	pub(super) show_register: Signal<bool>,
+	/// Whether the form is fetching the endpoint's model list.
+	pub(super) fetching_models: Signal<bool>,
 	pub(super) new_name: Signal<String>,
 	pub(super) new_base_url: Signal<String>,
 	pub(super) new_token: Signal<String>,
@@ -63,6 +65,7 @@ impl Controller {
 			selected_provider: signal(None),
 			selected_model: signal(String::new()),
 			show_register: signal(false),
+			fetching_models: signal(false),
 			new_name: signal(String::new()),
 			new_base_url: signal(String::new()),
 			new_token: signal(String::new()),
@@ -176,6 +179,60 @@ impl Controller {
 	pub(super) fn open_register(&self) {
 		self.error.set(None);
 		self.show_register.set(true);
+	}
+
+	/// Fetches the model ids from the form's base URL and token
+	/// (`GET {base_url}/models`) in a worker thread and fills the models
+	/// field with them.
+	pub(super) fn fetch_models(&self) {
+		if self.fetching_models.get_untracked() {
+			return;
+		}
+		let base_url = self.new_base_url.get_untracked().trim().to_string();
+		if base_url.is_empty() {
+			self.error.set(Some("ベースURLを入力してください".into()));
+			return;
+		}
+		if !(base_url.starts_with("http://") || base_url.starts_with("https://")) {
+			self.error.set(Some(
+				"ベースURLは http:// または https:// で始まる必要があります".into(),
+			));
+			return;
+		}
+		let token = self.new_token.get_untracked();
+		self.fetching_models.set(true);
+		self.error.set(None);
+		let (tx, rx) = tokio::sync::oneshot::channel();
+		std::thread::spawn(move || {
+			let result = agent::openai::fetch_models(&base_url, &token);
+			let _ = tx.send(result);
+		});
+		let ctrl = self.clone();
+		let owner = self.owner;
+		owner.run(move || {
+			spawn(async move {
+				let result = rx
+					.await
+					.unwrap_or_else(|_| Err("モデル一覧の取得結果を受け取れませんでした".into()));
+				ctrl.fetching_models.set(false);
+				match result {
+					Ok(models) if models.is_empty() => {
+						if ctrl.show_register.get_untracked() {
+							ctrl.error.set(Some("モデルが見つかりませんでした".into()));
+						}
+					}
+					Ok(models) => {
+						ctrl.new_models.set(models.join(", "));
+						ctrl.error.set(None);
+					}
+					Err(error) => {
+						if ctrl.show_register.get_untracked() {
+							ctrl.error.set(Some(error));
+						}
+					}
+				}
+			});
+		});
 	}
 
 	/// Closes the provider registration dialog.

@@ -142,6 +142,10 @@ test("registers providers and switches models", async () => {
     expect(Math.abs(dialogLayout.x + dialogLayout.width / 2 - WINDOW.width / 2)).toBeLessThan(4);
     expect(Math.abs(dialogLayout.y + dialogLayout.height / 2 - WINDOW.height / 2)).toBeLessThan(4);
   }
+  // Fetching models requires a base URL first.
+  expect(app.texts()).toContain("モデルを取得");
+  await app.press("id:fetch-models");
+  await app.waitFor("text:エラー: ベースURLを入力してください");
   await app.press("id:cancel-register-provider");
   await app.waitUntil(() => !app.shows("id:provider-name-input"));
   expect(app.texts().some((t) => t.includes("Local Test"))).toBe(false);
