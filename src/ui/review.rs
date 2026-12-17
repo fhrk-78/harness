@@ -1,0 +1,218 @@
+//! The right review pane: pending proposals (diffs and commands) with
+//! approve/reject buttons, and the history of decided proposals.
+
+use nsh_base::{DiffLayout, button, diff_view, theme};
+use nsh_core::prelude::*;
+use nsh_icon_tabler::{Tabler, icon};
+
+use crate::workspace::{ChangeProposal, ProposalKind, ProposalStatus};
+
+use super::controller::Controller;
+use super::widgets::{decided_status_text, icon_label, label, proposal_title};
+
+/// The right review pane: the first pending proposal's diff with approve and
+/// reject buttons, and the history of decided proposals.
+pub(super) fn review_pane(ctrl: &Controller) -> impl IntoElement {
+	let ctrl = ctrl.clone();
+	view()
+		.w(px(420.0))
+		.h_full()
+		.flex_col()
+		.flex_shrink_0()
+		.bg(move || theme().card)
+		.border_l_1()
+		.border_color(move || theme().border)
+		.child(
+			view()
+				.px_4()
+				.py_3()
+				.border_b_1()
+				.border_color(move || theme().border)
+				.child(icon_label(
+					Tabler::FileDiff,
+					"変更のレビュー",
+					move || theme().card_foreground,
+				)),
+		)
+		.child(dynamic({
+			let ctrl = ctrl.clone();
+			move || {
+				let proposals = ctrl.proposals.get();
+				let Some(proposal) = proposals
+					.iter()
+					.find(|p| p.status == ProposalStatus::Pending)
+					.cloned()
+				else {
+					if let Some(running) = proposals
+						.iter()
+						.find(|p| p.status == ProposalStatus::Running)
+					{
+						return view().p_4().child(icon_label(
+							Tabler::Loader2,
+							&format!("実行中: {}", proposal_title(&running.kind)),
+							move || theme().muted_foreground,
+						));
+					}
+					return view().p_4().child(icon_label(
+						Tabler::CircleCheck,
+						"承認待ちの変更はありません。",
+						move || theme().muted_foreground,
+					));
+				};
+				let id = proposal.id;
+				let (title, note, approve_label) = match &proposal.kind {
+					ProposalKind::File { path, before, .. } => (
+						path.clone(),
+						if before.is_none() {
+							"新規ファイル"
+						} else {
+							"更新"
+						},
+						"承認して適用",
+					),
+					ProposalKind::Command { .. } => {
+						("コマンド".to_string(), "実行の承認", "承認して実行")
+					}
+				};
+				let body: AnyElement = match &proposal.kind {
+					ProposalKind::File { before, after, .. } => {
+						let old_for_diff = before.clone().unwrap_or_default();
+						let new_for_diff = after.clone();
+						view()
+							.flex_1()
+							.min_h_0()
+							.rounded_md()
+							.border_1()
+							.border_color(move || theme().border)
+							.overflow_hidden()
+							.child(
+								diff_view()
+									.old_value(move || SharedString::from(old_for_diff.clone()))
+									.new_value(move || SharedString::from(new_for_diff.clone()))
+									.layout(DiffLayout::Unified)
+									.flex_1(),
+							)
+							.into_element()
+					}
+					ProposalKind::Command { command } => view()
+						.flex_1()
+						.min_h_0()
+						.flex_row()
+						.items_center()
+						.gap_2()
+						.rounded_md()
+						.border_1()
+						.border_color(move || theme().border)
+						.p_3()
+						.text_color(move || theme().card_foreground)
+						.child(icon(Tabler::Terminal).size(px(16.0)))
+						.child(text(format!("$ {command}")).font_weight(FontWeight::SEMIBOLD))
+						.into_element(),
+				};
+				let proposal_icon = match &proposal.kind {
+					ProposalKind::File { .. } => Tabler::FileDiff,
+					ProposalKind::Command { .. } => Tabler::Terminal,
+				};
+				let approve_ctrl = ctrl.clone();
+				let reject_ctrl = ctrl.clone();
+				view()
+					.flex_1()
+					.flex_col()
+					.gap_2()
+					.p_3()
+					.min_h_0()
+					.child(
+						view()
+							.flex_row()
+							.gap_2()
+							.items_center()
+							.text_color(move || theme().card_foreground)
+							.child(icon(proposal_icon).size(px(16.0)))
+							.child(text(title).font_weight(FontWeight::SEMIBOLD))
+							.child(
+								text(note)
+									.text_size(px(12.0))
+									.text_color(move || theme().muted_foreground),
+							),
+					)
+					.child(body)
+					.child(
+						view()
+							.flex_row()
+							.gap_2()
+							.child(
+								button()
+									.test_id("approve")
+									.px_4()
+									.py_2()
+									.rounded_md()
+									.bg(move || theme().primary)
+									.on_press(move || approve_ctrl.resolve_proposal(id, true))
+									.child(icon_label(Tabler::Check, approve_label, move || {
+										theme().primary_foreground
+									})),
+							)
+							.child(
+								button()
+									.test_id("reject")
+									.px_4()
+									.py_2()
+									.rounded_md()
+									.border_1()
+									.border_color(move || theme().border)
+									.bg(move || theme().secondary)
+									.on_press(move || reject_ctrl.resolve_proposal(id, false))
+									.child(icon_label(Tabler::X, "拒否", move || {
+										theme().secondary_foreground
+									})),
+							),
+					)
+			}
+		}))
+		.child(
+			view()
+				.flex_col()
+				.gap_1()
+				.p_3()
+				.border_t_1()
+				.border_color(move || theme().border)
+				.child(label(Tabler::History, "履歴"))
+				.child(dynamic({
+					let ctrl = ctrl.clone();
+					move || {
+						let decided: Vec<ChangeProposal> = ctrl
+							.proposals
+							.get()
+							.into_iter()
+							.filter(|p| {
+								!matches!(
+									p.status,
+									ProposalStatus::Pending | ProposalStatus::Running
+								)
+							})
+							.collect();
+						let mut column = view().flex_col().gap_1();
+						if decided.is_empty() {
+							column = column.child(
+								text("まだありません")
+									.text_size(px(12.0))
+									.text_color(move || theme().muted_foreground),
+							);
+						}
+						for proposal in decided {
+							let line = format!(
+								"{} — {}",
+								proposal_title(&proposal.kind),
+								decided_status_text(&proposal.kind, &proposal.status)
+							);
+							column = column.child(
+								text(line)
+									.text_size(px(12.0))
+									.text_color(move || theme().muted_foreground),
+							);
+						}
+						column
+					}
+				})),
+		)
+}

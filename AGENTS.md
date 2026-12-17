@@ -70,24 +70,34 @@ cargo run          # Win32 バックエンドで直接起動
 
 ```
 src/
-  lib.rs            # App ルート、Controller（シグナル + アクション）、UI 描画
+  lib.rs              # NSH エントリのみ（App コンポーネントと native_module 登録）
+  ui/
+    mod.rs            # shell（サイドバー + チャット + レビュー + ダイアログ）と main_pane
+    controller.rs     # Controller（シグナル状態、セッション/プロバイダ/ツール/承認フロー）
+    sidebar.rs        # サイドバー（ワークスペース入力、プロバイダ一覧、モデル切替、登録ボタン、状態）
+    chat.rs           # チャット欄（スレッド、メッセージ描画、コンポーザー、送信/停止の切替）
+    review.rs         # レビューペイン（DiffView / コマンド提案、承認・拒否、履歴）
+    register_dialog.rs # プロバイダ登録モーダル
+    widgets.rs        # 共通ヘルパー（icon_label, label, field_caption, tool_icon, truncate, status_text 等）
   agent/
-    mod.rs          # プロバイダ非依存の型・trait・設定（NSH 非依存）
-    mock.rs         # 決定論的 MockProvider（テスト・デモ用）
-    openai.rs       # OpenAI 互換 API アダプタ（ureq + SSE パース）
-  providers.rs      # ProviderProfile の登録・検証・providers.json 保存、環境変数シード（NSH 非依存）
-  workspace.rs      # パス検証、読み書き、ChangeProposal、適用・競合検出、コマンド実行（NSH 非依存）
-  session.rs        # セッションの保存・復元（data_dir/session.json、NSH 非依存）
-App.test.tsx        # ヘッドレステスト（nsh test）
+    mod.rs            # プロバイダ非依存の型・trait・設定（NSH 非依存）
+    mock.rs           # 決定論的 MockProvider（テスト・デモ用）
+    openai.rs         # OpenAI 互換 API アダプタ（ureq + SSE パース）
+  providers.rs        # ProviderProfile の登録・検証・providers.json 保存、環境変数シード（NSH 非依存）
+  workspace.rs        # パス検証、読み書き、ChangeProposal、適用・競合検出、コマンド実行（NSH 非依存）
+  session.rs          # セッションの保存・復元（data_dir/session.json、NSH 非依存）
+App.test.tsx          # ヘッドレステスト（nsh test）
 ```
 
 ### 依存の向き
 
 - `agent/`・`providers.rs`・`workspace.rs`・`session.rs` は NSH UI に依存させない（`cargo test` で検証するため）
-- UI（`src/lib.rs`）は `Controller` 経由で状態を更新し、プロバイダ固有の型を持ち込まない
+- `ui/controller.rs` は状態とアクションだけを持ち、NSH のウィジェット（`button` / `input` / `diff_view` など）は描画しない。各 view モジュールは `Controller` のシグナルを読み、`pub(super)` のアクションメソッドを呼ぶ
+- `Controller` のフィールドと UI から使うメソッドは `pub(super)`（`ui` サブツリー内で共有）、`Controller::new` と `ui::shell` は `pub(crate)`（`lib.rs` から利用）
+- UI（`src/ui/`）は `Controller` 経由で状態を更新し、プロバイダ固有の型を持ち込まない
 - OpenAI 互換のプロバイダは UI から登録する `ProviderProfile` で増やせる。別種のバックエンドを足す場合は `AgentProvider` trait を実装し、`Controller::active_provider` の分岐に追加する（`build_provider` / `ProviderKind` は廃止済み）
 
-### NSH の作法（`src/lib.rs`）
+### NSH の作法（`src/ui/`）
 
 - 状態は `signal(...)`。`Signal` / `ReadSignal` は `Copy`
 - 動的な子要素は `dynamic(move || ...)`、条件分岐は `when(cond, || ...)`、リストは `each(items, key, row)`

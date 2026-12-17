@@ -84,14 +84,21 @@ nsh run
 
 ```
 src/
-  lib.rs            # UI（Rust / NSH）と Controller。シグナルによる状態管理、承認フロー
-  agent/mod.rs      # プロバイダ非依存の型・AgentProvider trait・設定
-  agent/mock.rs     # MockProvider
-  agent/openai.rs   # OpenAI 互換 API アダプタ（SSE ストリーミング、tools）
-  providers.rs      # プロバイダ登録（名前 / ベースURL / トークン / モデル配列）と providers.json
-  workspace.rs      # パス検証、読み書き、ChangeProposal、適用・競合検出、コマンド実行
-  session.rs        # セッションの保存・復元（data_dir/session.json）
-App.test.tsx        # ヘッドレス E2E テスト（nsh test）
+  lib.rs                # NSH エントリ（App コンポーネント、native_module 登録）
+  ui/mod.rs             # 画面全体のレイアウト（shell）
+  ui/controller.rs      # Controller: シグナル状態、プロバイダ・セッション・承認フロー
+  ui/sidebar.rs         # サイドバー（ワークスペース、プロバイダ、モデル、登録ボタン、状態）
+  ui/chat.rs            # チャット欄（スレッド、メッセージ描画、送信/停止）
+  ui/review.rs          # レビューペイン（差分・コマンド提案、承認/拒否、履歴）
+  ui/register_dialog.rs # プロバイダ登録ダイアログ
+  ui/widgets.rs         # 共通ヘルパー（アイコン付きラベル、ステータス表示など）
+  agent/mod.rs          # プロバイダ非依存の型・AgentProvider trait・設定
+  agent/mock.rs         # MockProvider
+  agent/openai.rs       # OpenAI 互換 API アダプタ（SSE ストリーミング、tools）
+  providers.rs          # プロバイダ登録（名前 / ベースURL / トークン / モデル配列）と providers.json
+  workspace.rs          # パス検証、読み書き、ChangeProposal、適用・競合検出、コマンド実行
+  session.rs            # セッションの保存・復元（data_dir/session.json）
+App.test.tsx            # ヘッドレス E2E テスト（nsh test）
 ```
 
 - **プロバイダ非依存**: UI とコアは `AgentProvider` trait と共通イベント（`TextDelta` / `ToolCalls` / `Done` / `Error`）だけを扱います。新しいバックエンドはアダプタを追加するだけです
