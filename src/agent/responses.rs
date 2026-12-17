@@ -65,13 +65,14 @@ fn tools() -> Value {
 	)
 }
 
-/// Builds the Responses API request body, with `agents_md` (the workspace's
-/// `AGENTS.md`) and `skills_catalog` (available skills) appended to
-/// `instructions` when present.
+/// Builds the Responses API request body, with the user's prompt segment
+/// settings, `agents_md` (the workspace's `AGENTS.md`) and `skills_catalog`
+/// (available skills) included in `instructions`.
 pub fn request_body(
 	model: &str,
 	agents_md: Option<&str>,
 	skills_catalog: Option<&str>,
+	prompt_settings: &crate::system_prompt::PromptSettings,
 	messages: &[ProviderMessage],
 ) -> Value {
 	let mut input = Vec::new();
@@ -107,7 +108,7 @@ pub fn request_body(
 	}
 	json!({
 		"model": model,
-		"instructions": system_prompt(agents_md, skills_catalog),
+		"instructions": system_prompt(agents_md, skills_catalog, prompt_settings),
 		"input": input,
 		"tools": tools(),
 		"stream": true,
@@ -124,6 +125,7 @@ fn stream_responses(
 		&config.model,
 		config.agents_md.as_deref(),
 		config.skills_catalog.as_deref(),
+		&config.prompt_settings,
 		messages,
 	)
 	.to_string();
@@ -385,7 +387,7 @@ mod tests {
 				content: "data".into(),
 			},
 		];
-		let body = request_body("test-model", None, None, &messages);
+		let body = request_body("test-model", None, None, &Default::default(), &messages);
 		assert_eq!(body["model"], "test-model");
 		assert_eq!(body["stream"], true);
 		assert!(body["instructions"].as_str().is_some());
@@ -407,21 +409,35 @@ mod tests {
 		);
 
 		// The workspace's AGENTS.md is appended to the instructions.
-		let with_agents = request_body("test-model", Some("Follow AGENTS.md."), None, &messages);
+		let with_agents = request_body(
+			"test-model",
+			Some("Follow AGENTS.md."),
+			None,
+			&Default::default(),
+			&messages,
+		);
 		let instructions = with_agents["instructions"].as_str().unwrap();
 		assert!(instructions.contains("Follow AGENTS.md."), "{instructions}");
 		assert!(instructions.contains("# AGENTS.md"), "{instructions}");
 
-		// The skill catalog follows AGENTS.md in the instructions.
+		// User segments come before AGENTS.md; the skill catalog follows it.
+		let mut settings = crate::system_prompt::PromptSettings::default();
+		settings
+			.segments
+			.push(crate::system_prompt::new_segment("質問控えめ", "Don't ask too much").unwrap());
 		let with_skills = request_body(
 			"test-model",
 			Some("Follow AGENTS.md."),
 			Some("# Skills\n\n<available_skills></available_skills>"),
+			&settings,
 			&messages,
 		);
 		let instructions = with_skills["instructions"].as_str().unwrap();
+		let segment_at = instructions.find("Don't ask too much").unwrap();
+		let agents_at = instructions.find("# AGENTS.md").unwrap();
+		let skills_at = instructions.find("# Skills").unwrap();
 		assert!(
-			instructions.find("# AGENTS.md") < instructions.find("# Skills"),
+			segment_at < agents_at && agents_at < skills_at,
 			"{instructions}"
 		);
 		assert!(
@@ -537,6 +553,7 @@ mod tests {
 			model: "test-model".into(),
 			agents_md: None,
 			skills_catalog: None,
+			prompt_settings: Default::default(),
 		});
 		let cancel = Arc::new(AtomicBool::new(false));
 		let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();

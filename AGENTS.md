@@ -7,6 +7,7 @@
 - 技術構成: Rust + [NSH](https://nsh.dev) 0.10.0。UI は Rust 優先（`src/ui/`）。対応はまず **Windows のみ**（MVP）
 - プロバイダ非依存: OpenAI 互換 Chat Completions / Responses API と、テスト用の Mock プロバイダ（ヘッドレス E2E のみ）
 - スキル: `~/.agents/skills` とワークスペースの `.agents/skills` のカタログを毎ターン読み込み、`read_skill` で本文・同梱ファイルを読み込める
+- システムプロンプト: 基本セグメント（デフォルトはオン/オフ可）+ 設定の「システムプロンプト」タブで追加したタイトル・内容付きセグメント + `AGENTS.md` + スキルカタログを連結する。設定は `system_prompt.json` に保存
 - 正式名称は **fhrk-78/harness**。`/` を含められない技術名・パッケージ名は **fhrk78-harness**（`Cargo.toml` package name、`nsh.json` `"name"`、native module `fhrk78-harness/native`）
 
 ## 必ず読むドキュメント（作業前に該当するものを読むこと）
@@ -17,7 +18,7 @@
 |---|---|
 | 全体像・機能・使い方・制限・ロードマップ | `docs/overview.md` |
 | モジュール配置・依存の向き・非同期と owner・セッション・ブランディング | `docs/architecture.md` |
-| プロバイダ登録/編集/削除、モデル切替・自動取得、Chat Completions / Responses API 仕様、環境変数、ダイアログ実装 | `docs/providers.md` |
+| プロバイダ登録/編集/削除、モデル切替・自動取得、Chat Completions / Responses API 仕様、システムプロンプトのセグメント、環境変数、ダイアログ実装 | `docs/providers.md` |
 | 編集ポリシー（提案→承認→適用）の詳細、ツール語彙、パス安全性、スキル（`.agents/skills`）、コマンド実行・停止時の挙動 | `docs/tools-and-safety.md` |
 | UI レイアウト、コンポーザー、モーダル、アイコン（`nsh-icon-tabler`） | `docs/ui.md` |
 | テストの追加・変更、Mock プロバイダ、test_id 一覧、テスト環境の注意 | `docs/testing.md` |

@@ -63,7 +63,7 @@ description: >-
 - チャットの自動スクロールは `element_ref()` + `effect(move || { signal.get(); ref.scroll_to_end(false); })`
 - モーダルは必ず `widgets::modal_frame("タイトル", panel)` を使う（フェードイン・背景ブラー・中央寄せ・背面クリック遮断を内包）。`dialog()` の外に `overlay()` や `absolute()` を置くと左上 (0,0) に寄るのでやらない
 - モーダルのパネルは `test_id("...-dialog")` を付け、閉じる操作は1箇所にまとめる。基本はヘッダー右上に×ボタン（`close-...-dialog`、`labeled_icon(Tabler::X, "閉じる")`）。フッターに主操作がある場合も閉じるボタンを重複させない。対象が情報表示だけのモーダルならフッターに副ボタンの「閉じる」だけでもよい。閉じる用途に `Tabler::Check` や primary ボタンを使わない
-- 設定ダイアログに設定項目を足すときは `src/ui/settings_dialog.rs` の `general_panel`（全般タブ）または `providers_panel`（プロバイダータブ）へ追加し、状態は `Controller` に置く。タブは `SettingsTab` enum
+- 設定ダイアログに設定項目を足すときは `src/ui/settings_dialog.rs` の `general_panel`（全般タブ）、`providers_panel`（プロバイダータブ）、`system_prompt_panel`（システムプロンプトタブ）へ追加し、状態は `Controller` に置く。タブは `SettingsTab` enum
 - 既定値が指定されていない新設定は、既存の挙動から自然な既定（例: 自動保存なら ON）を選び、docs とテストで明記する
 
 ## リアクティビティの落とし穴（重要）

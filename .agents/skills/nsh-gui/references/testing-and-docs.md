@@ -115,7 +115,8 @@ if (settingsButton) {
 
 - ワークスペース: `workspace-input`（パス直接入力、Enter = `on_submit` で適用）、`pick-folder`
 - サイドバー: `workspace-input`, `pick-folder`, `session-{index}`（セッション一覧）, `open-settings-dialog`
-- 設定ダイアログ: `settings-dialog`, `close-settings-dialog`, `settings-tab-general`, `settings-tab-providers`
+- 設定ダイアログ: `settings-dialog`, `close-settings-dialog`, `settings-tab-general`, `settings-tab-providers`, `settings-tab-system-prompt`
+- システムプロンプト（「システムプロンプト」タブ内）: `toggle-default-segment-{id}`（`role` / `edit-approval` / `read-before-edit` / `command-approval`）, `system-prompt-title-input`, `system-prompt-content-input`, `add-system-prompt-segment`, `toggle-system-prompt-segment-{index}`, `remove-system-prompt-segment-{index}`（追加済みセグメント、0始まり）
 - プロバイダ（「プロバイダー」タブ内）: `provider-mock`（ヘッドレステストのみ表示）, `provider-profile-{index}`, `edit-provider-{index}`, `model-{index}`
 - 登録/編集ダイアログ: `register-dialog`, `open-register-dialog`（タブ内）, `close-register-dialog`, `cancel-register-provider`, `register-provider`, `provider-name-input`, `provider-base-url-input`, `provider-token-input`, `provider-models-input`, `fetch-models`, `api-chat-completions`, `api-responses`, `delete-provider`（編集時のみ）
 - 削除確認ダイアログ: `confirm-delete-dialog`, `close-confirm-delete-dialog`, `cancel-delete-provider`, `confirm-delete-provider`
@@ -138,6 +139,7 @@ if (settingsButton) {
 - `nsh.json` の `capabilities`（`homeDir` と `${homeDir}` の fs read/write）は、テストが `fs/promises` で一時ワークスペースを作るためのもの。Rust 側のファイルアクセスは capability の対象外
 - 実アプリの保存先は `~/.fhrk78-harness`（`nsh.json` の `dataDir`、`src/storage.rs`）。ヘッドレスでは `data_dir()` が `None` だが、セッションの一覧・切替はインメモリで動く
 - スキル（`~/.agents/skills` / ワークスペースの `.agents/skills`）の探索は `src/skills.rs` の `SkillCatalog`。単体テストは一時フォルダを渡して検証し、実ユーザーのホームには依存しない。E2E の Mock はプロンプトを使わないため、テスト環境の実スキルの有無で結果が変わらない
+- システムプロンプトの設定は `src/system_prompt.rs`。`data_dir() == None` のヘッドレスでは `system_prompt.json` に保存されず、`Controller::prompt_settings` のインメモリ状態だけが残る（設定ダイアログ再オープンでは保持、アプリ再起動では消える）
 - ヘッドレステストではプロバイダの選択状態は既定で Mock（`selected_provider = None` + `mock_available`）。実アプリでは未選択が既定で、送信時にプロバイダ選択エラーになる。環境変数 `OPENAI_API_KEY` があっても Mock 前提のテストには影響しない
 - ビルドがデバッグだと、チャットの自動スクロール effect により
   `a signal was written in an effect...` の警告がテストログに出ることがある（テスト結果には影響しない）
@@ -161,7 +163,7 @@ if (settingsButton) {
 | 画面構成・領域ごとの挙動・新しい test_id の利用箇所・アイコン使用箇所 | `docs/ui.md` |
 | 追加/変更した E2E、`test_id` 一覧、テスト環境の注意、Mock の仕様 | `docs/testing.md` |
 | 新しいモジュール（`src/ui/<name>.rs` など）、依存の向き、非同期の注意 | `docs/architecture.md` |
-| プロバイダの登録/編集/削除、モデル切替、API 仕様、ダイアログ実装メモ | `docs/providers.md` |
+| プロバイダの登録/編集/削除、モデル切替、API 仕様、システムプロンプトのセグメント、ダイアログ実装メモ | `docs/providers.md` |
 | ツール語彙・スキル（`.agents/skills`, `read_skill`）・パス安全性・承認フロー | `docs/tools-and-safety.md` |
 | ユーザーに見える機能・使い方・制限・ロードマップ | `docs/overview.md` |
 | エージェント向けの作業ルール・必読ドキュメント表 | `AGENTS.md` |

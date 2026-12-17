@@ -160,6 +160,90 @@ test("settings dialog opens from the bottom of the sidebar with tabs", async () 
   await app.waitUntil(() => !app.shows("id:settings-dialog"));
 });
 
+test("manages titled system prompt segments and default toggles", async () => {
+  const app = await open(".", WINDOW);
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-system-prompt");
+  await app.waitFor("id:system-prompt-title-input");
+
+  // Default segments have titles and contents and start enabled.
+  expect(app.texts()).toContain("基本の役割");
+  expect(app.texts()).toContain("編集前の確認");
+  expect(app.texts().filter((t) => t === "オフ").length).toBe(0);
+
+  await app.press("id:toggle-default-segment-read-before-edit");
+  await app.waitUntil(() => app.texts().filter((t) => t === "オフ").length === 1);
+  await app.press("id:toggle-default-segment-read-before-edit");
+  await app.waitUntil(() => app.texts().filter((t) => t === "オフ").length === 0);
+
+  // Both title and content are required; empty input is ignored.
+  await app.press("id:add-system-prompt-segment");
+  expect(app.shows("id:remove-system-prompt-segment-0")).toBe(false);
+  await app.type("id:system-prompt-title-input", "応答言語");
+  await app.press("id:add-system-prompt-segment");
+  expect(app.shows("id:remove-system-prompt-segment-0")).toBe(false);
+
+  await app.type("id:system-prompt-content-input", "Reply in the user's language");
+  await app.press("id:add-system-prompt-segment");
+  await app.waitFor("id:remove-system-prompt-segment-0");
+  expect(app.value("id:system-prompt-title-input")).toBe("");
+  expect(app.value("id:system-prompt-content-input")).toBe("");
+  expect(app.texts()).toContain("応答言語");
+  expect(app.texts()).toContain("Reply in the user's language");
+
+  await app.type("id:system-prompt-title-input", "質問控えめ");
+  await app.type("id:system-prompt-content-input", "Don't ask too much");
+  await app.press("id:add-system-prompt-segment");
+  await app.waitFor("id:remove-system-prompt-segment-1");
+  expect(app.texts()).toContain("質問控えめ");
+  expect(app.texts()).toContain("Don't ask too much");
+
+  // User segments can be toggled on/off too.
+  await app.press("id:toggle-system-prompt-segment-0");
+  await app.waitUntil(() => app.texts().filter((t) => t === "オフ").length === 1);
+  await app.press("id:toggle-system-prompt-segment-0");
+  await app.waitUntil(() => app.texts().filter((t) => t === "オフ").length === 0);
+
+  // Keep a default segment off, then switch tabs and reopen settings.
+  await app.press("id:toggle-default-segment-read-before-edit");
+  await app.waitUntil(() => app.texts().filter((t) => t === "オフ").length === 1);
+  await app.press("id:settings-tab-providers");
+  await app.waitFor("id:provider-mock");
+  await app.press("id:settings-tab-system-prompt");
+  await app.waitFor("id:remove-system-prompt-segment-1");
+
+  await app.press("id:close-settings-dialog");
+  await app.waitUntil(() => !app.shows("id:settings-dialog"));
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  expect(
+    app.texts().some((t) => t.includes("全般の設定はまだありません。")),
+  ).toBe(true);
+  await app.press("id:settings-tab-system-prompt");
+  await app.waitFor("id:remove-system-prompt-segment-1");
+  expect(app.texts()).toContain("応答言語");
+  expect(app.texts()).toContain("質問控えめ");
+  expect(app.texts().filter((t) => t === "オフ").length).toBe(1);
+
+  // Removing the first leaves the second as segment 0.
+  await app.press("id:remove-system-prompt-segment-0");
+  await app.waitUntil(() => !app.shows("id:remove-system-prompt-segment-1"));
+  expect(app.shows("id:remove-system-prompt-segment-0")).toBe(true);
+  expect(app.texts()).toContain("質問控えめ");
+  expect(app.texts()).not.toContain("応答言語");
+  expect(app.texts()).not.toContain("Reply in the user's language");
+
+  await app.press("id:toggle-default-segment-read-before-edit");
+  await app.waitUntil(() => app.texts().filter((t) => t === "オフ").length === 0);
+
+  await app.press("id:remove-system-prompt-segment-0");
+  await app.waitUntil(() => !app.shows("id:remove-system-prompt-segment-0"));
+  expect(
+    app.texts().some((t) => t.includes("追加されたセグメントはありません。")),
+  ).toBe(true);
+});
+
 test("registers providers and switches models", async () => {
   const app = await open(".", WINDOW);
   expect(app.shows("id:provider-name-input")).toBe(false);

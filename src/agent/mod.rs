@@ -74,4 +74,6 @@ pub struct ProviderConfig {
 	/// The `# Skills` catalog section (user + workspace skills), appended to
 	/// the system prompt (`None` when no skills are available).
 	pub skills_catalog: Option<String>,
+	/// User system prompt settings (added segments and default on/off).
+	pub prompt_settings: crate::system_prompt::PromptSettings,
 }

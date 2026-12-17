@@ -18,8 +18,9 @@ cargo run          # Win32 バックエンドで直接起動
 
 - `workspace.rs`: パス検証・適用・競合・拒否、`AGENTS.md` の読み込み、コマンド実行・終了コード・タイムアウト
 - `skills.rs`: `~/.agents/skills` とワークスペースの `.agents/skills` からの探索、frontmatter 解析、無効スキルのスキップ、ワークスペース優先の上書き、カタログ生成、`read_skill` の読み込みとフォルダ外参照の拒否
-- `agent::openai`: SSE チャンク解析、ツール呼び出し断片の結合、リクエスト生成（`AGENTS.md` とスキルカタログの system メッセージへの追記を含む）、ローカル互換サーバーとのストリーミング、`/models` の解析と取得
-- `agent::responses`: リクエストの input 変換、`AGENTS.md` とスキルカタログの instructions への追記、SSE イベント蓄積、エラーイベント、ローカル互換サーバーとのストリーミング
+- `system_prompt.rs`: 有効なデフォルトセグメント + 有効なユーザーセグメント + `AGENTS.md` + スキルカタログの順序での連結、タイトル・内容・`enabled` と `disabled_defaults` の保存・復元、旧形式（文字列配列）の移行、不正ファイルのフォールバック、空白や必須項目の正規化
+- `agent::openai`: SSE チャンク解析、ツール呼び出し断片の結合、リクエスト生成（ユーザー追加セグメント・`AGENTS.md`・スキルカタログの system メッセージへの反映を含む）、ローカル互換サーバーとのストリーミング、`/models` の解析と取得
+- `agent::responses`: リクエストの input 変換、ユーザー追加セグメント・`AGENTS.md`・スキルカタログの instructions への反映、SSE イベント蓄積、エラーイベント、ローカル互換サーバーとのストリーミング
 - `providers.rs`: モデル文字列パース、フォーム検証、upsert/remove、`resolve_model`、保存/復元、旧形式（`api` なし）のデフォルト
 - `session.rs`: 複数セッションとフォルダ対応（`sessions/index.json`）の保存・復元、旧 `session.json` からの移行、不正ID・破損ファイルの扱い、タイトル生成
 - `storage.rs`: `home_dir()`（`USERPROFILE` → `HOME`）と `default_data_dir()` が `%USERPROFILE%` / `$HOME` 配下の `.fhrk78-harness` を返す（`nsh.json` の `dataDir` と同じパス）
@@ -30,7 +31,8 @@ cargo run          # Win32 バックエンドで直接起動
 
 - 送信 → ストリーミング表示 → 差分表示 → 承認でファイル反映 / 拒否で未反映
 - コマンドの承認（出力表示）・拒否
-- 設定ダイアログ: サイドバー下部の設定ボタン（レイアウト位置）、「全般」タブ（空）と「プロバイダー」タブの切替、閉じる
+- 設定ダイアログ: サイドバー下部の設定ボタン（レイアウト位置）、「全般」タブ（空）・「プロバイダー」タブ・「システムプロンプト」タブの切替、閉じる
+- システムプロンプト: デフォルトセグメントの表示とオン/オフ、タイトル・内容両方必須の追加（空入力・片方だけの入力は無視）、追加セグメントのオン/オフ・削除、タブ切替と設定ダイアログ再オープン後の保持
 - プロバイダ（設定の「プロバイダー」タブ内）: 登録（API 種類の選択）とモデル切替、編集（リネーム・API 切替・キャンセル）、削除確認（キャンセルで編集に戻る／確定で未選択、ヘッドレステストでは Mock へフォールバック）
 - 送信/停止ボタンの排他切替
 - セッション一覧（サイドバー）: ワークスペースを開くとセッションが作られてフォルダ名が表示される、最初のメッセージがタイトルになる、「新しい会話」で同フォルダにセッションが増える、セッション選択で会話・提案・ワークスペースが復元される、別フォルダを開くと新セッション・同じフォルダを開き直すと既存セッションが選ばれる
@@ -43,7 +45,7 @@ cargo run          # Win32 バックエンドで直接起動
 
 - ヘッドレスの既定ビューポートはスマホサイズ（390×844）なので、`open(".", { width: 1280, height: 800 })` でデスクトップサイズを指定する
 - `nsh.json` の `capabilities`（`homeDir` と `${homeDir}` の fs read/write）は `App.test.tsx` が `fs/promises` で一時ワークスペースを作るためのもの。Rust 側のファイルアクセスは capability の対象外（ゲートされない）
-- `data_dir()` はヘッドレスでは `None` なので、セッション/プロバイダの永続化はテストに影響しない
+- `data_dir()` はヘッドレスでは `None` なので、セッション/プロバイダ/`system_prompt.json` の永続化はテストに影響しない（システムプロンプトの設定はヘッドレスではインメモリのシグナルとして保持される）
 - ヘッドレスの既定は Mock（`selected_provider = None` + `mock_available`）。環境変数に `OPENAI_API_KEY` があっても Mock 前提の既存テストは影響を受けない
 - 実プロバイダ送信時のみ `~/.agents/skills` とワークスペースの `.agents/skills` が読まれる（Mock はプロンプトやスキルを使わない）。スキル探索は `skills.rs` の単体テストで一時フォルダを使って検証する
 
@@ -61,7 +63,8 @@ cargo run          # Win32 バックエンドで直接起動
 ## test_id 一覧（`id:` セレクタ）
 
 - サイドバー: `workspace-input`（パスを直接編集し Enter = `on_submit` で適用。「開く」ボタンは無い）、`pick-folder`（フォルダ選択ダイアログ）、`session-{index}`（セッション一覧、0始まり・新しい順）、`open-settings-dialog`（サイドバー最下部に固定）
-- 設定ダイアログ: `settings-dialog`, `close-settings-dialog`, タブ `settings-tab-general` / `settings-tab-providers`
+- 設定ダイアログ: `settings-dialog`, `close-settings-dialog`, タブ `settings-tab-general` / `settings-tab-providers` / `settings-tab-system-prompt`
+- システムプロンプト（「システムプロンプト」タブ内）: `toggle-default-segment-{id}`（デフォルトセグメントのオン/オフ。`id` は `role` / `edit-approval` / `read-before-edit` / `command-approval`）、`system-prompt-title-input`, `system-prompt-content-input`, `add-system-prompt-segment`, `toggle-system-prompt-segment-{index}`, `remove-system-prompt-segment-{index}`（追加済みセグメント、0始まり）
 - プロバイダ（「プロバイダー」タブ内）: `provider-mock`（組み込み Mock。ヘッドレステストのみ表示）、`provider-profile-{index}`（登録プロファイル、0始まり）、`edit-provider-{index}`、`model-{index}`（選択中プロファイルのモデル）
 - 登録/編集ダイアログ: 開く `open-register-dialog`、閉じる `close-register-dialog` / `cancel-register-provider`、フィールド `provider-name-input`, `provider-base-url-input`, `provider-token-input`, `provider-models-input`、API 種類 `api-chat-completions` / `api-responses`、モデル取得 `fetch-models`、保存 `register-provider`、編集時のみ `delete-provider`
 - 削除確認ダイアログ: `confirm-delete-dialog`, キャンセル `cancel-delete-provider`、確定 `confirm-delete-provider`, 閉じる `close-confirm-delete-dialog`（キャンセルすると編集ダイアログに戻りフォーム内容は保持される）

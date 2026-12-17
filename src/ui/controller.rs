@@ -14,6 +14,7 @@ use crate::providers::{self, ApiFlavor, ProviderProfile};
 use crate::session::{self, SessionData, SessionMeta};
 use crate::skills::SkillCatalog;
 use crate::storage;
+use crate::system_prompt;
 use crate::workspace::{ChangeProposal, CommandOutput, ProposalKind, ProposalStatus, Workspace};
 
 use super::widgets::{display_path, truncate};
@@ -26,6 +27,8 @@ pub(super) enum SettingsTab {
 	General,
 	/// Provider profiles, model switching and registration.
 	Providers,
+	/// User-added system prompt segments.
+	SystemPrompt,
 }
 
 /// The controller: all state of one app instance and the actions that change it.
@@ -66,6 +69,12 @@ pub(crate) struct Controller {
 	pub(super) new_token: Signal<String>,
 	pub(super) new_models: Signal<String>,
 	pub(super) input_text: Signal<String>,
+	/// System prompt settings: user-added segments and disabled defaults.
+	pub(super) prompt_settings: Signal<system_prompt::PromptSettings>,
+	/// Draft title of the new system prompt segment.
+	pub(super) new_prompt_segment_title: Signal<String>,
+	/// Draft content of the new system prompt segment.
+	pub(super) new_prompt_segment_content: Signal<String>,
 	pub(super) conversation: Signal<Vec<ProviderMessage>>,
 	pub(super) proposals: Signal<Vec<ChangeProposal>>,
 	pub(super) busy: Signal<bool>,
@@ -89,6 +98,10 @@ impl Controller {
 		} else {
 			saved_profiles
 		};
+		let prompt_settings = data_dir
+			.as_deref()
+			.map(system_prompt::load)
+			.unwrap_or_default();
 		let loaded = data_dir
 			.as_deref()
 			.map(session::load_all)
@@ -118,6 +131,9 @@ impl Controller {
 			new_token: signal(String::new()),
 			new_models: signal(String::new()),
 			input_text: signal(String::new()),
+			prompt_settings: signal(prompt_settings),
+			new_prompt_segment_title: signal(String::new()),
+			new_prompt_segment_content: signal(String::new()),
 			conversation: signal(Vec::new()),
 			proposals: signal(Vec::new()),
 			busy: signal(false),
@@ -319,6 +335,61 @@ impl Controller {
 			self.show_settings.set(false);
 			self.error.set(None);
 		});
+	}
+
+	/// Appends a new user system prompt segment (title + content) and saves it.
+	pub(super) fn add_prompt_segment(&self) {
+		let Some(segment) = system_prompt::new_segment(
+			&self.new_prompt_segment_title.get_untracked(),
+			&self.new_prompt_segment_content.get_untracked(),
+		) else {
+			return;
+		};
+		batch(|| {
+			self.prompt_settings
+				.update(|settings| settings.segments.push(segment));
+			self.new_prompt_segment_title.set(String::new());
+			self.new_prompt_segment_content.set(String::new());
+		});
+		self.save_system_prompt();
+	}
+
+	/// Removes the user system prompt segment at `index` and saves it.
+	pub(super) fn remove_prompt_segment(&self, index: usize) {
+		let mut settings = self.prompt_settings.get_untracked();
+		if index >= settings.segments.len() {
+			return;
+		}
+		settings.segments.remove(index);
+		self.prompt_settings.set(settings);
+		self.save_system_prompt();
+	}
+
+	/// Toggles the user system prompt segment at `index` on/off and saves it.
+	pub(super) fn toggle_prompt_segment(&self, index: usize) {
+		self.prompt_settings.update(|settings| {
+			if let Some(segment) = settings.segments.get_mut(index) {
+				segment.enabled = !segment.enabled;
+			}
+		});
+		self.save_system_prompt();
+	}
+
+	/// Toggles the built-in system prompt segment with `id` on/off and saves it.
+	pub(super) fn toggle_default_prompt_segment(&self, id: &str) {
+		self.prompt_settings
+			.update(|settings| settings.toggle_default(id));
+		self.save_system_prompt();
+	}
+
+	/// Saves the system prompt settings into the app's data directory.
+	fn save_system_prompt(&self) {
+		let Some(dir) = &self.data_dir else {
+			return;
+		};
+		if let Err(error) = system_prompt::save(dir, &self.prompt_settings.get_untracked()) {
+			self.error.set(Some(error));
+		}
 	}
 
 	/// Opens the provider registration dialog for a new profile with an
@@ -577,6 +648,7 @@ impl Controller {
 					model,
 					agents_md,
 					skills_catalog,
+					prompt_settings: self.prompt_settings.get_untracked(),
 				};
 				let provider: Box<dyn AgentProvider> = match profile.api {
 					ApiFlavor::ChatCompletions => {

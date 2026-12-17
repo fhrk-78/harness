@@ -107,7 +107,7 @@ owner.run(move || {
 
 複数モーダルが重なる場合の状態は `Controller` のシグナルで管理する。
 
-- 設定モーダル: `show_settings: bool`, `settings_tab: SettingsTab`
+- 設定ダイアログ: `show_settings: bool`, `settings_tab: SettingsTab`（`General` / `Providers` / `SystemPrompt`）、システムプロンプトの `prompt_settings: Signal<PromptSettings>`、追加フォームの `new_prompt_segment_title: Signal<String>` と `new_prompt_segment_content: Signal<String>`
 - 登録/編集モーダル: `show_register: bool`, `editing_provider: Option<String>`, フォーム値各種, `fetching_models: bool`
 - 削除確認: `confirm_delete: Option<String>`
 - 例: 編集ダイアログの「削除」→ `show_register = false; confirm_delete = Some(name)`。確認のキャンセル → `confirm_delete = None; show_register = true`（フォームは保持）。確定 → `confirm_delete = None; editing_provider = None; show_register = false` でフォームをクリア
@@ -136,6 +136,7 @@ fn providers_panel(ctrl: &Controller) -> impl IntoElement + use<> { ... }
 
 - 半永続保存ディレクトリは `~/.fhrk78-harness`（Windows は `%USERPROFILE%\.fhrk78-harness`）。`nsh.json` の `"dataDir": "${homeDir}/.fhrk78-harness"` と `src/storage.rs` の `default_data_dir()` で統一
 - セッションは `session.rs` 経由で `sessions/index.json`（`active` と `{id, workspace, title, updated_at}` の対応表）と `sessions/<id>.json`（会話・提案・選択プロバイダ/モデル）に保存。`Controller` は `sessions: Signal<Vec<SessionMeta>>`、`active_session: Signal<Option<String>>`、`store: Rc<RefCell<Vec<SessionData>>>` を持ち、`save_session()` がアクティブ信号をストアへ同期してファイル更新と一覧シグナル更新を行う
+- システムプロンプトは `src/system_prompt.rs` で、デフォルトセグメント（`DEFAULT_SEGMENTS`、`PromptSettings::disabled_defaults` でオン/オフ）とタイトル・内容・`enabled` を持つユーザーセグメント（`Controller::prompt_settings`、設定タブで追加・削除・オン/オフ、`data_dir/system_prompt.json` に保存）を有効な順に連結し、その後ろに `AGENTS.md` とスキルカタログを付ける。`Controller::active_provider` が毎ターン `ProviderConfig` に載せる
 - ワークスペース直下の `AGENTS.md` は `Controller::active_provider` が毎ターン読み（`Workspace::agents_md`、20,000 文字で切り詰め）、`ProviderConfig::agents_md` として Chat Completions の system メッセージ / Responses API の `instructions` に `# AGENTS.md` セクションとして追記する
 - スキルは `src/skills.rs` の `SkillCatalog::discover(home, workspace)` が `~/.agents/skills` とワークスペースの `.agents/skills` を毎ターン探索する（`storage::home_dir()` は `USERPROFILE` → `HOME`）。frontmatter の `name` / `description` が有効なものだけを名前順で採用し、同名はワークスペース側を優先する。`# Skills` セクションは `ProviderConfig::skills_catalog` として `AGENTS.md` の後に追記し、本文は読み取り専用ツール `read_skill(name, path?)` が `SkillCatalog::read` で読む（`path` はスキルフォルダ外に出られず、20,000 文字上限）
 - 画面の一時状態（開いているタブ、モーダルの開閉、フォーム下書き、取得中フラグ、エラー）は保存しない

@@ -12,32 +12,15 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use super::{AgentProvider, ProviderConfig, ProviderEvent, ProviderMessage, ToolCall};
 
-pub(crate) const SYSTEM_PROMPT: &str = "You are a coding agent working in the user's open workspace. \
-Use the tools to inspect and change files; every path is relative to the workspace root. \
-Changes made with write_file or replace_in_file are only proposals: the user must approve them \
-before they are written, and you receive the result as the tool output. \
-Read a file before changing it. Prefer replace_in_file for small edits and write_file for new files. \
-run_command also requires the user's approval before it runs; use it to build, test or inspect the project. \
-Reply in the user's language and keep answers concise.";
-
-/// The system instructions sent to the model: the built-in prompt followed
-/// by the workspace's `AGENTS.md` and the skill catalog when present.
-pub(crate) fn system_prompt(agents_md: Option<&str>, skills_catalog: Option<&str>) -> String {
-	let mut prompt = SYSTEM_PROMPT.to_string();
-	if let Some(agents) = agents_md.map(str::trim).filter(|text| !text.is_empty()) {
-		prompt.push_str(
-			"\n\n# AGENTS.md\n\nThe workspace's AGENTS.md follows. Follow its instructions unless they conflict with the instructions above.\n\n",
-		);
-		prompt.push_str(agents);
-	}
-	if let Some(skills) = skills_catalog
-		.map(str::trim)
-		.filter(|text| !text.is_empty())
-	{
-		prompt.push_str("\n\n");
-		prompt.push_str(skills);
-	}
-	prompt
+/// The system instructions sent to the model: the enabled built-in
+/// segments, enabled user segments, the workspace's `AGENTS.md` and the
+/// skill catalog.
+pub(crate) fn system_prompt(
+	agents_md: Option<&str>,
+	skills_catalog: Option<&str>,
+	prompt_settings: &crate::system_prompt::PromptSettings,
+) -> String {
+	crate::system_prompt::compose(agents_md, skills_catalog, prompt_settings)
 }
 
 /// The provider for any OpenAI-compatible Chat Completions endpoint.
@@ -71,18 +54,19 @@ impl AgentProvider for OpenAiProvider {
 	}
 }
 
-/// Builds the Chat Completions request body, with `agents_md` (the
-/// workspace's `AGENTS.md`) and `skills_catalog` (available skills) appended
-/// to the system message when present.
+/// Builds the Chat Completions request body, with the user's prompt segment
+/// settings, `agents_md` (the workspace's `AGENTS.md`) and `skills_catalog`
+/// (available skills) included in the system message.
 pub fn request_body(
 	model: &str,
 	agents_md: Option<&str>,
 	skills_catalog: Option<&str>,
+	prompt_settings: &crate::system_prompt::PromptSettings,
 	messages: &[ProviderMessage],
 ) -> Value {
 	let mut out = vec![json!({
 		"role": "system",
-		"content": system_prompt(agents_md, skills_catalog),
+		"content": system_prompt(agents_md, skills_catalog, prompt_settings),
 	})];
 	for message in messages {
 		match message {
@@ -234,6 +218,7 @@ fn stream_openai(
 		&config.model,
 		config.agents_md.as_deref(),
 		config.skills_catalog.as_deref(),
+		&config.prompt_settings,
 		messages,
 	)
 	.to_string();
@@ -556,6 +541,7 @@ mod tests {
 			model: "test-model".into(),
 			agents_md: None,
 			skills_catalog: None,
+			prompt_settings: Default::default(),
 		});
 		let cancel = Arc::new(AtomicBool::new(false));
 		let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
@@ -645,7 +631,7 @@ mod tests {
 				content: "data".into(),
 			},
 		];
-		let body = request_body("test-model", None, None, &messages);
+		let body = request_body("test-model", None, None, &Default::default(), &messages);
 		assert_eq!(body["model"], "test-model");
 		assert_eq!(body["stream"], true);
 		assert_eq!(body["messages"][0]["role"], "system");
@@ -664,23 +650,34 @@ mod tests {
 		);
 
 		// The workspace's AGENTS.md is appended to the system message.
-		let with_agents =
-			request_body("test-model", Some("Always run the tests."), None, &messages);
+		let with_agents = request_body(
+			"test-model",
+			Some("Always run the tests."),
+			None,
+			&Default::default(),
+			&messages,
+		);
 		let system = with_agents["messages"][0]["content"].as_str().unwrap();
 		assert!(system.contains("Always run the tests."), "{system}");
 		assert!(system.contains("# AGENTS.md"), "{system}");
 
-		// The skill catalog follows AGENTS.md in the system message.
+		// User segments come before AGENTS.md; the skill catalog follows it.
+		let mut settings = crate::system_prompt::PromptSettings::default();
+		settings.segments.push(
+			crate::system_prompt::new_segment("言語", "Reply in the user's language").unwrap(),
+		);
 		let with_skills = request_body(
 			"test-model",
 			Some("Always run the tests."),
 			Some("# Skills\n\n<available_skills></available_skills>"),
+			&settings,
 			&messages,
 		);
 		let system = with_skills["messages"][0]["content"].as_str().unwrap();
+		let segment_at = system.find("Reply in the user's language").unwrap();
 		let agents_at = system.find("# AGENTS.md").unwrap();
 		let skills_at = system.find("# Skills").unwrap();
-		assert!(agents_at < skills_at, "{system}");
+		assert!(segment_at < agents_at && agents_at < skills_at, "{system}");
 		assert!(
 			system.contains("<available_skills></available_skills>"),
 			"{system}"
