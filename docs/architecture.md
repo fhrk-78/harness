@@ -46,11 +46,13 @@ AGENTS.md               # エージェント向けの入口（読むべき docs 
 
 ## ブランディング
 
-アプリの正式名称は **fhrk-78/harness**（ウィンドウタイトル `src/main.rs`、サイドバー `src/ui/sidebar.rs`、`docs/overview.md` の見出し）。`/` を含められない技術名・パッケージ名には **fhrk78-harness** を使う:
+アプリの正式名称は **fhrk-78/harness**（ウィンドウタイトルは `src/lib.rs` の `app_window().title("fhrk-78/harness")` と `src/main.rs` の `AppOptions.title`、サイドバー `src/ui/sidebar.rs`、`docs/overview.md` の見出し）。`/` を含められない技術名・パッケージ名には **fhrk78-harness** を使う:
 
 - `Cargo.toml` の package name: `fhrk78-harness`（Rust のクレート識別子は `fhrk78_harness`、`src/main.rs` は `fhrk78_harness::App` を参照）
-- `nsh.json` の `"name"`: `fhrk78-harness`（`/` を含めると NSH がパッケージ名として使えず無視する）
+- `nsh.json` の `"name"`: `fhrk78-harness`（`/` を含めると NSH がパッケージ名として使えず無視する）。実際に表示するウィンドウは `App` が開く `app_window()` で、そのタイトルは `src/lib.rs` の `.title("fhrk-78/harness")` が決める（`main.rs` の `AppOptions.title` だけでは空タイトルになる）
 - native module 名（`src/lib.rs`）: `fhrk78-harness/native`
+- アイコン: `resources/icon.png`（128×128 の正方形 PNG）を `nsh.json` の `"icon"` に指定する。Windows の `nsh run` は `.nsh/rust/run/nsh/icon.ico` を生成し、ウィンドウ（タイトルバー・タスクバー）に使う。`nsh package --icon` は SVG または正方形 PNG（1024×1024 推奨）を受け付ける
+- `nsh.json` の `"capabilities": { "windows": true }` は `nsh run` で `app_window()` のウィンドウを開くために必要（未許可だとウィンドウが開かない）
 
 ## プロバイダ非依存の設計
 

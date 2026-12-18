@@ -38,5 +38,8 @@ fn native(registry: &mut Registry) {
 pub fn App() -> impl IntoElement {
 	let ctrl = ui::Controller::new();
 	let content = move || ui::shell(&ctrl);
-	app_window().id("main").content(content)
+	app_window()
+		.id("main")
+		.title("fhrk-78/harness")
+		.content(content)
 }

@@ -53,7 +53,7 @@ cargo run          # Win32 バックエンドで直接起動
 ### テスト環境の注意点
 
 - ヘッドレスの既定ビューポートはスマホサイズ（390×844）なので、`open(".", { width: 1280, height: 800 })` でデスクトップサイズを指定する
-- `nsh.json` の `capabilities`（`homeDir` と `${homeDir}` の fs read/write）は `App.test.tsx` が `fs/promises` で一時ワークスペースを作るためのもの。Rust 側のファイルアクセスは capability の対象外（ゲートされない）
+- `nsh.json` の `capabilities`（`homeDir` と `${homeDir}` の fs read/write）は `App.test.tsx` が `fs/promises` で一時ワークスペースを作るためのもの。`windows: true` は `nsh run` のデスクトップ実行で `app_window()` のウィンドウを開くためのもの（ヘッドレスではデスクトップ判定にならないためゲートされない）。Rust 側のファイルアクセスは capability の対象外（ゲートされない）
 - `data_dir()` はヘッドレスでは `None` なので、セッション/プロバイダ/`settings.json`/`system_prompt.json` の永続化はテストに影響しない（設定はヘッドレスではインメモリのシグナルとして保持される）
 - ヘッドレスの既定は Mock（`selected_provider = None` + `mock_available`）で、既定モードは Action、既定承認ポリシーは Manual。環境変数に `OPENAI_API_KEY` があっても Mock 前提の既存テストは影響を受けない
 - 実プロバイダ送信時のみ `~/.agents/skills` とワークスペースの `.agents/skills` が読まれる（Mock はプロンプトやスキルを使わない）。スキル探索は `skills.rs` の単体テストで一時フォルダを使って検証する
