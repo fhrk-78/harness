@@ -94,8 +94,8 @@ pub(super) fn field_caption(caption: &str) -> impl IntoElement {
 }
 
 /// The shared modal frame: fades in, dims and blurs the app behind it, and
-/// centers `panel` in a window-sized box. The settings, registration/edit and
-/// delete confirmation dialogs use this frame.
+/// centers `panel` in a window-sized box. The session delete confirmation
+/// dialog uses this frame.
 pub(super) fn modal_frame(label: &'static str, panel: impl IntoElement) -> impl IntoElement {
 	dialog().label(label).animation(ModalAnimation::Fade).child(
 		view()

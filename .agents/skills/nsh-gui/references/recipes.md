@@ -112,7 +112,7 @@ button()
 
 「選択中は primary 背景＋primary_foreground、非選択は card 背景＋border＋foreground」。`ctrl.signal.get()` を各クロージャで読むため、クロージャごとに `Controller` を clone する。genai プロバイダーの例は `src/ui/providers_panel.rs` の `provider_card` を参照（`AdapterKind` をキーにし、`provider_enabled(kind)` と `selected_provider` で背景・文字色を切り替える）。独自プロバイダーの登録 UI は無い。
 
-タブボタン（`settings_dialog.rs` の `tab_button`）も同じ考え方で、`ctrl.settings_tab.get() == tab` で背景と文字色を切り替える。`tab` は `Copy` の enum（`SettingsTab`）。
+タブボタン（`settings_dialog.rs` の `tab_item`）は `nsh_base` の `tab()` を使い、`.selected(move || ctrl.settings_tab.get() == tab)` と `.on_press(move |_: &()| ctrl.settings_tab.set(tab))` で選択状態と切替を接続する。`tab` は `Copy` の enum（`SettingsTab`）。背景の primary と文字色の primary_foreground は `Tabs` の `indicator_style` と選択タブの `icon_label` の色クロージャで切り替える。
 
 ## 入力欄
 
@@ -187,9 +187,10 @@ when(
 )
 ```
 
-- 設定モーダルのパネルは `w(px(640.0)).h(px(520.0)).overflow_hidden().flex_col()`。ヘッダーの下は `view().flex_1().min_h_0().w_full().flex_row()` にし、左に縦並びタブのサイドバー（`w(px(184.0)).h_full().flex_col().gap_1().p_2().border_r_1()` に `w_full()` のタブボタン）、右に `view().flex_1().min_w_0().min_h_0().h_full().flex_col().child(scroll().test_id("settings-content").flex_1()...)` を置く
-- 設定モーダルへの項目追加は `src/ui/settings_dialog.rs` のパネル関数へ: 全般タブは `general_panel(ctrl)`、プロバイダータブは `src/ui/providers_panel.rs` の `providers_panel(ctrl)`、MCP タブは `src/ui/mcp_panel.rs` の `mcp_panel(ctrl)`、システムプロンプトタブは `system_prompt_panel(ctrl)`。各パネルは `impl IntoElement + use<>`（または `AnyElement`）にし、中は `view().flex_col().gap_2()` に設定行を並べる。タブの enum は `controller::SettingsTab`
-- モーダルは `src/ui/mod.rs` の `shell()` に子として追加する。現在の順序は `settings_dialog` → `confirm_delete_session_dialog` で、後ろほど上に重なる
+- 設定フルページのパネルは `show_settings` 中のワークスペースと入れ替わる `view().test_id("settings-dialog").flex_1().min_h_0().w_full().flex_col()`。ヘッダー（`px_6().py_3().border_b_1()`、左に `icon_label(Tabler::Settings, "設定", ...)`、右に `close-settings-dialog` の `icon_label(Tabler::ArrowLeft, "戻る", ...)`）の下は `view().flex_1().min_h_0().w_full().flex_row()` にし、左に幅 220 の card 背景のナビゲーション列（`view().w(px(220.0)).h_full().flex_col().gap_2().p_3().border_r_1().bg(theme().card)`、`label(Tabler::ListDetails, "カテゴリ")` の下に `tabs().orientation(Axis::Vertical).flex_col().gap_1().w_full()`）、右に `view().flex_1().min_w_0().min_h_0().h_full().flex_col().role(AccessibilityRole::TabPanel)` と `scroll().test_id("settings-content").flex_1().min_h_0().w_full()` を置く。スクロール内容は `items_center().p_6()`、内側は `max_w(px(760.0)).flex_col().gap_4()`
+- タブ項目は `tab().selected(|| ctrl.settings_tab.get() == tab).on_press(move |_: &()| ctrl.settings_tab.set(tab))`（テスト用に `.test_id("settings-tab-...")`）。選択インジケータは `tabs()` の `.indicator_style(|s| s.left(px(0.0)).right(px(0.0)).top(px(2.0)).bottom(px(2.0)).rounded_md().bg(theme().primary))`。タブの文字色は選択状態で `primary_foreground` / 通常 `foreground` を返す `icon_label` にする
+- 設定フルページへの項目追加は `src/ui/settings_dialog.rs` のパネル関数へ: 全般タブは `general_panel(ctrl)`、プロバイダータブは `src/ui/providers_panel.rs` の `providers_panel(ctrl)`、MCP タブは `src/ui/mcp_panel.rs` の `mcp_panel(ctrl)`、システムプロンプトタブは `system_prompt_panel(ctrl)`。各パネルは `impl IntoElement + use<>`（または `AnyElement`）にし、中は `view().flex_col().gap_2()` に設定行を並べる。タブの enum は `controller::SettingsTab`
+- 設定フルページは `src/ui/mod.rs` の `shell()` 内の `dynamic` で `show_settings` を見て `settings_dialog::settings_page(&ctrl)` と `app_layout(&ctrl)` を `.into_element()` で切り替える。モーダルではないので `modal_frame` は使わない（`modal_frame` は削除確認ダイアログなど短い確認用）
 - 開閉状態は `Controller` の `Signal<bool>`（例: `show_settings`）と `Signal<Option<...>>`（削除確認対象 `session_delete` など）。開くメソッドで状態をセットし、閉じるメソッドで後始末する
 - genai のプロバイダー一覧は独自登録ダイアログを持たない。`providers_panel.rs` の `provider_card` は外側のカードを静的に組み、オン/オフ・取得状態・選択中モデル一覧だけを内側の `dynamic` にする（API キー入力欄を `dynamic` の外に置き、入力のたびにフォーカスが外れないようにする）
 
@@ -230,10 +231,11 @@ pub(super) enum SettingsTab {
 }
 ```
 
-- タブ列: コンテンツ左の `view().w(px(184.0)).h_full().flex_col().gap_1().p_2().border_r_1()` に `w_full()` のタブボタンを縦に並べる（`settings_dialog.rs` の `tab_button`）
-- 内容: タブ列の右の `view().flex_1().min_w_0().min_h_0().h_full().flex_col().child(scroll().test_id("settings-content").flex_1().w_full().child(view().flex_col().gap_3().p_4().child(when(...General...)).child(when(...Providers...)).child(when(...Mcp...))...))`
+- タブ列: 設定フルページ左の `view().w(px(220.0)).h_full().flex_col().gap_2().p_3().border_r_1().bg(theme().card)` に `label(Tabler::ListDetails, "カテゴリ")` と `tabs().orientation(Axis::Vertical).flex_col().gap_1().w_full()`（`nsh_base` の `Tabs` / `Tab`）を置く。タブは `tab().selected(...).on_press(...).test_id(...)`、インジケータは `indicator_style`
+- 内容: 右の `view().flex_1().min_w_0().min_h_0().h_full().flex_col().role(AccessibilityRole::TabPanel).child(scroll().test_id("settings-content").flex_1().min_h_0().w_full().child(...))`
 - `when` の条件は `let ctrl = ctrl.clone(); move || ctrl.settings_tab.get() == SettingsTab::Providers` のように毎回 clone する
 - 開くたびに先頭タブへ戻したいなら `open_settings()` で `self.settings_tab.set(SettingsTab::General)` する
+- `shell()` は `show_settings` が true の間 `settings_dialog::settings_page(&ctrl)` を `dynamic` でワークスペースと入れ替える
 
 ## アコーディオンや折りたたみではなく「条件表示」
 

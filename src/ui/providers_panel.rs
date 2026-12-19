@@ -2,7 +2,7 @@
 //! API-key overrides and the selected provider's models.
 
 use genai::adapter::AdapterKind;
-use nsh_base::{button, input, theme};
+use nsh_base::{SelectEntry, SelectItem, button, input, select, theme};
 use nsh_core::prelude::*;
 use nsh_icon_tabler::{Tabler, icon};
 
@@ -267,79 +267,93 @@ fn provider_models_section(ctrl: &Controller, kind: AdapterKind) -> AnyElement {
 		}
 		return column.into_element();
 	}
-	column = column.child(
-		input()
-			.test_id("provider-model-filter-input")
-			.w_full()
-			.placeholder("モデル名で絞り込み…")
-			.value({
-				let ctrl = ctrl.clone();
-				move || ctrl.provider_model_filter.get()
-			})
-			.on_change({
-				let ctrl = ctrl.clone();
-				move |value: &str| ctrl.provider_model_filter.set(value.to_string())
-			}),
-	);
-	column = column.child(dynamic({
-		let ctrl = ctrl.clone();
-		move || {
-			let models = ctrl
-				.selected_provider
-				.get()
-				.and_then(|key| genai_provider::parse_adapter_key(&key))
-				.map(|kind| ctrl.provider_model_state(kind).models)
-				.unwrap_or_default();
-			let selected_model = ctrl.selected_model.get();
-			let filter = ctrl.provider_model_filter.get().trim().to_lowercase();
-			let mut list = view().flex_col().gap_2();
-			let mut shown = 0usize;
-			for (index, model) in models.into_iter().enumerate() {
-				if !filter.is_empty() && !model.to_lowercase().contains(&filter) {
-					continue;
-				}
-				shown += 1;
-				let active = model == selected_model;
-				let model_ctrl = ctrl.clone();
-				let pressed_model = model.clone();
-				list = list.child(
-					button()
-						.test_id(&format!("model-{index}"))
-						.w_full()
-						.flex_row()
-						.items_center()
-						.gap_2()
-						.px_3()
-						.py_2()
-						.rounded_md()
-						.border_1()
-						.border_color(move || theme().border)
-						.bg(move || {
-							if active {
-								theme().primary
-							} else {
-								theme().card
-							}
-						})
-						.on_press(move || model_ctrl.select_model(pressed_model.clone()))
-						.child(text(model).text_size(px(12.0)).text_color(move || {
-							if active {
-								theme().primary_foreground
-							} else {
-								theme().foreground
-							}
-						})),
-				);
+	column.child(provider_model_select(ctrl, kind)).into_element()
+}
+
+/// The selected provider's model picker: a searchable dropdown whose trigger
+/// is empty while no model is selected.
+fn provider_model_select(ctrl: &Controller, kind: AdapterKind) -> AnyElement {
+	let state = ctrl.provider_model_state(kind);
+	let items: Vec<SelectItem> = state
+		.models
+		.into_iter()
+		.map(|model| SelectItem::new(model.clone(), model))
+		.collect();
+	let key = kind.as_lower_str().to_string();
+	let key_value = key.clone();
+	let key_trigger = key;
+	let value_ctrl = ctrl.clone();
+	let trigger_ctrl = ctrl.clone();
+	let change_ctrl = ctrl.clone();
+	select()
+		.test_id("provider-model-select")
+		.items(items)
+		.value(move || {
+			if value_ctrl.selected_provider.get().as_deref() != Some(key_value.as_str()) {
+				return None;
 			}
-			if shown == 0 {
-				list = list.child(
-					text("一致するモデルがありません")
-						.text_size(px(12.0))
-						.text_color(move || theme().muted_foreground),
-				);
+			let model = value_ctrl.selected_model.get();
+			if model.is_empty() {
+				None
+			} else {
+				Some(SharedString::from(model))
 			}
-			list
-		}
-	}));
-	column.into_element()
+		})
+		.accessibility_label("モデル")
+		.searchable(true)
+		.search_placeholder("モデルを検索")
+		.search_accessibility_label("モデルを検索")
+		.search_test_id("provider-model-search")
+		.empty(
+			text("一致するモデルがありません")
+				.text_size(px(12.0))
+				.text_color(move || theme().muted_foreground),
+		)
+		.trigger(
+			view()
+				.test_id("provider-model-trigger")
+				.w_full()
+				.flex_row()
+				.items_center()
+				.gap_2()
+				.px_3()
+				.py_2()
+				.rounded_md()
+				.border_1()
+				.border_color(move || theme().border)
+				.bg(move || theme().card)
+				.text_color(move || theme().foreground)
+				.child(icon(Tabler::Cpu).size(px(14.0)))
+				.child(
+					text(move || {
+						if trigger_ctrl.selected_provider.get().as_deref()
+							== Some(key_trigger.as_str())
+						{
+							trigger_ctrl.selected_model.get()
+						} else {
+							String::new()
+						}
+					})
+					.text_size(px(12.0))
+					.number_of_lines(1),
+				)
+				.child(icon(Tabler::ChevronDown).size(px(14.0))),
+		)
+		.render_item(|entry: &SelectEntry| text(entry.title.clone()))
+		.popup_style(|style| {
+			style
+				.bg(move || theme().popover)
+				.text_color(move || theme().popover_foreground)
+				.border_1()
+				.border_color(move || theme().border)
+				.rounded_md()
+				.p_1()
+		})
+		.on_change(move |value: &Option<SharedString>| {
+			if let Some(value) = value {
+				change_ctrl.select_model(value.to_string());
+			}
+		})
+		.w_full()
+		.into_element()
 }

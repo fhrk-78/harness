@@ -17,6 +17,7 @@
 - セッションタイトル: 設定の「全般」タブでタイトル生成用のミニモデルを指定でき、最初のユーザーメッセージ送信時にバックグラウンド生成してサイドバーのタイトルを更新（未設定・失敗時は先頭メッセージから生成）
 - 承認ポリシー: `手動承認`（既定）・`自動判断`・`フルアクセス` をセッションごとに切替。`自動判断` は設定の「全般」タブの承認判定モデルがリスクを判定し、低リスクのみ自動承認（中・高リスクや失敗・未設定時は手動確認）、`フルアクセス` は全提案を即時承認
 - テーマ: 設定の「全般」タブで `システム` / `ライト` / `ダーク` を切替（既定はシステム、`settings.json` の `theme_mode`）。`nsh_core::element::set_color_scheme` を呼び NSH のライト/ダークテーマトークンを即時切替する
+- 設定画面: モーダルではなく、`src/ui/mod.rs` の `shell` が `show_settings` でワークスペースと入れ替える**フルページ**（`src/ui/settings_dialog.rs` の `settings_page`）。左の縦タブは `nsh_base` の `Tabs` / `Tab`（`orientation(Axis::Vertical)` + `indicator_style`）、右は `TabPanel` ロールの `scroll()`（`settings-content`、内容は `max_w(px(760.0))` で中央寄せ）。`close-settings-dialog`（「戻る」）で閉じる
 - 情報タブ: 設定の「情報」タブにアプリ名 `fhrk-78/harness`・バージョン（`env!("CARGO_PKG_VERSION")`）・作者「春原はぴ」・ウェブサイト `https://hapichan.dev`・リポジトリ `https://github.com/fhrk-78/harness` を表示し、URL は `link` コンポーネントと `nsh.json` の `openUrl` capability で外部ブラウザに開く
 - セッション削除: サイドバーのゴミ箱ボタンから確認ダイアログを経て削除。アクティブ削除時は残っているセッションへ切替、最後なら空状態にする
 - 正式名称は **fhrk-78/harness**。`/` を含められない技術名・パッケージ名は **fhrk78-harness**（`Cargo.toml` package name、`nsh.json` `"name"`、native module `fhrk78-harness/native`）

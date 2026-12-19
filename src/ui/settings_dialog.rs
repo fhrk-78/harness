@@ -1,9 +1,13 @@
-//! The settings dialog: tabs for "全般", "プロバイダー" (genai provider
-//! catalog, on/off and API-key overrides), "MCP" (external MCP servers),
-//! "システムプロンプト" (user-added prompt segments), "スキル" (recognized
-//! skills on/off) and "情報" (app version, author and repository links).
+//! The full-page settings view: tabs for "全般", "プロバイダー" (genai
+//! provider catalog, on/off and API-key overrides), "MCP" (external MCP
+//! servers), "システムプロンプト" (user-added prompt segments), "スキル"
+//! (recognized skills on/off) and "情報" (app version, author and repository
+//! links). It replaces the workspace while `show_settings` is true.
 
-use nsh_base::{SelectEntry, SelectGroup, SelectItem, button, input, link, select, theme};
+use nsh_base::{
+	SelectEntry, SelectGroup, SelectItem, button, input, link, select, tab, tabs, theme,
+};
+use nsh_core::geometry::Axis;
 use nsh_core::prelude::*;
 use nsh_icon_tabler::{Icon, Tabler, icon, labeled_icon};
 
@@ -13,166 +17,191 @@ use crate::skills::SkillScope;
 use crate::system_prompt;
 
 use super::controller::{Controller, SettingsTab};
-use super::widgets::{field_caption, icon_label, label, modal_frame};
+use super::widgets::{field_caption, icon_label, label};
 
-/// A tab button in the settings dialog's tab row.
-fn tab_button(
+/// One item in the settings page's vertical tab list.
+fn tab_item(
 	ctrl: &Controller,
-	tab: SettingsTab,
+	settings_tab: SettingsTab,
 	test_id: &str,
 	glyph: Icon,
 	title: &str,
-) -> impl IntoElement {
-	let bg_ctrl = ctrl.clone();
+) -> impl IntoElement + use<> {
+	let select_ctrl = ctrl.clone();
 	let press_ctrl = ctrl.clone();
 	let color_ctrl = ctrl.clone();
-	button()
+	let selected_tab = settings_tab;
+	let pressed_tab = settings_tab;
+	let current_tab = settings_tab;
+	tab()
 		.test_id(test_id)
+		.selected(move || select_ctrl.settings_tab.get() == selected_tab)
+		.on_press(move |_: &()| press_ctrl.settings_tab.set(pressed_tab))
 		.w_full()
 		.px_3()
 		.py_2()
 		.rounded_md()
-		.border_1()
-		.border_color(move || theme().border)
-		.bg(move || {
-			if bg_ctrl.settings_tab.get() == tab {
-				theme().primary
-			} else {
-				theme().card
-			}
-		})
 		.child(icon_label(glyph, title, move || {
-			if color_ctrl.settings_tab.get() == tab {
+			if color_ctrl.settings_tab.get() == current_tab {
 				theme().primary_foreground
 			} else {
 				theme().foreground
 			}
 		}))
-		.on_press(move || press_ctrl.settings_tab.set(tab))
 }
 
-/// The settings dialog, shown over the app while `show_settings` is true.
-pub(super) fn settings_dialog(ctrl: &Controller) -> impl IntoElement {
+/// The vertical tab list of the settings page, backed by `nsh/base` `Tabs`
+/// so arrow keys, roles and the sliding indicator work natively.
+fn settings_tabs(ctrl: &Controller) -> impl IntoElement + use<> {
 	let ctrl = ctrl.clone();
-	when(
-		move || ctrl.show_settings.get(),
-		move || {
-			let close_ctrl = ctrl.clone();
-			modal_frame("設定", {
-				view()
-					.test_id("settings-dialog")
-					.w(px(640.0))
-					.h(px(520.0))
-					.flex_col()
-					.rounded_lg()
-					.border_1()
-					.border_color(move || theme().border)
-					.bg(move || theme().background)
-					.text_color(move || theme().foreground)
-					.overflow_hidden()
-					// Header
-					.child(
-						view()
-							.flex_row()
-							.items_center()
-							.justify_between()
-							.px_4()
-							.py_3()
-							.border_b_1()
-							.border_color(move || theme().border)
-							.child(icon_label(Tabler::Settings, "設定", move || {
-								theme().foreground
-							}))
-							.child(
-								button()
-									.test_id("close-settings-dialog")
-									.px_2()
-									.py_2()
-									.rounded_md()
-									.on_press(move || close_ctrl.close_settings())
-									.child(
-										labeled_icon(Tabler::X, "閉じる")
-											.size(px(16.0))
-											.text_color(move || theme().muted_foreground),
-									),
-							),
-					)
-					// Body: vertical tab sidebar on the left, tab content on the right
-					.child(
-						view()
-							.flex_1()
-							.min_h_0()
-							.w_full()
-							.flex_row()
-							.child(
-								view()
-									.w(px(184.0))
-									.h_full()
-									.flex_col()
-									.gap_1()
-									.p_2()
-									.border_r_1()
-									.border_color(move || theme().border)
-									.child(tab_button(
-										&ctrl,
-										SettingsTab::General,
-										"settings-tab-general",
-										Tabler::Adjustments,
-										"全般",
-									))
-									.child(tab_button(
-										&ctrl,
-										SettingsTab::Providers,
-										"settings-tab-providers",
-										Tabler::Plug,
-										"プロバイダー",
-									))
-									.child(tab_button(
-										&ctrl,
-										SettingsTab::Mcp,
-										"settings-tab-mcp",
-										Tabler::PlugConnected,
-										"MCP",
-									))
-									.child(tab_button(
-										&ctrl,
-										SettingsTab::SystemPrompt,
-										"settings-tab-system-prompt",
-										Tabler::Message2,
-										"システムプロンプト",
-									))
-									.child(tab_button(
-										&ctrl,
-										SettingsTab::Skills,
-										"settings-tab-skills",
-										Tabler::Book,
-										"スキル",
-									))
-									.child(tab_button(
-										&ctrl,
-										SettingsTab::About,
-										"settings-tab-about",
-										Tabler::InfoCircle,
-										"情報",
-									)),
-							)
-							.child(
-								view()
-									.flex_1()
-									.min_w_0()
-									.min_h_0()
-									.h_full()
-									.flex_col()
-									.child(
-									scroll()
-										.test_id("settings-content")
-										.flex_1()
+	tabs()
+		.accessibility_label("設定")
+		.orientation(Axis::Vertical)
+		.flex_col()
+		.gap_1()
+		.w_full()
+		.indicator_style(|style| {
+			style
+				.left(px(0.0))
+				.right(px(0.0))
+				.top(px(2.0))
+				.bottom(px(2.0))
+				.rounded_md()
+				.bg(theme().primary)
+		})
+		.child(tab_item(
+			&ctrl,
+			SettingsTab::General,
+			"settings-tab-general",
+			Tabler::Adjustments,
+			"全般",
+		))
+		.child(tab_item(
+			&ctrl,
+			SettingsTab::Providers,
+			"settings-tab-providers",
+			Tabler::Plug,
+			"プロバイダー",
+		))
+		.child(tab_item(
+			&ctrl,
+			SettingsTab::Mcp,
+			"settings-tab-mcp",
+			Tabler::PlugConnected,
+			"MCP",
+		))
+		.child(tab_item(
+			&ctrl,
+			SettingsTab::SystemPrompt,
+			"settings-tab-system-prompt",
+			Tabler::Message2,
+			"システムプロンプト",
+		))
+		.child(tab_item(
+			&ctrl,
+			SettingsTab::Skills,
+			"settings-tab-skills",
+			Tabler::Book,
+			"スキル",
+		))
+		.child(tab_item(
+			&ctrl,
+			SettingsTab::About,
+			"settings-tab-about",
+			Tabler::InfoCircle,
+			"情報",
+		))
+}
+
+/// The full-page settings view, shown instead of the workspace while
+/// `show_settings` is true. The root keeps the `settings-dialog` test id for
+/// compatibility with existing tests and flows.
+pub(super) fn settings_page(ctrl: &Controller) -> impl IntoElement + use<> {
+	let ctrl = ctrl.clone();
+	let close_ctrl = ctrl.clone();
+	view()
+		.test_id("settings-dialog")
+		.flex_1()
+		.min_h_0()
+		.w_full()
+		.flex_col()
+		.bg(move || theme().background)
+		.text_color(move || theme().foreground)
+		// Page header
+		.child(
+			view()
+				.flex_row()
+				.items_center()
+				.justify_between()
+				.px_6()
+				.py_3()
+				.border_b_1()
+				.border_color(move || theme().border)
+				.child(icon_label(Tabler::Settings, "設定", move || {
+					theme().foreground
+				}))
+				.child(
+					button()
+						.test_id("close-settings-dialog")
+						.px_3()
+						.py_2()
+						.rounded_md()
+						.border_1()
+						.border_color(move || theme().border)
+						.bg(move || theme().card)
+						.on_press(move || close_ctrl.close_settings())
+						.child(icon_label(Tabler::ArrowLeft, "戻る", move || {
+							theme().foreground
+						})),
+				),
+		)
+		// Body: vertical tab list on the left, centered scrollable content on
+		// the right.
+		.child(
+			view()
+				.flex_1()
+				.min_h_0()
+				.w_full()
+				.flex_row()
+				.child(
+					view()
+						.w(px(220.0))
+						.h_full()
+						.flex_col()
+						.gap_2()
+						.p_3()
+						.border_r_1()
+						.border_color(move || theme().border)
+						.bg(move || theme().card)
+						.child(label(Tabler::ListDetails, "カテゴリ"))
+						.child(settings_tabs(&ctrl)),
+				)
+				.child(
+					view()
+						.flex_1()
+						.min_w_0()
+						.min_h_0()
+						.h_full()
+						.flex_col()
+						.role(AccessibilityRole::TabPanel)
+						.child(
+							scroll()
+								.test_id("settings-content")
+								.flex_1()
+								.min_h_0()
+								.w_full()
+								.child(
+									view()
 										.w_full()
+										.flex_col()
+										.items_center()
+										.p_6()
 										.child(
 											view()
+												.w_full()
+												.max_w(px(760.0))
 												.flex_col()
-												.gap_3()
-												.p_4()
+												.gap_4()
 												.child(when(
 													{
 														let ctrl = ctrl.clone();
@@ -258,11 +287,9 @@ pub(super) fn settings_dialog(ctrl: &Controller) -> impl IntoElement {
 												)),
 										),
 								),
-							),
-					)
-			})
-		},
-	)
+						),
+				),
+		)
 }
 
 /// The "スキル" tab: the currently recognized skills with on/off buttons.

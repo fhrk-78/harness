@@ -60,7 +60,7 @@ impl Controller {
 ```rust
 when(
     { let ctrl = ctrl.clone(); move || ctrl.show_settings.get() },
-    move || modal_frame("設定", settings_panel(&ctrl)),
+    move || modal_frame("セッションを削除", confirm_panel(&ctrl)),
 )
 ```
 
@@ -107,7 +107,7 @@ owner.run(move || {
 
 複数モーダルが重なる場合の状態は `Controller` のシグナルで管理する。
 
-- 設定ダイアログ: `show_settings: bool`, `settings_tab: SettingsTab`（`General` / `Providers` / `Mcp` / `SystemPrompt` / `Skills` / `About`）、システムプロンプトの `prompt_settings: Signal<PromptSettings>`、追加フォームの `new_prompt_segment_title: Signal<String>` と `new_prompt_segment_content: Signal<String>`、タイトル生成モデルの `title_model: Signal<Option<ModelChoice>>` と承認判定モデルの `judge_model: Signal<Option<ModelChoice>>`、プロバイダー設定の `provider_api_keys: Signal<BTreeMap<String, String>>`・`provider_enabled: Signal<BTreeMap<String, bool>>`・`provider_models: Signal<BTreeMap<String, ProviderModelState>>`・`provider_model_filter: Signal<String>`、MCP 設定の `mcp_servers: Signal<Vec<McpServerConfig>>`・`mcp_status: Signal<BTreeMap<String, McpServerState>>` と追加フォームの `new_mcp_name` / `new_mcp_transport`（`McpDraftTransport`）/ `new_mcp_command` / `new_mcp_args` / `new_mcp_url`。genai のプロバイダーは `AdapterKind` をキー（`as_lower_str()`）として扱い、`Controller::toggle_provider` / `set_provider_api_key` / `refresh_provider_models` / `select_provider_model` が更新する。MCP は `add_mcp_server` / `remove_mcp_server` / `toggle_mcp_server` / `sync_mcp_servers` が `McpManager`（`agent/mcp.rs`）へ反映し、`McpEvent::State` を `start_mcp_events` のタスクが受けて `mcp_status` を更新する。独自のプロバイダープロファイル登録/編集/削除ダイアログや `providers.json` はない
+- 設定フルページ: `show_settings: bool`, `settings_tab: SettingsTab`（`General` / `Providers` / `Mcp` / `SystemPrompt` / `Skills` / `About`）、以下同様にシステムプロンプトの `prompt_settings: Signal<PromptSettings>`、追加フォームの `new_prompt_segment_title: Signal<String>` と `new_prompt_segment_content: Signal<String>`、タイトル生成モデルの `title_model: Signal<Option<ModelChoice>>` と承認判定モデルの `judge_model: Signal<Option<ModelChoice>>`、プロバイダー設定の `provider_api_keys: Signal<BTreeMap<String, String>>`・`provider_enabled: Signal<BTreeMap<String, bool>>`・`provider_models: Signal<BTreeMap<String, ProviderModelState>>`（モデルドロップダウンの検索文字列は `select()` 内部が持つ）、MCP 設定の `mcp_servers: Signal<Vec<McpServerConfig>>`・`mcp_status: Signal<BTreeMap<String, McpServerState>>` と追加フォームの `new_mcp_name` / `new_mcp_transport`（`McpDraftTransport`）/ `new_mcp_command` / `new_mcp_args` / `new_mcp_url`。genai のプロバイダーは `AdapterKind` をキー（`as_lower_str()`）として扱い、`Controller::toggle_provider` / `set_provider_api_key` / `refresh_provider_models` / `select_provider_model` が更新する。MCP は `add_mcp_server` / `remove_mcp_server` / `toggle_mcp_server` / `sync_mcp_servers` が `McpManager`（`agent/mcp.rs`）へ反映し、`McpEvent::State` を `start_mcp_events` のタスクが受けて `mcp_status` を更新する。独自のプロバイダープロファイル登録/編集/削除ダイアログや `providers.json` はない
 - セッション削除確認: `session_delete: Option<SessionMeta>`
 - エラーは `error: Signal<Option<String>>` に置き、モーダル内に `when(ctrl.error.get().is_some(), ...)` で表示。ダイアログを開くときに `error` をクリアする
 - モーダルの表示順は `src/ui/mod.rs` の `shell()` の子の順序。後ろほど上に重なり、前面のモーダルが背面の操作をブロックする。テストではモーダル表示中に背面の UI を操作しない

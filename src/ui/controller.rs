@@ -96,8 +96,6 @@ pub(crate) struct Controller {
 	pub(super) selected_provider: Signal<Option<String>>,
 	/// The selected model name in the selected provider.
 	pub(super) selected_model: Signal<String>,
-	/// The model-name filter typed in the providers settings tab.
-	pub(super) provider_model_filter: Signal<String>,
 	/// Action (tools) or Chat (no tools) for the active session.
 	pub(super) mode: Signal<AgentMode>,
 	/// Manual approval, risk-based Auto or FullAccess for the active session.
@@ -197,7 +195,6 @@ impl Controller {
 			provider_search: signal(String::new()),
 			selected_provider: signal(None),
 			selected_model: signal(String::new()),
-			provider_model_filter: signal(String::new()),
 			mode: signal(AgentMode::Action),
 			approval_policy: signal(ApprovalPolicy::Manual),
 			mock_available,
@@ -477,7 +474,6 @@ impl Controller {
 			if !next && was_selected {
 				self.selected_provider.set(None);
 				self.selected_model.set(String::new());
-				self.provider_model_filter.set(String::new());
 			}
 		});
 		self.save_settings();
@@ -510,7 +506,6 @@ impl Controller {
 		batch(|| {
 			self.selected_provider.set(Some(key));
 			self.selected_model.set(model);
-			self.provider_model_filter.set(String::new());
 		});
 		self.save_session();
 		if !self
@@ -546,7 +541,6 @@ impl Controller {
 			self.selected_provider
 				.set(Some(genai_provider::adapter_key(kind)));
 			self.selected_model.set(model);
-			self.provider_model_filter.set(String::new());
 		});
 		self.save_session();
 	}

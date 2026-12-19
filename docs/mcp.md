@@ -61,7 +61,7 @@ rmcp = { version = "3.16", default-features = false, features = [
 
 ## 設定 UI（「MCP」タブ）
 
-設定モーダルのタブ `settings-tab-mcp`（`src/ui/mcp_panel.rs`）:
+設定フルページのタブ `settings-tab-mcp`（`src/ui/mcp_panel.rs`）:
 
 - サーバー一覧（`dynamic`）: 登録順に `mcp-server-{index}` のカードを表示する（index は 0 始まり）
   - 名前、接続方式の要約（`stdio: command args...` / `Streamable HTTP: url`）、状態
@@ -81,7 +81,7 @@ rmcp = { version = "3.16", default-features = false, features = [
   - HTTP 選択時: URL `mcp-url-input`
   - 追加ボタン `add-mcp-server`（`Plus`、「追加」）。成功時はドラフトを空にして Stdio に戻し、設定を保存して接続を開始する
   - 空名・重複名・空コマンド/URL は `error` シグナルにエラーを設定して追加しない
-  - 設定ダイアログを開くたびにドラフトは空へ戻る
+  - 設定フルページを開くたびにドラフトは空へ戻る
 - 既存サーバーの編集 UI は持たない（変更したい場合は削除して追加し直す）。エラー後の再試行はオフ→オン、または削除→追加で行う
 
 ## 接続管理（`src/agent/mcp.rs`）

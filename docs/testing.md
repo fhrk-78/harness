@@ -35,23 +35,23 @@ cargo run          # Win32 バックエンドで直接起動
 
 - 送信 → ストリーミング表示 → 差分表示 → 承認でファイル反映 / 拒否で未反映
 - コマンドの承認（出力表示）・拒否
-- 設定ダイアログ: サイドバー下部の設定ボタン（レイアウト位置）、「全般」タブ（タイトル生成・承認判定モデル）・「プロバイダー」タブ・「MCP」タブ・「システムプロンプト」タブ・「スキル」タブ・「情報」タブの切替、閉じる。タブが左側に縦並び（同じ x、下のタブほど y が大きい）で、`settings-content` がタブ列の右側に配置されることを `app.layout` で確認する
+- 設定フルページ: サイドバー下部の設定ボタン（レイアウト位置）で開く。開くと `settings-dialog` がウィンドウ全体（x/y 0 付近、幅・高さがウィンドウ以上）を占め、`workspace-input` などワークスペース/サイドバーは非表示になる。「全般」タブ（タイトル生成・承認判定モデル）・「プロバイダー」タブ・「MCP」タブ・「システムプロンプト」タブ・「スキル」タブ・「情報」タブの切替と、`close-settings-dialog`（「戻る」）で閉じる。タブが左側に縦並び（同じ x、下のタブほど y が大きい）で、`settings-content` がタブ列の右側に配置されることを `app.layout` で確認する
 - 情報タブ: アプリ名 `fhrk-78/harness`・バージョン（`Cargo.toml` の package version 形式）・作者 `春原はぴ`・`https://hapichan.dev`・`https://github.com/fhrk-78/harness` が表示され、ウェブサイトとリポジトリのリンクを押すと `app.openedUrls()` にそれぞれの URL が記録される（タブを切り替えて戻れることも確認）
-- ミニモデル設定: 「全般」タブで有効な genai プロバイダーごとにグループ化されたタイトル生成モデルと承認判定モデルを選択し、設定ダイアログを閉じて開き直しても保持されること、それぞれ「使用しない（先頭のメッセージから生成）」「未設定（手動承認へフォールバック）」に戻せること
-- スキルのオン/オフ: ワークスペースに `.agents/skills/<name>/SKILL.md` を置いて開くと、設定「スキル」タブ（`settings-tab-skills`）にスキル名・説明・スコープが表示され、`toggle-skill-{name}` でオン/オフできる。オフにすると「オフ」表示になり、設定ダイアログを閉じて開き直しても保持される。再度オンに戻せる
-- MCP サーバー: 設定「MCP」タブ（`settings-tab-mcp`）で接続方式を Streamable HTTP に切り替えると `mcp-url-input` に入力でき（`mcp-command-input` は非表示）、stdio に戻すとコマンド・引数欄が出る。stdio サーバー（名前 `mock`・コマンド `node`・引数 `server.js --stdio`）を追加すると、ヘッドレスモック接続で「接続済み（1 ツール）」・`stdio: node server.js --stdio`・モックツール `echo` と説明が表示され、入力欄がクリアされる。`toggle-mcp-server-0` で「オフ」になり、再度オンで再接続する。HTTP サーバーも追加でき、設定ダイアログを閉じて開き直しても両方残る。開いたワークスペースで Mock プロバイダに `MCP` を含むメッセージを送ると、`mcp__mock__echo` の呼び出しが `ProposalKind::McpCall` 提案（`MCP: mock/echo`・サーバー名/ツール名・整形済み引数 JSON・「承認して実行」）になり、承認後に `MCP echo from mock: hello mcp` がツール結果としてモデルへ返り、完了メッセージと履歴「`MCP: mock/echo — 実行済み`」が表示される
-- システムプロンプト: デフォルトセグメントの表示とオン/オフ、タイトル・内容両方必須の追加（空入力・片方だけの入力は無視）、追加セグメントのオン/オフ・削除、タブ切替と設定ダイアログ再オープン後の保持
+- ミニモデル設定: 「全般」タブで有効な genai プロバイダーごとにグループ化されたタイトル生成モデルと承認判定モデルを選択し、設定フルページを閉じて開き直しても保持されること、それぞれ「使用しない（先頭のメッセージから生成）」「未設定（手動承認へフォールバック）」に戻せること
+- スキルのオン/オフ: ワークスペースに `.agents/skills/<name>/SKILL.md` を置いて開くと、設定「スキル」タブ（`settings-tab-skills`）にスキル名・説明・スコープが表示され、`toggle-skill-{name}` でオン/オフできる。オフにすると「オフ」表示になり、設定フルページを閉じて開き直しても保持される。再度オンに戻せる
+- MCP サーバー: 設定「MCP」タブ（`settings-tab-mcp`）で接続方式を Streamable HTTP に切り替えると `mcp-url-input` に入力でき（`mcp-command-input` は非表示）、stdio に戻すとコマンド・引数欄が出る。stdio サーバー（名前 `mock`・コマンド `node`・引数 `server.js --stdio`）を追加すると、ヘッドレスモック接続で「接続済み（1 ツール）」・`stdio: node server.js --stdio`・モックツール `echo` と説明が表示され、入力欄がクリアされる。`toggle-mcp-server-0` で「オフ」になり、再度オンで再接続する。HTTP サーバーも追加でき、設定フルページを閉じて開き直しても両方残る。開いたワークスペースで Mock プロバイダに `MCP` を含むメッセージを送ると、`mcp__mock__echo` の呼び出しが `ProposalKind::McpCall` 提案（`MCP: mock/echo`・サーバー名/ツール名・整形済み引数 JSON・「承認して実行」）になり、承認後に `MCP echo from mock: hello mcp` がツール結果としてモデルへ返り、完了メッセージと履歴「`MCP: mock/echo — 実行済み`」が表示される
+- システムプロンプト: デフォルトセグメントの表示とオン/オフ、タイトル・内容両方必須の追加（空入力・片方だけの入力は無視）、追加セグメントのオン/オフ・削除、タブ切替と設定フルページ再オープン後の保持
 - コンテキスト使用量: 右レビューペイン下部に「コンテキスト」・割合・「推定 X / 128k トークン」が表示され、ワークスペース変更後も最下部に固定される
 - コンテキスト圧縮: 2ターン分の会話で `compact-context` を押すと「会話の要約」カードと Mock の要約が表示され、古いメッセージが履歴から消えて直近のメッセージが残る。会話が短いときに押すと「エラー: 圧縮できる会話がありません。」を表示する
 - 自動圧縮設定: 設定の「全般」タブに `toggle-auto-compact`（既定オン）があり、オフに切り替えて設定を閉じ再度開いてもオフが保持され、オンに戻せる
-- テーマ切替: `theme-select` で `システム` / `ライト` / `ダーク` を選ぶと設定ダイアログの背景色（`viewStyle`）が即時に変わり、閉じて開き直しても保持される。`システム` では OS の外観（`colorScheme` / `app.setColorScheme`）に追従する
+- テーマ切替: `theme-select` で `システム` / `ライト` / `ダーク` を選ぶと設定フルページの背景色（`viewStyle`）が即時に変わり、閉じて開き直しても保持される。`システム` では OS の外観（`colorScheme` / `app.setColorScheme`）に追従する
 - 送信キーと改行: 既定の「Enterで送信（デフォルト）」で `app.keyboard.press("shift+enter")` が入力欄に改行を挿入し、`app.keyboard.press("enter")` が送信する。設定を「Enter+Ctrlで送信」に切り替えると設定を閉じて開き直しても保持され、Enter は改行・`app.keyboard.press("ctrl+enter")` が送信になる。Enter に戻すと再び Enter で送信する
 - 送信キー設定: `send-key-trigger` のドロップダウンに「Enterで送信（デフォルト）」と「Enter+Ctrlで送信」が並び、選択が `settings.json` の `send_key` に保存される
-- プロバイダー（設定の「プロバイダー」タブ内）: genai のプロバイダー一覧（`provider-openai` など）と環境変数ヒントが表示され、旧登録ダイアログ・プリセットが無いこと。API キー入力欄に値を入力すると自動で有効になり、プロバイダーを押すとカード内にモックのモデル一覧が展開され、モデルを選ぶとチャットの選択に反映されること。入力した API キーと有効状態が設定を開き直しても保持されること。2つ目のプロバイダー（OpenAIResp）を有効にしてチャットのモデル選択から切り替えられること
-- プロバイダーの検索: 設定の「プロバイダー」タブの `provider-search-input` に文字を入力すると、プロバイダー表示名・アダプターキー・環境変数名で一覧が絞り込まれ（大文字小文字を無視した部分一致）、一致が無いときは「一致するプロバイダーがありません」を表示する。入力欄は全文を保持し、設定ダイアログを開き直すと空に戻る
+- プロバイダー（設定の「プロバイダー」タブ内）: genai のプロバイダー一覧（`provider-openai` など）と環境変数ヒントが表示され、旧登録ダイアログ・プリセットが無いこと。API キー入力欄に値を入力すると自動で有効になり、プロバイダーを押すとカード内に選択中のモデルを表示するモデルドロップダウンが出る（モデル未選択時はトリガーが空）。ドロップダウンを開いてモックのモデル一覧から選ぶとチャットの選択に反映されること。入力した API キーと有効状態が設定を開き直しても保持されること。2つ目のプロバイダー（OpenAIResp）を有効にしてチャットのモデル選択から切り替えられること
+- プロバイダーの検索: 設定の「プロバイダー」タブの `provider-search-input` に文字を入力すると、プロバイダー表示名・アダプターキー・環境変数名で一覧が絞り込まれ（大文字小文字を無視した部分一致）、一致が無いときは「一致するプロバイダーがありません」を表示する。入力欄は全文を保持し、設定フルページを開き直すと空に戻る
 - プロバイダーのオン/オフ: 各プロバイダーカードの `toggle-provider-{key}`（例: `toggle-provider-openai` / `toggle-provider-openai_resp`）でオン/オフを切り替える。選択中のプロバイダーをオフにすると選択が解除され、チャットのモデル選択・全般タブのミニモデル選択からそのプロバイダーが消える。非選択のプロバイダーをオフにしても現在の選択は維持され、オンに戻すと再び選択肢に現れる。全プロバイダーがオフになるとチャットのモデル選択は非表示になる
 - モデル切替（入力欄の下）: 有効なプロバイダーのモデルをプロバイダーごとにグループ表示し（OpenAI / OpenAIResp）、ドロップダウンからプロバイダー・モデルを切り替えると設定の選択中プロバイダーのカードに反映される。選択中ラベルの文字数に応じて選択エリアの幅が変わる。有効なプロバイダーが無いときは非表示
-- モデルの文字絞り込み: チャットのモデル選択（`chat-model-search`）、設定「全般」のタイトル生成モデル（`title-model-search`）・承認判定モデル（`judge-model-search`）、プロバイダーカード内のモデル一覧（`provider-model-filter-input`）に文字を入力すると、モデル名の部分一致で選択肢が絞り込まれ、一致が無いときは「一致するモデルがありません」を表示する。チャットの検索欄は開き直すと空に戻る。プロバイダーカード内では絞り込み中も `model-{index}` の index が元の並び順を保つ
+- モデルの文字絞り込み: チャットのモデル選択（`chat-model-search`）、設定「全般」のタイトル生成モデル（`title-model-search`）・承認判定モデル（`judge-model-search`）、プロバイダーカード内のモデルドロップダウン（`provider-model-search`）に文字を入力すると、モデル名の部分一致で選択肢が絞り込まれ、一致が無いときは「一致するモデルがありません」を表示する。チャットの検索欄は開き直すと空に戻る
 - Action/Chat モード切替: 入力欄・送信ボタンの下の段でモデル選択の左隣にあるトグルを使い、Chat に切り替えるとツールなしで応答し（提案なし）、Action に戻すと提案が再開される
 - 承認ポリシー切替: `自動判断` で判定モデル未設定時は手動確認にフォールバックし、`フルアクセス` では提案が即時承認されてファイルが書き込まれる（承認待ち UI は出ない）
 - 送信/停止ボタンの排他切替
@@ -60,7 +60,7 @@ cargo run          # Win32 バックエンドで直接起動
 - サイドバーの整理: 「状態」「待機中」や「開いているフォルダ:」の行が表示されず、ワークスペース欄の入力値にパスが反映される
 - 停止時の提案拒否、新しい会話、ワークスペース未選択エラー
 
-プロバイダ系の操作は `open-settings-dialog` → `settings-tab-providers` の後に行う。テストを追加するときは、設定モーダルが開いている前提に注意すること（モーダル越しに背面のワークスペース入力などは操作しない）。
+プロバイダ系の操作は `open-settings-dialog` → `settings-tab-providers` の後に行う。テストを追加するときは、設定フルページが開いている間はワークスペース/サイドバーが描画されない前提に注意すること（設定操作は設定ページ内の test_id で行い、終わったら `close-settings-dialog` で戻る）。
 
 ### テスト環境の注意点
 
@@ -71,7 +71,7 @@ cargo run          # Win32 バックエンドで直接起動
 - ヘッドレスではモデル一覧取得もネットワークを使わず、`mock_provider_models` の決定的な一覧（OpenAI: `gpt-4o-mini` / `gpt-4o` / `o3-mini`、OpenAIResp: `gpt-5-mini` / `gpt-5` など）を使う。実プロバイダーを選択した E2E はモデル選択・表示のみを確認し、送信は行わない
 - ヘッドレスの Mock ではコンテキスト圧縮もネットワークなしで決定的に成功する（`auto_compact` の既定はオン。通常の E2E は使用率が 80% 未満なので自動圧縮は発火しない）
 - 実プロバイダ送信時のみ `~/.agents/skills` とワークスペースの `.agents/skills` が読まれる（Mock はプロンプトやスキルを使わない）。スキル探索は `skills.rs` の単体テストで一時フォルダを使って検証する
-- ヘッドレスでは MCP サーバーもモック接続になり、実プロセス起動・HTTP 接続は行わない。`data_dir()` が `None` のとき `McpManager` は有効な設定サーバーを即座に接続済みにしてモックツール `echo` を1件公開し、`call_tool("echo")` は `MCP echo from {server}: {text}` を返す。設定は `Controller::mcp_servers` のインメモリ状態として保持され、設定ダイアログを閉じて開き直しても残る
+- ヘッドレスでは MCP サーバーもモック接続になり、実プロセス起動・HTTP 接続は行わない。`data_dir()` が `None` のとき `McpManager` は有効な設定サーバーを即座に接続済みにしてモックツール `echo` を1件公開し、`call_tool("echo")` は `MCP echo from {server}: {text}` を返す。設定は `Controller::mcp_servers` のインメモリ状態として保持され、設定フルページを閉じて開き直しても残る
 
 ## Mock プロバイダ（決定論的・ヘッドレステスト専用）
 
@@ -93,13 +93,13 @@ cargo run          # Win32 バックエンドで直接起動
 ## test_id 一覧（`id:` セレクタ）
 
 - サイドバー: `workspace-input`（パスを直接編集し Enter = `on_submit` で適用。「開く」ボタンは無い）、`pick-folder`（フォルダ選択ダイアログ）、`session-{index}`（セッション一覧、0始まり・新しい順）、`delete-session-{index}`（セッション削除ボタン）、`open-settings-dialog`（サイドバー最下部に固定）
-- 設定ダイアログ: `settings-dialog`, `settings-content`（スクロール領域）, `close-settings-dialog`, タブ `settings-tab-general` / `settings-tab-providers` / `settings-tab-mcp` / `settings-tab-system-prompt` / `settings-tab-skills` / `settings-tab-about`
+- 設定フルページ: `settings-dialog`（フルページのルート、互換のため旧名）, `settings-content`（右側のスクロール領域）, `close-settings-dialog`（「戻る」）, タブ `settings-tab-general` / `settings-tab-providers` / `settings-tab-mcp` / `settings-tab-system-prompt` / `settings-tab-skills` / `settings-tab-about`（`nsh_base` の `Tabs` / `Tab`）
 - MCP（「MCP」タブ内）: `mcp-name-input`, `mcp-transport-stdio`, `mcp-transport-http`, `mcp-command-input`, `mcp-args-input`, `mcp-url-input`, `add-mcp-server`, `mcp-server-{index}`（登録順、0始まり）, `toggle-mcp-server-{index}`, `remove-mcp-server-{index}`
 - スキル（「スキル」タブ内）: `toggle-skill-{name}`（認識しているスキルのオン/オフ、`name` はスキル名）
 - 情報（「情報」タブ内）: `about-app-name`, `about-version`, `about-author`, `about-author-url`（`https://hapichan.dev`）, `about-repository-link`（`https://github.com/fhrk-78/harness`）
 - セッションタイトル生成モデル（「全般」タブ内）: `title-model-select`, `title-model-trigger`, 検索欄 `title-model-search`、承認判定モデル: `judge-model-select`, `judge-model-trigger`, 検索欄 `judge-model-search`、テーマ: `theme-select`, `theme-trigger`、送信キー: `send-key-select`, `send-key-trigger`（選択肢の「使用しない（先頭のメッセージから生成）」「未設定（手動承認へフォールバック）」は `role:option[...]` で選べる）、自動圧縮: `toggle-auto-compact`
 - システムプロンプト（「システムプロンプト」タブ内）: `toggle-default-segment-{id}`（デフォルトセグメントのオン/オフ。`id` は `role` / `edit-approval` / `read-before-edit` / `command-approval`）、`system-prompt-title-input`, `system-prompt-content-input`, `add-system-prompt-segment`, `toggle-system-prompt-segment-{index}`, `remove-system-prompt-segment-{index}`（追加済みセグメント、0始まり）
-- プロバイダー（「プロバイダー」タブ内）: `provider-search-input`（プロバイダー表示名・アダプターキー・環境変数名で一覧を絞り込み）、`provider-{key}`（genai プロバイダーのカード/選択ボタン、`key` は `AdapterKind::as_lower_str()` 例: `provider-openai`, `provider-openai_resp`, `provider-anthropic`, `provider-groq`, `provider-xai`, `provider-open_router`, `provider-ollama`, `provider-opencode_go`）、`toggle-provider-{key}`（オン/オフ）、`provider-key-input-{key}`（API キー上書き）、選択中カード内の `provider-model-filter-input`（モデル一覧の絞り込み）と `model-{index}`（取得したモデル一覧の順番、0始まり）
+- プロバイダー（「プロバイダー」タブ内）: `provider-search-input`（プロバイダー表示名・アダプターキー・環境変数名で一覧を絞り込み）、`provider-{key}`（genai プロバイダーのカード/選択ボタン、`key` は `AdapterKind::as_lower_str()` 例: `provider-openai`, `provider-openai_resp`, `provider-anthropic`, `provider-groq`, `provider-xai`, `provider-open_router`, `provider-ollama`, `provider-opencode_go`）、`toggle-provider-{key}`（オン/オフ）、`provider-key-input-{key}`（API キー上書き）、選択中カード内のモデルドロップダウン `provider-model-select`（トリガー `provider-model-trigger`、検索欄 `provider-model-search`）
 - 削除確認ダイアログ（セッション）: `confirm-delete-session-dialog`, キャンセル `cancel-delete-session`、確定 `confirm-delete-session`, 閉じる `close-confirm-delete-session`
-- チャット/レビュー: `message-input`, `send`, `stop`, `new-conversation`, `approve`, `reject`、モデル選択 `chat-model-select`（トリガー `chat-model-trigger`、検索欄 `chat-model-search`、選択肢は `role:combobox` から開き、グループ見出しはプロバイダ名）、Action/Chat 切替 `chat-mode-toggle` / `chat-mode-action` / `chat-mode-chat`、承認ポリシー `approval-policy-select`（トリガー `approval-policy-trigger`）、コンテキスト使用量フッター `context-usage`、手動圧縮ボタン `compact-context`
+- チャット・レビュー: `message-input`, `send`, `stop`, `new-conversation`, `approve`, `reject`、モデル選択 `chat-model-select`（トリガー `chat-model-trigger`、検索欄 `chat-model-search`、選択肢は `role:combobox` から開き、グループ見出しはプロバイダ名）、Action/Chat 切替 `chat-mode-toggle` / `chat-mode-action` / `chat-mode-chat`、承認ポリシー `approval-policy-select`（トリガー `approval-policy-trigger`）、コンテキスト使用量フッター `context-usage`、手動圧縮ボタン `compact-context`
 - レイアウト検証用: `open-settings-dialog`（E2E でウィンドウ下端付近にあることを検証）

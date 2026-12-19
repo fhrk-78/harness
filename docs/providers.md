@@ -11,18 +11,18 @@
 
 ## プロバイダー一覧と設定画面
 
-- 設定ダイアログの「プロバイダー」タブ（`settings-tab-providers`）に、`AdapterKind::all()` のプロバイダーをカード（`provider-{key}`）で並べる。`key` は `AdapterKind::as_lower_str()`（例: `openai`, `openai_resp`, `anthropic`, `groq`, `xai`, `open_router`, `ollama`, `opencode_go`, `qwen_cloud`）
-- カード一覧の上に検索欄 `provider-search-input`（placeholder「プロバイダーを検索…」）があり、入力した文字列でプロバイダーを絞り込む。プロバイダー表示名（`AdapterKind::as_str()`）・アダプターキー（`AdapterKind::as_lower_str()`）・既定の環境変数名のいずれかを大文字小文字を無視して部分一致で照合し、一致なしのときは「一致するプロバイダーがありません」を表示する。検索文字列は `Controller::provider_search` に保持し、設定ダイアログを開くたびに空へ戻す
+- 設定フルページの「プロバイダー」タブ（`settings-tab-providers`）に、`AdapterKind::all()` のプロバイダーをカード（`provider-{key}`）で並べる。`key` は `AdapterKind::as_lower_str()`（例: `openai`, `openai_resp`, `anthropic`, `groq`, `xai`, `open_router`, `ollama`, `opencode_go`, `qwen_cloud`）
+- カード一覧の上に検索欄 `provider-search-input`（placeholder「プロバイダーを検索…」）があり、入力した文字列でプロバイダーを絞り込む。プロバイダー表示名（`AdapterKind::as_str()`）・アダプターキー（`AdapterKind::as_lower_str()`）・既定の環境変数名のいずれかを大文字小文字を無視して部分一致で照合し、一致なしのときは「一致するプロバイダーがありません」を表示する。検索文字列は `Controller::provider_search` に保持し、設定フルページを開くたびに空へ戻す
 - 各カードの内容:
   - プロバイダーボタン `provider-{key}`: アイコンとラベル（`AdapterKind::as_str()`）、環境変数名のヒント（例: `環境変数: OPENAI_API_KEY`、キー不要のアダプタは `APIキー不要（ローカル）`）。押すとそのプロバイダーを選択する
   - オン/オフボタン `toggle-provider-{key}`（`Check`/`X` と「オン」「オフ」）
   - API キー入力欄 `provider-key-input-{key}`（placeholder は環境変数名の案内）。入力した値は API キーの上書きとして保存する
   - モデル取得状態の表示（読み込み中は「モデルを読み込み中…」、失敗時は「モデルを取得できません: ...」）
-  - 選択中のプロバイダーのカードだけ、カード内にモデル一覧セクションを展開する:
+  - 選択中のプロバイダーのカードだけ、モデルドロップダウンを表示する:
     - 見出し `モデル（{AdapterKind::as_str()}）`
-    - 絞り込み入力 `provider-model-filter-input`（placeholder「モデル名で絞り込み…」、大文字小文字を無視した部分一致）
-    - モデルボタン `model-{index}`（`index` は取得したモデル一覧の元の並び順。絞り込み中も変わらない）
-    - 取得済みモデルが無い場合は「モデルがありません」、絞り込み一致なしは「一致するモデルがありません」
+    - 検索付きドロップダウン `provider-model-select`（トリガー `provider-model-trigger`、検索欄 `provider-model-search`）。モデル名を大文字小文字を無視した部分一致で絞り込め、一致なしは「一致するモデルがありません」。選ぶと `Controller::select_model` で選択モデルを切り替える
+    - トリガーには選択中のモデル名を表示する。モデルが選択されていないとき（プロバイダー選択直後でモデル未取得の場合など）は空文字を表示し、プレースホルダ文言は出さない
+    - 取得済みモデルが無い場合は「モデルがありません」、読み込み中は「モデルを読み込み中…」を表示する
 - 旧「プロバイダーを登録」「編集」「削除」ダイアログと `providers.json` は廃止した。旧 `providers.json` が残っていても読み込まない
 - `settings.json` に保存されるプロバイダー設定:
   - `provider_api_keys`: `{ "<adapter key>": "<api key>" }`。空文字・空白のみは保存時に除去する
@@ -161,7 +161,7 @@ nsh run
 
 ## ダイアログ UI の実装メモ
 
-- 設定モーダル（`settings_dialog`）とセッション削除確認モーダル（`sidebar::confirm_delete_session_dialog`）は共通の `modal_frame(label, panel)`（`src/ui/widgets.rs`）を使う
+- 設定フルページ（`settings_dialog`）はモーダルではなく、`shell()` の `show_settings` による表示切替でワークスペースと入れ替える。ヘッダー右上の `close-settings-dialog`（`ArrowLeft`「戻る」）で閉じる。セッション削除確認モーダル（`sidebar::confirm_delete_session_dialog`）は共通の `modal_frame(label, panel)`（`src/ui/widgets.rs`）を使う
 - プロバイダー登録/編集/削除ダイアログ（`register_dialog.rs`）は genai 移行に伴い削除した
-- プロバイダー一覧は `src/ui/providers_panel.rs`、MCP サーバー一覧・追加フォームは `src/ui/mcp_panel.rs` に分離している。各プロバイダーのカードは外側を静的なツリーで組み、オン/オフ・取得状態・選択中カードのモデル一覧だけを内側の `dynamic` にする（API キー入力欄を `dynamic` の外に置くことで、1文字入力するたびに再構築されてフォーカスが外れるのを防ぐ）
-- モデル一覧の絞り込み入力 `provider-model-filter-input` も、絞り込み対象のリストを描画する内側の `dynamic` とは別に置く
+- プロバイダー一覧は `src/ui/providers_panel.rs`、MCP サーバー一覧・追加フォームは `src/ui/mcp_panel.rs` に分離している。各プロバイダーのカードは外側を静的なツリーで組み、オン/オフ・取得状態・選択中カードのモデルドロップダウンだけを内側の `dynamic` にする（API キー入力欄を `dynamic` の外に置くことで、1文字入力するたびに再構築されてフォーカスが外れるのを防ぐ）
+- モデルのドロップダウンは `nsh_base::select()` を `searchable(true)`・`search_test_id("provider-model-search")` で使い、`value` は選択中プロバイダーが一致し `selected_model` が空でないときだけ `Some(...)`、それ以外は `None` を返す（トリガーも同じ条件でモデル名を表示し、未選択時は空にする）

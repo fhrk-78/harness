@@ -7,15 +7,15 @@ src/
   lib.rs                # NSH エントリのみ（App コンポーネントと native_module 登録）
   main.rs               # ネイティブバックエンドで直接起動するバイナリ
   ui/
-    mod.rs              # shell（サイドバー + チャット + レビュー + ダイアログ）と main_pane
+    mod.rs              # shell（設定フルページ / ワークスペースレイアウトの切替、削除確認ダイアログ）と main_pane
     controller.rs       # Controller（シグナル状態、セッション/プロバイダ/ツール/承認フロー）
     sidebar.rs          # サイドバー（ワークスペース入力、セッション一覧、エラー表示、下部に固定した設定ボタン）
-    settings_dialog.rs  # 設定モーダル（全般・プロバイダー・MCP・システムプロンプト・スキル・情報タブ）
+    settings_dialog.rs  # 設定フルページ（全般・プロバイダー・MCP・システムプロンプト・スキル・情報タブ、nsh_base の Tabs、スクロール内容）
     providers_panel.rs  # 設定「プロバイダー」タブ（genai プロバイダー一覧、オン/オフ、APIキー上書き、モデル一覧）
     mcp_panel.rs        # 設定「MCP」タブ（MCP サーバー一覧・接続状態・ツール一覧、追加フォーム）
     chat.rs             # チャット欄（スレッド、メッセージ描画、コンポーザーとモデル選択・Action/Chat 切替、送信/停止の切替）
     review.rs           # レビューペイン（DiffView / コマンド提案、承認・拒否、履歴）
-    widgets.rs          # 共通ヘルパー（icon_label, label, field_caption, tool_icon, truncate, modal_frame 等）
+    widgets.rs          # 共通ヘルパー（icon_label, label, field_caption, tool_icon, truncate, modal_frame 等。modal_frame はセッション削除確認用）
   agent/
     mod.rs              # プロバイダ非依存の型・AgentMode・ApprovalPolicy・AgentProvider trait・ProviderConfig（NSH 非依存）
     genai_provider.rs   # genai crate 連携（AdapterKind キー変換、AuthResolver による API キー上書き、モデル一覧、GenaiProvider のチャットストリーミング、補助モデル用 complete_text。NSH 非依存）
@@ -41,7 +41,7 @@ AGENTS.md               # エージェント向けの入口（読むべき docs 
 ## 依存の向きと可視性
 
 - `agent/`・`approval.rs`・`compact.rs`・`context.rs`・`settings.rs`・`title.rs`・`skills.rs`・`system_prompt.rs`・`storage.rs`・`workspace.rs`・`session.rs` は NSH UI に依存させない（`cargo test` で検証するため）。`agent/genai_provider.rs` は genai crate に、`agent/mcp.rs` は rmcp crate に依存するが NSH には依存しない
-- `ui/controller.rs` は状態とアクションだけを持ち、NSH のウィジェット（`button` / `input` / `diff_view` など）は描画しない。各 view モジュールは `Controller` のシグナルを読み、`pub(super)` のアクションメソッドを呼ぶ
+- `ui/controller.rs` は状態とアクションだけを持ち、NSH のウィジェット（`button` / `input` / `diff_view` など）は描画しない。各 view モジュールは `Controller` のシグナルを読み、`pub(super)` のアクションメソッドを呼ぶ。`ui/mod.rs` の `shell` は `show_settings` が true の間、ワークスペース（サイドバー + チャット + レビュー）の代わりに設定フルページ（`settings_dialog::settings_page`）を `dynamic` で表示し、閉じると元のワークスペース表示へ戻る。設定ページのタブは `nsh_base` の `Tabs` / `Tab`（`tabs()` / `tab()`）を使い、`Tab` の `selected` と `on_press` を `Controller::settings_tab` に接続する
 - `Controller` のフィールドと UI から使うメソッドは `pub(super)`（`ui` サブツリー内で共有）、`Controller::new` と `ui::shell` は `pub(crate)`（`lib.rs` から利用）
 - UI（`src/ui/`）は `Controller` 経由で状態を更新し、プロバイダ固有の実装（genai の型）をビューに持ち込まない（プロバイダー一覧のラベルや環境変数名は `agent::genai_provider` のヘルパー経由）
 - プロバイダーは genai の `AdapterKind` をそのまま使う。アプリ独自の `ProviderProfile` / プリセット / `providers.json` は廃止し、設定は `settings.json` の `provider_api_keys`（上書きキー）と `provider_enabled`（明示的なオン/オフ）だけを持つ。既定の有効判定は「上書きキーがある → 有効」「環境変数がある → 有効」「それ以外は無効（ヘッドレステストは環境変数を無視）」で、オフのプロバイダーは選択肢・補助モデル・送信から除外する。`Controller` の `toggle_provider` / `set_provider_api_key` / `refresh_provider_models` / `select_provider_model` が状態を更新し、genai による送信・モデル取得・補助モデル呼び出しは `agent/genai_provider.rs` に集約する。別のバックエンドを足す場合は `AgentProvider` trait を実装し、`Controller::active_provider` に追加する
@@ -122,4 +122,5 @@ UI とコアは `AgentProvider` trait と共通イベント（`TextDelta` / `Too
 - タイトルは最初のユーザーメッセージから生成する（空白をまとめ、28文字で切り詰めて `…`）。設定の「全般」タブでタイトル生成用ミニモデル（`AppSettings::title_model`）が指定されていれば、最初のユーザーメッセージ送信時にバックグラウンドでミニモデルを Chat モード（ツールなし）で呼び、返ったタイトル（引用符・`Title:` 接頭辞を除去し 28 文字に切り詰め）で置き換える。失敗時・未設定時は先頭メッセージ由来のタイトルのまま。結果はセッション ID で保存先を探して更新するため、別セッションへ切り替え後でも正しいセッションに反映される。まだ無ければ「新しい会話」のまま
 - 承認ポリシー（`SessionData::approval_policy`、既定 `Manual`）は Action モードの変更系提案の扱いを決める。`Manual` は常に Pending のまま。`Auto` は `Controller::request_risk_judgement` が設定の判定モデル（`AppSettings::judge_model`）で `approval::judge_action` をバックグラウンド実行し、`Low` なら `resolve_proposal(id, true)` で自動承認、`Medium` / `High`・判定失敗・判定モデル未設定・別セッション表示中は Pending のまま手動確認に残す。`FullAccess` は作成した全提案を `resolve_proposal(id, true)` で即時承認する（コマンドは非同期実行、履歴・承認パイプラインは同じ）
 - 保存タイミング: 送信、ターン完了/エラー/ツール呼び出し、承認・拒否、停止、新しい会話、ワークスペースを開く、セッション選択、プロバイダー選択・モデル選択、Action/Chat モード切替、承認ポリシー切替、システムプロンプトのセグメント追加・削除・オン/オフ、タイトル生成モデル・承認判定モデルの選択、タイトル生成結果の反映、MCP サーバーの追加・削除・オン/オフ
+- 設定画面（`show_settings`）はモーダルではなくフルページで、`open_settings()` で `settings_tab = General` に戻し、`close_settings()` で `show_settings = false` にする。表示中はワークスペースのサイドバーや入力欄は描画されない
 - プロバイダー設定（API キー上書き・オン/オフ上書き）は `settings.json` に保存する。プロバイダーをオフにしたときは選択解除時にセッションも保存し、キー入力やトグルでは `save_settings` を呼ぶ（[providers.md](providers.md) 参照）

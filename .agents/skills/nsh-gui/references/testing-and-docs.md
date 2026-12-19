@@ -79,10 +79,10 @@ test("settings dialog opens from the bottom of the sidebar with tabs", async () 
 - `text:` セレクタは画面のテキストに一致（例: `app.waitFor("text:変更を適用しました。完了です。")`）
 - 待ちは `waitFor` / `waitUntil`。固定 sleep は使わない
 - モーダル表示中は背面の要素操作がブロックされる。モーダル内の test_id を操作するか、先に閉じる
-- プロバイダー UI は設定モーダルの「プロバイダー」タブにある。テストではまず
+- プロバイダー UI は設定フルページの「プロバイダー」タブにある。テストではまず
   `open-settings-dialog` → `waitFor("id:settings-dialog")` → `settings-tab-providers` → `waitFor("id:provider-openai")` の順で開く
 - ヘッドレスの既定プロバイダーは全てオフで、送信は Mock（`selected_provider = None` + `mock_available`）が担当する。プロバイダー UI を試すときは `toggle-provider-openai` などを押すか `provider-key-input-openai` に API キーを入力する（入力で自動有効）。ヘッドレスではモデル一覧も `mock_provider_models` の決定的なモック（OpenAI: `gpt-4o-mini` / `gpt-4o` / `o3-mini`、OpenAIResp: `gpt-5-mini` / `gpt-5` など）になる
-- プロバイダーカードは選択中だけモデル一覧を展開する。API キー入力・オン/オフ・選択ボタン（`provider-{key}`）・オン/オフ（`toggle-provider-{key}`）は `key = AdapterKind::as_lower_str()`（例: `openai`, `openai_resp`）
+- プロバイダーカードは選択中だけモデルドロップダウンを表示する。API キー入力・オン/オフ・選択ボタン（`provider-{key}`）・オン/オフ（`toggle-provider-{key}`）は `key = AdapterKind::as_lower_str()`（例: `openai`, `openai_resp`）。モデルドロップダウンは `provider-model-select` / `provider-model-trigger` / `provider-model-search` で、未選択時のトリガーは空文字
 - 一時ワークスペースを使うテストは `try { ... } finally { await removeWorkspace(dir); }` で後片付けする
 - `app.type` は入力欄の末尾に**追記**する。アプリが値を入れた入力欄（ワークスペース入力は開いたパスで埋まる）を別の値に変えるときは、先に `app.clear("id:...")` してから `app.type` する
 - セッション一覧は `session-{index}`（新しい順、0始まり）。ワークスペースを開くとセッションが作られ、同じフォルダを開き直すと既存セッションが選ばれる。E2E では `session-0` / `session-1` の切替で会話・提案・ワークスペースが戻ることを確認している
@@ -119,13 +119,13 @@ if (settingsButton) {
 
 - ワークスペース: `workspace-input`（パス直接入力、Enter = `on_submit` で適用）、`pick-folder`
 - サイドバー: `workspace-input`, `pick-folder`, `session-{index}`（セッション一覧）, `open-settings-dialog`
-- 設定ダイアログ: `settings-dialog`, `settings-content`, `close-settings-dialog`, `settings-tab-general`, `settings-tab-providers`, `settings-tab-mcp`, `settings-tab-system-prompt`, `settings-tab-skills`, `settings-tab-about`
+- 設定フルページ: `settings-dialog`, `settings-content`, `close-settings-dialog`（「戻る」）, `settings-tab-general`, `settings-tab-providers`, `settings-tab-mcp`, `settings-tab-system-prompt`, `settings-tab-skills`, `settings-tab-about`
 - MCP（「MCP」タブ内）: `mcp-name-input`, `mcp-transport-stdio`, `mcp-transport-http`, `mcp-command-input`, `mcp-args-input`, `mcp-url-input`, `add-mcp-server`, `mcp-server-{index}`, `toggle-mcp-server-{index}`, `remove-mcp-server-{index}`
 - スキル（「スキル」タブ内）: `toggle-skill-{name}`（認識しているスキルのオン/オフ）
 - 情報（「情報」タブ内）: `about-app-name`, `about-version`, `about-author`, `about-author-url`, `about-repository-link`
 - セッションタイトル生成モデル（「全般」タブ内）: `title-model-select`, `title-model-trigger`, `title-model-search`、承認判定モデル: `judge-model-select`, `judge-model-trigger`, `judge-model-search`、テーマ: `theme-select`, `theme-trigger`、送信キー: `send-key-select`, `send-key-trigger`、自動圧縮: `toggle-auto-compact`
 - システムプロンプト（「システムプロンプト」タブ内）: `toggle-default-segment-{id}`（`role` / `edit-approval` / `read-before-edit` / `command-approval`）, `system-prompt-title-input`, `system-prompt-content-input`, `add-system-prompt-segment`, `toggle-system-prompt-segment-{index}`, `remove-system-prompt-segment-{index}`（追加済みセグメント、0始まり）
-- プロバイダー（「プロバイダー」タブ内）: `provider-search-input`（一覧の絞り込み）, `provider-{key}`（genai `AdapterKind::as_lower_str()` のキー。例: `provider-openai`, `provider-openai_resp`）, `toggle-provider-{key}`（オン/オフ）, `provider-key-input-{key}`（API キー上書き）, 選択中カード内の `provider-model-filter-input`（モデル一覧の文字絞り込み）と `model-{index}`
+- プロバイダー（「プロバイダー」タブ内）: `provider-search-input`（一覧の絞り込み）, `provider-{key}`（genai `AdapterKind::as_lower_str()` のキー。例: `provider-openai`, `provider-openai_resp`）, `toggle-provider-{key}`（オン/オフ）, `provider-key-input-{key}`（API キー上書き）, 選択中カード内のモデルドロップダウン `provider-model-select`（トリガー `provider-model-trigger`、検索欄 `provider-model-search`）
 - 削除確認ダイアログ（セッション）: `confirm-delete-session-dialog`, `close-confirm-delete-session`, `cancel-delete-session`, `confirm-delete-session`
 - チャット/レビュー: `message-input`, `send`, `stop`, `new-conversation`, `approve`, `reject`、モデル選択 `chat-model-select`（トリガー `chat-model-trigger`、検索欄 `chat-model-search`）、Action/Chat 切替 `chat-mode-toggle` / `chat-mode-action` / `chat-mode-chat`、承認ポリシー `approval-policy-select`（トリガー `approval-policy-trigger`）、コンテキスト使用量フッター `context-usage`、`compact-context`
 - レイアウト検証用: `open-settings-dialog`（下端付近）
@@ -151,7 +151,7 @@ if (settingsButton) {
 - `nsh.json` の `capabilities`（`homeDir` と `${homeDir}` の fs read/write）は、テストが `fs/promises` で一時ワークスペースを作るためのもの。Rust 側のファイルアクセスは capability の対象外
 - 実アプリの保存先は `~/.fhrk78-harness`（`nsh.json` の `dataDir`、`src/storage.rs`）。ヘッドレスでは `data_dir()` が `None` だが、セッションの一覧・切替と設定（`settings.json` 等）はインメモリで動く
 - スキル（`~/.agents/skills` / ワークスペースの `.agents/skills`）の探索は `src/skills.rs` の `SkillCatalog`。単体テストは一時フォルダを渡して検証し、実ユーザーのホームには依存しない。E2E の Mock はプロンプトを使わないため、テスト環境の実スキルの有無で結果が変わらない
-- システムプロンプトの設定は `src/system_prompt.rs`。`data_dir() == None` のヘッドレスでは `system_prompt.json` に保存されず、`Controller::prompt_settings` のインメモリ状態だけが残る（設定ダイアログ再オープンでは保持、アプリ再起動では消える）
+- システムプロンプトの設定は `src/system_prompt.rs`。`data_dir() == None` のヘッドレスでは `system_prompt.json` に保存されず、`Controller::prompt_settings` のインメモリ状態だけが残る（設定フルページ再オープンでは保持、アプリ再起動では消える）
 - ヘッドレステストではプロバイダーの選択状態は既定で未選択（Mock）。環境変数 `OPENAI_API_KEY` があってもヘッドレスでは自動有効化せず、Mock 前提のテストには影響しない。実アプリでは環境変数/上書きキーがあるプロバイダーが既定で有効になる
 - ヘッドレスでは MCP サーバーもモック接続（実プロセス・HTTP なし）。有効な設定サーバーは即座に接続済みになりモックツール `echo` を公開する。設定はインメモリで、ダイアログ再オープンでは保持される
 - ビルドがデバッグだと、チャットの自動スクロール effect により

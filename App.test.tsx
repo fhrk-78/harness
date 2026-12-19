@@ -144,6 +144,17 @@ test("settings dialog opens from the bottom of the sidebar with tabs", async () 
 
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
+  // Settings is a full-page view rather than a cramped fixed modal, and the
+  // workspace/sidebar is replaced while it is open.
+  const settingsPage = app.layout("id:settings-dialog");
+  expect(settingsPage !== null).toBe(true);
+  if (settingsPage) {
+    expect(settingsPage.x).toBeLessThanOrEqual(1);
+    expect(settingsPage.y).toBeLessThanOrEqual(1);
+    expect(settingsPage.width).toBeGreaterThanOrEqual(WINDOW.width - 1);
+    expect(settingsPage.height).toBeGreaterThanOrEqual(WINDOW.height - 1);
+  }
+  expect(app.shows("id:workspace-input")).toBe(false);
   // The general tab is shown first and holds the title-model setting.
   await app.waitFor("id:title-model-select");
   expect(app.texts()).toContain("セッションタイトル");
@@ -365,22 +376,25 @@ test("manages genai providers and switches models", async () => {
   await app.waitFor("id:provider-key-input-openai");
   await app.waitFor("id:toggle-provider-openai");
 
-  // All providers start off in headless tests; no models are shown yet.
-  expect(app.shows("id:model-0")).toBe(false);
+  // All providers start off in headless tests; no model dropdown is shown yet.
+  expect(app.shows("id:provider-model-select")).toBe(false);
+  expect(app.shows("id:provider-model-trigger")).toBe(false);
 
   // API key overrides accept the full value (the field is not remounted).
   await app.type("id:provider-key-input-openai", "sk-test");
   expect(app.value("id:provider-key-input-openai")).toBe("sk-test");
 
-  // An API key override auto-enables the provider; selecting it loads its
-  // (headless) models and expands the model list inside the card.
+  // An API key override auto-enables the provider; selecting it shows the
+  // model dropdown with an empty value until a model is picked.
   await app.press("id:provider-openai");
-  await app.waitFor("id:provider-model-filter-input");
-  await app.waitFor("id:model-0");
-  expect(app.texts()).toContain("gpt-4o-mini");
+  await app.waitFor("id:provider-model-trigger");
+  expect(app.texts()).not.toContain("gpt-4o-mini");
+  await app.press("id:provider-model-trigger");
+  await app.waitFor("id:provider-model-search");
   expect(app.texts()).toContain("gpt-4o");
+  expect(app.texts()).toContain("gpt-4o-mini");
   expect(app.texts()).toContain("o3-mini");
-  await app.press("id:model-1");
+  await app.press("text:gpt-4o");
   await app.press("id:close-settings-dialog");
   await app.waitUntil(() => !app.shows("id:settings-dialog"));
   await app.waitFor("id:chat-model-select");
@@ -392,7 +406,8 @@ test("manages genai providers and switches models", async () => {
   await app.press("id:settings-tab-providers");
   await app.waitFor("id:provider-openai");
   expect(app.value("id:provider-key-input-openai")).toBe("sk-test");
-  await app.waitFor("id:provider-model-filter-input");
+  await app.waitFor("id:provider-model-trigger");
+  expect(app.texts()).toContain("gpt-4o");
 
   // Enable a second provider and switch from the chat model selector.
   await app.press("id:toggle-provider-openai_resp");
@@ -480,7 +495,7 @@ test("changes the model below the message input with provider groups", async () 
   await app.press("id:toggle-provider-openai");
   await app.press("id:toggle-provider-openai_resp");
   await app.press("id:provider-openai");
-  await app.waitFor("id:model-0");
+  await app.waitFor("id:provider-model-trigger");
   await app.press("id:close-settings-dialog");
   await app.waitUntil(() => !app.shows("id:settings-dialog"));
 
@@ -542,13 +557,15 @@ test("changes the model below the message input with provider groups", async () 
   });
 
   // Switching provider + model from the chat selector selects that provider
-  // in settings too (its card expands with its model list).
+  // in settings too (its card's model dropdown shows the selected model).
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
   await app.press("id:settings-tab-providers");
   await app.waitFor("text:モデル（OpenAIResp）");
-  await app.waitFor("id:model-1");
+  await app.waitFor("id:provider-model-trigger");
   expect(app.texts()).toContain("gpt-5-mini");
+  await app.press("id:provider-model-trigger");
+  await app.waitFor("text:gpt-5");
   expect(app.texts()).toContain("gpt-5");
 });
 
@@ -562,7 +579,7 @@ test("toggles genai providers on and off", async () => {
   // Enable and select OpenAI; enable OpenAIResp as a second provider.
   await app.press("id:toggle-provider-openai");
   await app.press("id:provider-openai");
-  await app.waitFor("id:model-0");
+  await app.waitFor("id:provider-model-trigger");
   await app.press("id:toggle-provider-openai_resp");
   await app.press("id:close-settings-dialog");
   await app.waitUntil(() => !app.shows("id:settings-dialog"));
@@ -652,7 +669,7 @@ test("filters model choices by text in chat and settings", async () => {
   await app.press("id:toggle-provider-openai");
   await app.press("id:toggle-provider-openai_resp");
   await app.press("id:provider-openai");
-  await app.waitFor("id:model-0");
+  await app.waitFor("id:provider-model-trigger");
   await app.press("id:close-settings-dialog");
   await app.waitUntil(() => !app.shows("id:settings-dialog"));
 
@@ -705,22 +722,28 @@ test("filters model choices by text in chat and settings", async () => {
   await app.press("text:o3-mini");
   await app.waitUntil(() => app.texts().some((t) => t.includes("OpenAI / o3-mini")));
 
-  // Providers tab: the selected provider's model list filters by text while
-  // keeping each model's original index for selection.
+  // Providers tab: the selected provider's model picker is a searchable
+  // dropdown instead of an inline list.
   // The chat selection is OpenAIResp / gpt-5-mini, so its card is expanded.
   await app.press("id:settings-tab-providers");
-  await app.waitFor("id:provider-model-filter-input");
+  await app.waitFor("id:provider-model-trigger");
   await app.waitFor("text:gpt-5-mini");
-  await app.type("id:provider-model-filter-input", "gpt-5");
-  expect(app.value("id:provider-model-filter-input")).toBe("gpt-5");
-  await app.waitFor("id:model-1");
+  await app.press("id:provider-model-trigger");
+  await app.waitFor("id:provider-model-search");
+  await app.waitFor("text:gpt-5");
+  await app.type("id:provider-model-search", "gpt-5");
+  expect(app.value("id:provider-model-search")).toBe("gpt-5");
   expect(app.shows("text:gpt-5")).toBe(true);
   expect(app.shows("text:gpt-5-mini")).toBe(true);
-  await app.press("id:model-1");
-  await app.clear("id:provider-model-filter-input");
-  await app.waitFor("id:model-0");
-  await app.type("id:provider-model-filter-input", "zzz");
+  await app.press("text:gpt-5");
+  await app.waitUntil(() => !app.shows("id:provider-model-search"));
+  await app.waitUntil(() => app.texts().some((t) => t === "gpt-5"));
+  await app.press("id:provider-model-trigger");
+  await app.waitFor("id:provider-model-search");
+  await app.type("id:provider-model-search", "zzz");
   await app.waitFor("text:一致するモデルがありません");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("id:provider-model-search"));
   await app.press("id:close-settings-dialog");
   await app.waitUntil(() => !app.shows("id:settings-dialog"));
   await app.waitUntil(() => app.texts().some((t) => t === "OpenAIResp / gpt-5"));
