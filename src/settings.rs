@@ -116,6 +116,9 @@ pub struct AppSettings {
 	/// provider is enabled when an API key is available (or the user typed an
 	/// override key).
 	pub provider_enabled: BTreeMap<String, bool>,
+	/// Skill names turned off in the skills settings tab. Disabled skills are
+	/// omitted from the skill catalog and `read_skill`.
+	pub disabled_skills: Vec<String>,
 }
 
 impl Default for AppSettings {
@@ -128,6 +131,7 @@ impl Default for AppSettings {
 			theme_mode: ThemeMode::System,
 			provider_api_keys: BTreeMap::new(),
 			provider_enabled: BTreeMap::new(),
+			disabled_skills: Vec::new(),
 		}
 	}
 }
@@ -170,6 +174,17 @@ fn normalize_enabled(enabled: &BTreeMap<String, bool>) -> BTreeMap<String, bool>
 		.collect()
 }
 
+fn normalize_disabled_skills(skills: &[String]) -> Vec<String> {
+	let mut normalized: Vec<String> = skills
+		.iter()
+		.map(|skill| skill.trim().to_string())
+		.filter(|skill| !skill.is_empty())
+		.collect();
+	normalized.sort();
+	normalized.dedup();
+	normalized
+}
+
 /// The settings file under `data_dir`.
 pub fn path(data_dir: &Path) -> PathBuf {
 	data_dir.join(FILE_NAME)
@@ -186,6 +201,7 @@ pub fn load(data_dir: &Path) -> AppSettings {
 	settings.judge_model = normalize(settings.judge_model);
 	settings.provider_api_keys = normalize_api_keys(&settings.provider_api_keys);
 	settings.provider_enabled = normalize_enabled(&settings.provider_enabled);
+	settings.disabled_skills = normalize_disabled_skills(&settings.disabled_skills);
 	settings
 }
 
@@ -201,6 +217,7 @@ pub fn save(data_dir: &Path, settings: &AppSettings) -> Result<(), String> {
 		theme_mode: settings.theme_mode,
 		provider_api_keys: normalize_api_keys(&settings.provider_api_keys),
 		provider_enabled: normalize_enabled(&settings.provider_enabled),
+		disabled_skills: normalize_disabled_skills(&settings.disabled_skills),
 	};
 	let json = serde_json::to_string_pretty(&settings)
 		.map_err(|error| format!("設定を保存できません: {error}"))?;
@@ -246,6 +263,12 @@ mod tests {
 			theme_mode: ThemeMode::Dark,
 			provider_api_keys: api_keys,
 			provider_enabled,
+			disabled_skills: vec![
+				" hide-skill ".into(),
+				"alpha".into(),
+				"alpha".into(),
+				"".into(),
+			],
 		};
 		save(&dir, &settings).unwrap();
 		assert!(path(&dir).ends_with("settings.json"));
@@ -269,6 +292,7 @@ mod tests {
 				theme_mode: ThemeMode::Dark,
 				provider_api_keys: expected_api_keys,
 				provider_enabled: expected_provider_enabled,
+				disabled_skills: vec!["alpha".into(), "hide-skill".into()],
 			}
 		);
 
@@ -289,6 +313,7 @@ mod tests {
 		assert_eq!(loaded.theme_mode, ThemeMode::System);
 		assert!(loaded.provider_api_keys.is_empty());
 		assert!(loaded.provider_enabled.is_empty());
+		assert!(loaded.disabled_skills.is_empty());
 
 		assert_eq!(ThemeMode::default(), ThemeMode::System);
 		assert_eq!(ThemeMode::ALL.len(), 3);

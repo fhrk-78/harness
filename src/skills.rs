@@ -83,6 +83,19 @@ impl SkillCatalog {
 		&self.skills
 	}
 
+	/// A copy of this catalog without the skills whose names are listed in
+	/// `disabled` (used by the skills settings tab and `read_skill`).
+	pub fn without(&self, disabled: &[String]) -> Self {
+		Self {
+			skills: self
+				.skills
+				.iter()
+				.filter(|skill| !disabled.iter().any(|name| name == &skill.name))
+				.cloned()
+				.collect(),
+		}
+	}
+
 	pub fn is_empty(&self) -> bool {
 		self.skills.is_empty()
 	}
@@ -534,6 +547,36 @@ mod tests {
 				.prompt_section()
 				.is_some()
 		);
+		let _ = std::fs::remove_dir_all(&base);
+	}
+
+	#[test]
+	fn filters_out_disabled_skills() {
+		let base = temp_base("disabled");
+		let workspace = base.join("workspace");
+		write_skill(
+			&workspace,
+			"keep-skill",
+			"---\nname: keep-skill\ndescription: Keep this skill\n---\n\nKeep body\n",
+		);
+		write_skill(
+			&workspace,
+			"hide-skill",
+			"---\nname: hide-skill\ndescription: Hide this skill\n---\n\nHide body\n",
+		);
+		let catalog = SkillCatalog::discover(None, Some(&workspace));
+		let filtered = catalog.without(&["hide-skill".to_string()]);
+		let names: Vec<&str> = filtered
+			.skills()
+			.iter()
+			.map(|skill| skill.name.as_str())
+			.collect();
+		assert_eq!(names, vec!["keep-skill"]);
+		let prompt = filtered.prompt_section().unwrap();
+		assert!(prompt.contains("keep-skill"), "{prompt}");
+		assert!(!prompt.contains("hide-skill"), "{prompt}");
+		assert!(filtered.read("keep-skill", None).is_ok());
+		assert!(filtered.read("hide-skill", None).is_err());
 		let _ = std::fs::remove_dir_all(&base);
 	}
 

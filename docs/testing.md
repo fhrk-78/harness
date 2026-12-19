@@ -19,11 +19,11 @@ cargo run          # Win32 バックエンドで直接起動
 - `workspace.rs`: パス検証・適用・競合・拒否、`AGENTS.md` の読み込み、コマンド実行・終了コード・タイムアウト
 - `context.rs`: 文字数ベースのトークン概算（ASCII / 非 ASCII）、メッセージ・ツール呼び出し・要約メッセージのtoken計算、システムプロンプト + ツール定義の概算（Action / Chat モード別）、割合の切り上げ・クランプ、自動圧縮しきい値（80%）、トークン数の短縮表示
 - `compact.rs`: 直近4メッセージを残す分割位置（ツール結果・ツール呼び出しの境界を避ける、会話が短いときは圧縮しない）、要約後の `Summary` + 直近メッセージ、トランスクリプトのロール表記と長文切り詰め（1メッセージ4,000文字・全体80,000文字）、genai 経由（テスト用クライアントでローカル OpenAI 互換サーバーに接続）で要約を取得するテスト
-- `skills.rs`: `~/.agents/skills` とワークスペースの `.agents/skills` からの探索、frontmatter 解析、無効スキルのスキップ、ワークスペース優先の上書き、カタログ生成、`read_skill` の読み込みとフォルダ外参照の拒否
+- `skills.rs`: `~/.agents/skills` とワークスペースの `.agents/skills` からの探索、frontmatter 解析、無効スキルのスキップ、ワークスペース優先の上書き、カタログ生成、`without` によるオフのスキル除外（カタログと `read_skill` の両方）、`read_skill` の読み込みとフォルダ外参照の拒否
 - `system_prompt.rs`: 有効なデフォルトセグメント + 有効なユーザーセグメント + `AGENTS.md` + スキルカタログの順序での連結、Chat モード（`CHAT_MODE_SEGMENT` + ユーザーセグメント + `AGENTS.md` のみでスキル・デフォルトセグメントなし）、タイトル・内容・`enabled` と `disabled_defaults` の保存・復元、旧形式（文字列配列）の移行、不正ファイルのフォールバック、空白や必須項目の正規化
 - `agent/genai_provider.rs`: `AdapterKind` キー変換（大文字小文字・旧プリセット別名 `openrouter` / `opencode-go` / `qwen` / `openairesp`）、`build_client` の API キー上書き（`AuthResolver` が上書きキーを返し、未指定なら環境変数の既定 `AuthData` にフォールバック）、`build_chat_request` の genai メッセージ変換（`Summary`・ツール呼び出し・ツール結果・`AGENTS.md`・ユーザーセグメント・Action のみ6ツール・Chat モードでツール/スキルなし）、ローカル互換サーバーからの `all_model_names` 取得（Authorization ヘッダー確認・ソート/重複除去）、SSE ストリーミングでのテキスト差分と `captured_tool_calls` 取得（`GenaiProvider::with_client` でローカルサーバーに向ける）
 - `approval.rs`: 自動判断のリスク判定プロンプト（ファイルパス・変更前後・コマンドを含み長大な内容は切り詰め）、`low` / `medium` / `high` の解析（大文字・JSON・句読点付きを許容）、不明な出力の拒否
-- `settings.rs`: `AppSettings` / `ModelChoice`（`title_model` / `judge_model` / `auto_compact` / `send_key` / `theme_mode` / `provider_api_keys` / `provider_enabled`）の `settings.json` 保存・復元、旧ファイルでの `auto_compact` 既定オン・`send_key` 既定 `enter`・`theme_mode` 既定 `system`・プロバイダー設定の既定空、プロバイダーキー/API キーの小文字化と trim・空値除去、`SendKey` / `ThemeMode` のラベル・キー・旧設定互換、空白の正規化、不正ファイルのデフォルトフォールバック
+- `settings.rs`: `AppSettings` / `ModelChoice`（`title_model` / `judge_model` / `auto_compact` / `send_key` / `theme_mode` / `provider_api_keys` / `provider_enabled` / `disabled_skills`）の `settings.json` 保存・復元、旧ファイルでの `auto_compact` 既定オン・`send_key` 既定 `enter`・`theme_mode` 既定 `system`・プロバイダー設定と `disabled_skills` の既定空、プロバイダーキー/API キーの小文字化と trim・空値除去、`disabled_skills` の trim・ソート・重複除去、`SendKey` / `ThemeMode` のラベル・キー・旧設定互換、空白の正規化、不正ファイルのデフォルトフォールバック
 - `title.rs`: ミニモデルへのタイトル生成プロンプト、返答の整形（`Title:` 接頭辞・囲み引用符の除去、最初の非空行、空白まとめ、28 文字切り詰め）、genai 経由（テスト用クライアントでローカル OpenAI 互換サーバーに接続、`/v1/chat/completions`・Chat モードでツールなし）からタイトルを取得するテスト
 - `session.rs`: 複数セッションとフォルダ対応（`sessions/index.json`）の保存・復元、`mode`（Action/Chat）と `approval_policy`（Manual/Auto/FullAccess）と `Summary` メッセージの保存・復元、セッションファイルの削除（`delete_one`、存在しないファイルを無視、不正IDの拒否）、旧 `session.json` からの移行（旧ファイルは Action / Manual）、不正ID・破損ファイルの扱い、タイトル生成（`short_title` / `title_from_messages`）
 - `storage.rs`: `home_dir()`（`USERPROFILE` → `HOME`）と `default_data_dir()` が `%USERPROFILE%` / `$HOME` 配下の `.fhrk78-harness` を返す（`nsh.json` の `dataDir` と同じパス）
@@ -34,9 +34,10 @@ cargo run          # Win32 バックエンドで直接起動
 
 - 送信 → ストリーミング表示 → 差分表示 → 承認でファイル反映 / 拒否で未反映
 - コマンドの承認（出力表示）・拒否
-- 設定ダイアログ: サイドバー下部の設定ボタン（レイアウト位置）、「全般」タブ（タイトル生成・承認判定モデル）・「プロバイダー」タブ・「システムプロンプト」タブ・「情報」タブの切替、閉じる
+- 設定ダイアログ: サイドバー下部の設定ボタン（レイアウト位置）、「全般」タブ（タイトル生成・承認判定モデル）・「プロバイダー」タブ・「システムプロンプト」タブ・「スキル」タブ・「情報」タブの切替、閉じる。タブが左側に縦並び（同じ x、下のタブほど y が大きい）で、`settings-content` がタブ列の右側に配置されることを `app.layout` で確認する
 - 情報タブ: アプリ名 `fhrk-78/harness`・バージョン（`Cargo.toml` の package version 形式）・作者 `春原はぴ`・`https://hapichan.dev`・`https://github.com/fhrk-78/harness` が表示され、ウェブサイトとリポジトリのリンクを押すと `app.openedUrls()` にそれぞれの URL が記録される（タブを切り替えて戻れることも確認）
 - ミニモデル設定: 「全般」タブで有効な genai プロバイダーごとにグループ化されたタイトル生成モデルと承認判定モデルを選択し、設定ダイアログを閉じて開き直しても保持されること、それぞれ「使用しない（先頭のメッセージから生成）」「未設定（手動承認へフォールバック）」に戻せること
+- スキルのオン/オフ: ワークスペースに `.agents/skills/<name>/SKILL.md` を置いて開くと、設定「スキル」タブ（`settings-tab-skills`）にスキル名・説明・スコープが表示され、`toggle-skill-{name}` でオン/オフできる。オフにすると「オフ」表示になり、設定ダイアログを閉じて開き直しても保持される。再度オンに戻せる
 - システムプロンプト: デフォルトセグメントの表示とオン/オフ、タイトル・内容両方必須の追加（空入力・片方だけの入力は無視）、追加セグメントのオン/オフ・削除、タブ切替と設定ダイアログ再オープン後の保持
 - コンテキスト使用量: 右レビューペイン下部に「コンテキスト」・割合・「推定 X / 128k トークン」が表示され、ワークスペース変更後も最下部に固定される
 - コンテキスト圧縮: 2ターン分の会話で `compact-context` を押すと「会話の要約」カードと Mock の要約が表示され、古いメッセージが履歴から消えて直近のメッセージが残る。会話が短いときに押すと「エラー: 圧縮できる会話がありません。」を表示する
@@ -85,7 +86,8 @@ cargo run          # Win32 バックエンドで直接起動
 ## test_id 一覧（`id:` セレクタ）
 
 - サイドバー: `workspace-input`（パスを直接編集し Enter = `on_submit` で適用。「開く」ボタンは無い）、`pick-folder`（フォルダ選択ダイアログ）、`session-{index}`（セッション一覧、0始まり・新しい順）、`delete-session-{index}`（セッション削除ボタン）、`open-settings-dialog`（サイドバー最下部に固定）
-- 設定ダイアログ: `settings-dialog`, `settings-content`（スクロール領域）, `close-settings-dialog`, タブ `settings-tab-general` / `settings-tab-providers` / `settings-tab-system-prompt` / `settings-tab-about`
+- 設定ダイアログ: `settings-dialog`, `settings-content`（スクロール領域）, `close-settings-dialog`, タブ `settings-tab-general` / `settings-tab-providers` / `settings-tab-system-prompt` / `settings-tab-skills` / `settings-tab-about`
+- スキル（「スキル」タブ内）: `toggle-skill-{name}`（認識しているスキルのオン/オフ、`name` はスキル名）
 - 情報（「情報」タブ内）: `about-app-name`, `about-version`, `about-author`, `about-author-url`（`https://hapichan.dev`）, `about-repository-link`（`https://github.com/fhrk-78/harness`）
 - セッションタイトル生成モデル（「全般」タブ内）: `title-model-select`, `title-model-trigger`, 検索欄 `title-model-search`、承認判定モデル: `judge-model-select`, `judge-model-trigger`, 検索欄 `judge-model-search`、テーマ: `theme-select`, `theme-trigger`、送信キー: `send-key-select`, `send-key-trigger`（選択肢の「使用しない（先頭のメッセージから生成）」「未設定（手動承認へフォールバック）」は `role:option[...]` で選べる）、自動圧縮: `toggle-auto-compact`
 - システムプロンプト（「システムプロンプト」タブ内）: `toggle-default-segment-{id}`（デフォルトセグメントのオン/オフ。`id` は `role` / `edit-approval` / `read-before-edit` / `command-approval`）、`system-prompt-title-input`, `system-prompt-content-input`, `add-system-prompt-segment`, `toggle-system-prompt-segment-{index}`, `remove-system-prompt-segment-{index}`（追加済みセグメント、0始まり）

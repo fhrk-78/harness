@@ -1,6 +1,7 @@
 //! The settings dialog: tabs for "全般", "プロバイダー" (genai provider
 //! catalog, on/off and API-key overrides), "システムプロンプト" (user-added
-//! prompt segments) and "情報" (app version, author and repository links).
+//! prompt segments), "スキル" (recognized skills on/off) and "情報" (app
+//! version, author and repository links).
 
 use nsh_base::{SelectEntry, SelectGroup, SelectItem, button, input, link, select, theme};
 use nsh_core::prelude::*;
@@ -8,6 +9,7 @@ use nsh_icon_tabler::{Icon, Tabler, icon, labeled_icon};
 
 use crate::agent::genai_provider;
 use crate::settings::{ModelChoice, SendKey, ThemeMode};
+use crate::skills::SkillScope;
 use crate::system_prompt;
 
 use super::controller::{Controller, SettingsTab};
@@ -26,7 +28,8 @@ fn tab_button(
 	let color_ctrl = ctrl.clone();
 	button()
 		.test_id(test_id)
-		.px_4()
+		.w_full()
+		.px_3()
 		.py_2()
 		.rounded_md()
 		.border_1()
@@ -58,7 +61,7 @@ pub(super) fn settings_dialog(ctrl: &Controller) -> impl IntoElement {
 			modal_frame("設定", {
 				view()
 					.test_id("settings-dialog")
-					.w(px(560.0))
+					.w(px(640.0))
 					.h(px(520.0))
 					.flex_col()
 					.rounded_lg()
@@ -94,102 +97,246 @@ pub(super) fn settings_dialog(ctrl: &Controller) -> impl IntoElement {
 									),
 							),
 					)
-					// Tabs
+					// Body: vertical tab sidebar on the left, tab content on the right
 					.child(
 						view()
+							.flex_1()
+							.min_h_0()
+							.w_full()
 							.flex_row()
-							.items_center()
-							.gap_2()
-							.px_4()
-							.pt_3()
-							.child(tab_button(
-								&ctrl,
-								SettingsTab::General,
-								"settings-tab-general",
-								Tabler::Adjustments,
-								"全般",
-							))
-							.child(tab_button(
-								&ctrl,
-								SettingsTab::Providers,
-								"settings-tab-providers",
-								Tabler::Plug,
-								"プロバイダー",
-							))
-							.child(tab_button(
-								&ctrl,
-								SettingsTab::SystemPrompt,
-								"settings-tab-system-prompt",
-								Tabler::Message2,
-								"システムプロンプト",
-							))
-							.child(tab_button(
-								&ctrl,
-								SettingsTab::About,
-								"settings-tab-about",
-								Tabler::InfoCircle,
-								"情報",
-							)),
-					)
-					// Tab content
-					.child(
-						view().flex_1().min_h_0().w_full().child(
-							scroll()
-								.test_id("settings-content")
-								.flex_1()
-								.w_full()
-								.child(
+							.child(
 								view()
+									.w(px(184.0))
+									.h_full()
 									.flex_col()
-									.gap_3()
-									.p_4()
-									.child(when(
-										{
-											let ctrl = ctrl.clone();
-											move || ctrl.settings_tab.get() == SettingsTab::General
-										},
-										{
-											let ctrl = ctrl.clone();
-											move || general_panel(&ctrl)
-										},
+									.gap_1()
+									.p_2()
+									.border_r_1()
+									.border_color(move || theme().border)
+									.child(tab_button(
+										&ctrl,
+										SettingsTab::General,
+										"settings-tab-general",
+										Tabler::Adjustments,
+										"全般",
 									))
-									.child(when(
-										{
-											let ctrl = ctrl.clone();
-											move || {
-												ctrl.settings_tab.get() == SettingsTab::Providers
-											}
-										},
-										{
-											let ctrl = ctrl.clone();
-											move || super::providers_panel::providers_panel(&ctrl)
-										},
+									.child(tab_button(
+										&ctrl,
+										SettingsTab::Providers,
+										"settings-tab-providers",
+										Tabler::Plug,
+										"プロバイダー",
 									))
-									.child(when(
-										{
-											let ctrl = ctrl.clone();
-											move || {
-												ctrl.settings_tab.get() == SettingsTab::SystemPrompt
-											}
-										},
-										{
-											let ctrl = ctrl.clone();
-											move || system_prompt_panel(&ctrl)
-										},
+									.child(tab_button(
+										&ctrl,
+										SettingsTab::SystemPrompt,
+										"settings-tab-system-prompt",
+										Tabler::Message2,
+										"システムプロンプト",
 									))
-									.child(when(
-										{
-											let ctrl = ctrl.clone();
-											move || ctrl.settings_tab.get() == SettingsTab::About
-										},
-										move || about_panel(),
+									.child(tab_button(
+										&ctrl,
+										SettingsTab::Skills,
+										"settings-tab-skills",
+										Tabler::Book,
+										"スキル",
+									))
+									.child(tab_button(
+										&ctrl,
+										SettingsTab::About,
+										"settings-tab-about",
+										Tabler::InfoCircle,
+										"情報",
 									)),
+							)
+							.child(
+								view()
+									.flex_1()
+									.min_w_0()
+									.min_h_0()
+									.h_full()
+									.flex_col()
+									.child(
+									scroll()
+										.test_id("settings-content")
+										.flex_1()
+										.w_full()
+										.child(
+											view()
+												.flex_col()
+												.gap_3()
+												.p_4()
+												.child(when(
+													{
+														let ctrl = ctrl.clone();
+														move || {
+															ctrl.settings_tab.get()
+																== SettingsTab::General
+														}
+													},
+													{
+														let ctrl = ctrl.clone();
+														move || general_panel(&ctrl)
+													},
+												))
+												.child(when(
+													{
+														let ctrl = ctrl.clone();
+														move || {
+															ctrl.settings_tab.get()
+																== SettingsTab::Providers
+														}
+													},
+													{
+														let ctrl = ctrl.clone();
+														move || {
+															super::providers_panel::providers_panel(
+																&ctrl,
+															)
+														}
+													},
+												))
+												.child(when(
+													{
+														let ctrl = ctrl.clone();
+														move || {
+															ctrl.settings_tab.get()
+																== SettingsTab::SystemPrompt
+														}
+													},
+													{
+														let ctrl = ctrl.clone();
+														move || system_prompt_panel(&ctrl)
+													},
+												))
+												.child(when(
+													{
+														let ctrl = ctrl.clone();
+														move || {
+															ctrl.settings_tab.get()
+																== SettingsTab::Skills
+														}
+													},
+													{
+														let ctrl = ctrl.clone();
+														move || skills_panel(&ctrl)
+													},
+												))
+												.child(when(
+													{
+														let ctrl = ctrl.clone();
+														move || {
+															ctrl.settings_tab.get()
+																== SettingsTab::About
+														}
+													},
+													move || about_panel(),
+												)),
+										),
+								),
 							),
-						),
 					)
 			})
 		},
 	)
+}
+
+/// The "スキル" tab: the currently recognized skills with on/off buttons.
+/// Disabled skills are left out of the prompt catalog and `read_skill`.
+fn skills_panel(ctrl: &Controller) -> impl IntoElement + use<> {
+	let ctrl = ctrl.clone();
+	view()
+		.flex_col()
+		.gap_3()
+		.child(label(Tabler::Book, "スキル"))
+		.child(
+			text("現在認識しているスキルです。オフにしたスキルはスキルカタログと read_skill から除外されます。")
+				.text_size(px(12.0))
+				.text_color(move || theme().muted_foreground),
+		)
+		.child(dynamic(move || {
+			let catalog = ctrl.discovered_skills();
+			let disabled = ctrl.disabled_skills.get();
+			if catalog.is_empty() {
+				return view()
+					.flex_col()
+					.gap_2()
+					.child(
+						text("認識しているスキルはありません。~/.agents/skills やワークスペースの .agents/skills に <name>/SKILL.md を置くと表示されます。")
+							.text_size(px(12.0))
+							.text_color(move || theme().muted_foreground),
+					)
+					.into_element();
+			}
+			let mut column = view().flex_col().gap_2();
+			for skill in catalog.skills() {
+				let enabled = !disabled.iter().any(|name| name == &skill.name);
+				let toggle_ctrl = ctrl.clone();
+				let skill_name = skill.name.clone();
+				let scope = match skill.scope {
+					SkillScope::User => "ユーザー",
+					SkillScope::Workspace => "ワークスペース",
+				};
+				column = column.child(
+					view()
+						.flex_row()
+						.items_center()
+						.gap_3()
+						.p_3()
+						.rounded_md()
+						.border_1()
+						.border_color(move || theme().border)
+						.bg(move || {
+							if enabled {
+								theme().card
+							} else {
+								theme().muted
+							}
+						})
+						.child(
+							view()
+								.flex_1()
+								.min_w_0()
+								.flex_col()
+								.gap_1()
+								.child(
+									text(skill.name.clone())
+										.text_size(px(13.0))
+										.font_weight(FontWeight::SEMIBOLD)
+										.text_color(move || {
+											if enabled {
+												theme().card_foreground
+											} else {
+												theme().muted_foreground
+											}
+										}),
+								)
+								.child(
+									text(skill.description.clone())
+										.text_size(px(12.0))
+										.text_color(move || {
+											if enabled {
+												theme().card_foreground
+											} else {
+												theme().muted_foreground
+											}
+										}),
+								)
+								.child(
+									text(format!("スコープ: {scope}"))
+										.text_size(px(11.0))
+										.text_color(move || theme().muted_foreground),
+								),
+						)
+						.child(segment_toggle_button(
+							&format!("toggle-skill-{}", skill.name),
+							enabled,
+							move || toggle_ctrl.toggle_skill(&skill_name),
+						)),
+				);
+			}
+			column.into_element()
+		}))
 }
 
 /// The "情報" tab: application name and version, author, website and source

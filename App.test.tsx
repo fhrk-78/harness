@@ -1,7 +1,7 @@
 // End-to-end tests of the Rust root (`nsh test`): the Mock provider proposes
 // creating `hello.txt`, and the user approves or rejects the diff.
 import { expect, open, test } from "nsh/test";
-import { exists, mkdir, readFile, rmdir, unlink } from "fs/promises";
+import { exists, mkdir, readFile, rmdir, unlink, writeFile } from "fs/promises";
 import { homedir } from "os";
 
 // The desktop layout needs a desktop-sized viewport (the headless default is
@@ -149,6 +149,30 @@ test("settings dialog opens from the bottom of the sidebar with tabs", async () 
   expect(app.texts()).toContain("セッションタイトル");
   expect(app.shows("id:provider-openai")).toBe(false);
 
+  // Settings tabs are stacked vertically on the left, with the scrollable
+  // content pane to their right.
+  const generalTab = app.layout("id:settings-tab-general");
+  const providersTab = app.layout("id:settings-tab-providers");
+  const skillsTab = app.layout("id:settings-tab-skills");
+  const aboutTab = app.layout("id:settings-tab-about");
+  const contentPane = app.layout("id:settings-content");
+  expect(
+    generalTab !== null &&
+      providersTab !== null &&
+      skillsTab !== null &&
+      aboutTab !== null &&
+      contentPane !== null,
+  ).toBe(true);
+  if (generalTab && providersTab && skillsTab && aboutTab && contentPane) {
+    expect(providersTab.y).toBeGreaterThan(generalTab.y + generalTab.height - 1);
+    expect(skillsTab.y).toBeGreaterThan(providersTab.y + providersTab.height - 1);
+    expect(aboutTab.y).toBeGreaterThan(skillsTab.y + skillsTab.height - 1);
+    expect(Math.abs(providersTab.x - generalTab.x)).toBeLessThan(4);
+    expect(Math.abs(skillsTab.x - generalTab.x)).toBeLessThan(4);
+    expect(contentPane.x).toBeGreaterThan(generalTab.x + generalTab.width - 1);
+    expect(contentPane.y).toBeLessThanOrEqual(generalTab.y + 1);
+  }
+
   await app.press("id:settings-tab-providers");
   await app.waitFor("id:provider-openai");
   await app.waitFor("id:provider-key-input-openai");
@@ -160,6 +184,66 @@ test("settings dialog opens from the bottom of the sidebar with tabs", async () 
 
   await app.press("id:close-settings-dialog");
   await app.waitUntil(() => !app.shows("id:settings-dialog"));
+});
+
+test("toggles recognized skills in the skills settings tab", async () => {
+  const dir = makeWorkspace("skills");
+  const alphaDir = `${dir}/.agents/skills/alpha-skill`;
+  const betaDir = `${dir}/.agents/skills/beta-skill`;
+  await mkdir(alphaDir, { recursive: true });
+  await mkdir(betaDir, { recursive: true });
+  await writeFile(
+    `${alphaDir}/SKILL.md`,
+    "---\nname: alpha-skill\ndescription: Alpha skill for tests\n---\n\n# Alpha\n",
+  );
+  await writeFile(
+    `${betaDir}/SKILL.md`,
+    "---\nname: beta-skill\ndescription: Beta skill for tests\n---\n\n# Beta\n",
+  );
+  try {
+    const app = await open(".", WINDOW);
+    // A workspace skill is discovered once its workspace is open.
+    await app.type("id:workspace-input", dir);
+    await app.submit("id:workspace-input");
+    await app.waitFor("id:session-0");
+
+    await app.press("id:open-settings-dialog");
+    await app.waitFor("id:settings-dialog");
+    await app.press("id:settings-tab-skills");
+    await app.waitFor("id:toggle-skill-alpha-skill");
+    await app.waitFor("id:toggle-skill-beta-skill");
+    expect(app.texts()).toContain("alpha-skill");
+    expect(app.texts()).toContain("Alpha skill for tests");
+    expect(app.texts()).toContain("beta-skill");
+    expect(app.texts()).toContain("スコープ: ワークスペース");
+    expect(app.texts().filter((t) => t === "オフ").length).toBe(0);
+
+    // Turning a skill off flips its button to オフ.
+    await app.press("id:toggle-skill-alpha-skill");
+    await app.waitUntil(() => app.texts().filter((t) => t === "オフ").length === 1);
+    expect(app.texts()).toContain("alpha-skill");
+
+    // The off state survives closing and reopening the settings dialog;
+    // turning it back on restores オン.
+    await app.press("id:close-settings-dialog");
+    await app.waitUntil(() => !app.shows("id:settings-dialog"));
+    await app.press("id:open-settings-dialog");
+    await app.waitFor("id:settings-dialog");
+    await app.press("id:settings-tab-skills");
+    await app.waitFor("id:toggle-skill-alpha-skill");
+    expect(app.texts().filter((t) => t === "オフ").length).toBe(1);
+    await app.press("id:toggle-skill-alpha-skill");
+    await app.waitUntil(() => app.texts().filter((t) => t === "オフ").length === 0);
+    expect(app.shows("id:toggle-skill-beta-skill")).toBe(true);
+  } finally {
+    await unlink(`${alphaDir}/SKILL.md`).catch(() => {});
+    await unlink(`${betaDir}/SKILL.md`).catch(() => {});
+    await rmdir(alphaDir).catch(() => {});
+    await rmdir(betaDir).catch(() => {});
+    await rmdir(`${dir}/.agents/skills`).catch(() => {});
+    await rmdir(`${dir}/.agents`).catch(() => {});
+    await removeWorkspace(dir);
+  }
 });
 
 test("shows app info and opens author and repository links", async () => {

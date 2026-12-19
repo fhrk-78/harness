@@ -10,7 +10,7 @@ src/
     mod.rs              # shell（サイドバー + チャット + レビュー + ダイアログ）と main_pane
     controller.rs       # Controller（シグナル状態、セッション/プロバイダ/ツール/承認フロー）
     sidebar.rs          # サイドバー（ワークスペース入力、セッション一覧、エラー表示、下部に固定した設定ボタン）
-    settings_dialog.rs  # 設定モーダル（全般タブ・プロバイダータブの呼び出し・システムプロンプトタブ・情報タブ）
+    settings_dialog.rs  # 設定モーダル（全般タブ・プロバイダータブの呼び出し・システムプロンプトタブ・スキルタブ・情報タブ）
     providers_panel.rs  # 設定「プロバイダー」タブ（genai プロバイダー一覧、オン/オフ、APIキー上書き、モデル一覧）
     chat.rs             # チャット欄（スレッド、メッセージ描画、コンポーザーとモデル選択・Action/Chat 切替、送信/停止の切替）
     review.rs           # レビューペイン（DiffView / コマンド提案、承認・拒否、履歴）
@@ -22,7 +22,7 @@ src/
     tools.rs            # システムプロンプト連結とフラットなツール定義（6ツール、NSH 非依存）
     mock.rs             # 決定論的 MockProvider（ヘッドレス E2E 専用。実アプリの UI には表示しない）
   storage.rs            # 半永続保存ディレクトリ `~/.fhrk78-harness` の解決（main.rs 用、NSH 非依存）
-  settings.rs           # AppSettings / ModelChoice / SendKey / ThemeMode / auto_compact / provider_api_keys / provider_enabled と settings.json の保存・復元（NSH 非依存）
+  settings.rs           # AppSettings / ModelChoice / SendKey / ThemeMode / auto_compact / provider_api_keys / provider_enabled / disabled_skills と settings.json の保存・復元（NSH 非依存）
   compact.rs            # コンテキスト圧縮（古い会話の要約、直近メッセージの保持、要約プロンプト、NSH 非依存）
   title.rs              # セッションタイトル生成用ミニモデルの呼び出し（Chat モード・ツールなし）とタイトルの整形（NSH 非依存）
   approval.rs           # 自動判断用のリスク判定プロンプト・リスクレベル解析・判定モデル呼び出し（Chat モード・ツールなし、NSH 非依存）
@@ -63,8 +63,8 @@ UI とコアは `AgentProvider` trait と共通イベント（`TextDelta` / `Too
 - 各アダプタは `stream_turn(&self, messages, cancel, tx)` を実装し、専用スレッドで genai の `Client::exec_chat_stream`（現在は `GenaiProvider` のみ）を実行しながら `tokio::sync::mpsc::UnboundedSender<ProviderEvent>` にイベントを送る。genai は tokio ランタイム上で動くため、`genai_provider::block_on` が共有のマルチスレッドランタイムで非同期呼び出しを回す。`ToolCall` は `ChatStreamEvent::End` の `captured_tool_calls()` から作る
 - システムプロンプトは `system_prompt::compose` がセグメント単位で組み立てる。有効なデフォルトセグメント（`DEFAULT_SEGMENTS`、`PromptSettings::disabled_defaults` でオン/オフ）→ 有効なユーザーセグメント（`PromptSegment { title, content, enabled }`、`Controller::prompt_settings` で毎ターン渡す）→ ワークスペースの `AGENTS.md` → スキルカタログの順に空行で区切って連結し、genai の `ChatRequest::with_system`（`instructions` 相当）に渡す（[providers.md](providers.md) 参照）
 - ワークスペース直下の `AGENTS.md` は `Controller::active_provider` が毎ターン読み込み（`Workspace::agents_md`、20,000 文字で切り詰め）、`ProviderConfig::agents_md` として渡す（[providers.md](providers.md) 参照）
-- スキルも `Controller::active_provider` が毎ターン探索する（`SkillCatalog::discover`）。`~/.agents/skills/<name>/SKILL.md` とワークスペースの `.agents/skills/<name>/SKILL.md` を読み、`# Skills` セクションを `ProviderConfig::skills_catalog` として追記する。本文の読み込みは `read_skill` ツールが `SkillCatalog::read` で行う（[tools-and-safety.md](tools-and-safety.md) 参照）
-- コンテキスト使用量は `src/context.rs` が文字数から概算する（ASCII 約4文字/トークン、非 ASCII 約1文字/トークン、128k トークン基準）。`Controller::system_prompt_tokens` が有効なセグメント・`AGENTS.md`・スキルカタログ・ツール定義のトークン数を計算し、右レビューペイン下部の `context_footer` が会話履歴のトークン数を足して割合とプログレスバーを表示する
+- スキルも `Controller::active_provider` が毎ターン探索する（`SkillCatalog::discover`）。`~/.agents/skills/<name>/SKILL.md` とワークスペースの `.agents/skills/<name>/SKILL.md` を読み、設定「スキル」タブでオフにしたスキル名（`Controller::disabled_skills`、`settings.json` の `disabled_skills`、既定は空）を `SkillCatalog::without` で除外し、`# Skills` セクションを `ProviderConfig::skills_catalog` として追記する。本文の読み込みは `read_skill` ツールが `SkillCatalog::read` で行い、ここでもオフのスキルは除外される（[tools-and-safety.md](tools-and-safety.md) 参照）
+- コンテキスト使用量は `src/context.rs` が文字数から概算する（ASCII 約4文字/トークン、非 ASCII 約1文字/トークン、128k トークン基準）。`Controller::system_prompt_tokens` が有効なセグメント・`AGENTS.md`・スキルカタログ（オフのスキルを除く）・ツール定義のトークン数を計算し、右レビューペイン下部の `context_footer` が会話履歴のトークン数を足して割合とプログレスバーを表示する
 - コンテキスト圧縮は `src/compact.rs` が会話の古い接頭辞を現在のチャットモデル（Chat モード・ツールなし）で要約し、`ProviderMessage::Summary` 1件 + 直近 `KEEP_RECENT_MESSAGES`（4）件のメッセージに置き換える。分割位置はツール結果やツール呼び出しの途中にならない安全な境界に調整する。`Controller::compact_context` が手動、`maybe_auto_compact` がターン終了時の自動圧縮（`AppSettings::auto_compact` がオンで推定使用率が `AUTO_COMPACT_PERCENT`（80%）以上）を担当する（[providers.md](providers.md) 参照）
 - `AgentMode` はセッションごとの実行モード。`Action` はツールカタログ付き（現在のエージェント動作）、`Chat` はツール定義・ツール用プロンプトセグメント・スキルカタログを送らない通常チャット。Chat モードのシステムプロンプトは `CHAT_MODE_SEGMENT` + ユーザー追加セグメント + `AGENTS.md` になる。モードは `Controller::mode` に保持し、`SessionData::mode` として保存・復元する（旧セッションファイルは `Action`）
 
@@ -92,7 +92,7 @@ UI とコアは `AgentProvider` trait と共通イベント（`TextDelta` / `Too
 
 ```
 ~/.fhrk78-harness/
-  settings.json               # ミニモデル、テーマ、送信キー、自動圧縮、プロバイダーのオン/オフと API キー上書き（settings.rs）
+  settings.json               # ミニモデル、テーマ、送信キー、自動圧縮、プロバイダーのオン/オフと API キー上書き、オフにしたスキル（settings.rs）
   system_prompt.json          # デフォルトのオン/オフと、タイトル・内容付き追加セグメント（system_prompt.rs）
   sessions/
     index.json                # active なセッションIDと全セッションの対応表

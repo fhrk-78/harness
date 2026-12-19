@@ -39,6 +39,8 @@ pub(super) enum SettingsTab {
 	Providers,
 	/// User-added system prompt segments.
 	SystemPrompt,
+	/// Currently recognized skills with on/off toggles.
+	Skills,
 	/// App version, author and source repository information.
 	About,
 }
@@ -99,6 +101,8 @@ pub(crate) struct Controller {
 	pub(super) theme_mode: Signal<ThemeMode>,
 	/// System prompt settings: user-added segments and disabled defaults.
 	pub(super) prompt_settings: Signal<system_prompt::PromptSettings>,
+	/// Skill names turned off in the skills settings tab.
+	pub(super) disabled_skills: Signal<Vec<String>>,
 	/// The provider/model used to generate session titles (`None`: derive
 	/// titles from the first user message).
 	pub(super) title_model: Signal<Option<ModelChoice>>,
@@ -170,6 +174,7 @@ impl Controller {
 			send_key: signal(send_key),
 			theme_mode: signal(theme_mode),
 			prompt_settings: signal(prompt_settings),
+			disabled_skills: signal(app_settings.disabled_skills),
 			title_model: signal(app_settings.title_model),
 			judge_model: signal(app_settings.judge_model),
 			auto_compact: signal(auto_compact),
@@ -673,6 +678,29 @@ impl Controller {
 		self.save_settings();
 	}
 
+	/// The skills currently discovered for the active workspace (including
+	/// disabled ones, for the skills settings tab).
+	pub(super) fn discovered_skills(&self) -> SkillCatalog {
+		let home = storage::home_dir();
+		let workspace = self.workspace.get();
+		SkillCatalog::discover(home.as_deref(), workspace.as_deref().map(std::path::Path::new))
+	}
+
+	/// Turns a skill on/off and saves the setting. Disabled skills are left
+	/// out of the skill catalog and `read_skill`.
+	pub(super) fn toggle_skill(&self, name: &str) {
+		let mut disabled = self.disabled_skills.get_untracked();
+		if let Some(index) = disabled.iter().position(|skill| skill == name) {
+			disabled.remove(index);
+		} else {
+			disabled.push(name.to_string());
+			disabled.sort();
+			disabled.dedup();
+		}
+		self.disabled_skills.set(disabled);
+		self.save_settings();
+	}
+
 	/// The configured model when its provider is enabled.
 	fn effective_model_choice(&self, signal: Signal<Option<ModelChoice>>) -> Option<ModelChoice> {
 		let selection = self.valid_model_choice(signal.get_untracked())?;
@@ -715,6 +743,7 @@ impl Controller {
 			theme_mode: self.theme_mode.get_untracked(),
 			provider_api_keys: self.provider_api_keys.get_untracked(),
 			provider_enabled: self.provider_enabled.get_untracked(),
+			disabled_skills: self.disabled_skills.get_untracked(),
 		};
 		if let Err(error) = settings::save(dir, &settings) {
 			self.error.set(Some(error));
@@ -857,10 +886,12 @@ impl Controller {
 					.and_then(Workspace::agents_md)
 					.map(|text| truncate(&text, 20_000));
 				let home = storage::home_dir();
+				let disabled_skills = self.disabled_skills.get_untracked();
 				let skills = SkillCatalog::discover(
 					home.as_deref(),
 					workspace.as_ref().map(Workspace::root),
-				);
+				)
+				.without(&disabled_skills);
 				let skills_catalog = skills.prompt_section();
 				let config = ProviderConfig {
 					kind,
@@ -891,8 +922,12 @@ impl Controller {
 			.and_then(Workspace::agents_md)
 			.map(|text| truncate(&text, 20_000));
 		let home = storage::home_dir();
-		let skills =
-			SkillCatalog::discover(home.as_deref(), workspace.as_ref().map(Workspace::root));
+		let disabled_skills = self.disabled_skills.get();
+		let skills = SkillCatalog::discover(
+			home.as_deref(),
+			workspace.as_ref().map(Workspace::root),
+		)
+		.without(&disabled_skills);
 		let skills_catalog = skills.prompt_section();
 		context::system_tokens(
 			settings,
@@ -1550,7 +1585,8 @@ impl Controller {
 					};
 					let path = arg("path");
 					let home = storage::home_dir();
-					let skills = SkillCatalog::discover(home.as_deref(), Some(workspace.root()));
+					let skills = SkillCatalog::discover(home.as_deref(), Some(workspace.root()))
+						.without(&self.disabled_skills.get_untracked());
 					let output = match skills.read(&name, path.as_deref()) {
 						Ok(content) => content,
 						Err(error) => format!("Error: {error}"),
