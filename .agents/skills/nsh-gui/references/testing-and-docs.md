@@ -124,7 +124,7 @@ if (settingsButton) {
 - MCP（「MCP」タブ内）: `mcp-name-input`, `mcp-transport-stdio`, `mcp-transport-http`, `mcp-command-input`, `mcp-args-input`, `mcp-url-input`, `add-mcp-server`, `mcp-server-{index}`, `toggle-mcp-server-{index}`, `remove-mcp-server-{index}`
 - スキル（「スキル」タブ内）: `toggle-skill-{name}`（認識しているスキルのオン/オフ）
 - 情報（「情報」タブ内）: `about-app-name`, `about-version`, `about-author`, `about-author-url`, `about-repository-link`
-- セッションタイトル生成モデル（「全般」タブ内）: `title-model-select`, `title-model-trigger`, `title-model-search`、承認判定モデル: `judge-model-select`, `judge-model-trigger`, `judge-model-search`、テーマ: `theme-select`, `theme-trigger`、送信キー: `send-key-select`, `send-key-trigger`、自動圧縮: `toggle-auto-compact`
+- セッションタイトル生成モデル（「全般」タブ内）: `title-model-select`, `title-model-trigger`, `title-model-search`、承認判定モデル: `judge-model-select`, `judge-model-trigger`, `judge-model-search`、テーマ: `theme-select`, `theme-trigger`、コンテキスト上限: `context-limit-input`、送信キー: `send-key-select`, `send-key-trigger`、自動圧縮: `toggle-auto-compact`
 - システムプロンプト（「システムプロンプト」タブ内）: `toggle-default-segment-{id}`（`role` / `edit-approval` / `read-before-edit` / `command-approval`）, `system-prompt-title-input`, `system-prompt-content-input`, `add-system-prompt-segment`, `toggle-system-prompt-segment-{index}`, `remove-system-prompt-segment-{index}`（追加済みセグメント、0始まり）
 - プロバイダー（「プロバイダー」タブ内）: `provider-search-input`（一覧の絞り込み）, `provider-{key}`（genai `AdapterKind::as_lower_str()` のキー。例: `provider-openai`, `provider-openai_resp`）, `toggle-provider-{key}`（オン/オフ）, `provider-key-input-{key}`（API キー上書き）, 選択中カード内のモデルドロップダウン `provider-model-select`（トリガー `provider-model-trigger`、検索欄 `provider-model-search`）
 - 削除確認ダイアログ（セッション）: `confirm-delete-session-dialog`, `close-confirm-delete-session`, `cancel-delete-session`, `confirm-delete-session`
@@ -135,6 +135,7 @@ if (settingsButton) {
 
 - ユーザー発言（「コマンド」を含まない）→ `hello.txt` の作成を提案（`write_file`）
 - ユーザー発言（「コマンド」を含む）→ `echo mock-command-ok` の実行を提案（`run_command`）
+- ユーザー発言（「検索」を含む）→ 読み取り専用ツール `search_files` を `{ "pattern": "Search Target" }` で呼び、ツール結果が返ると「検索しました。完了です。」を返す（提案なし）
 - ユーザー発言（「MCP」を含む）→ `mcp__mock__echo` を `{ "text": "hello mcp" }` で呼ぶ提案（Action モードのみ。ヘッドレスでは MCP サーバー `mock` がモック接続され `echo` ツールを公開する）
 - Chat モードのユーザー発言 → ツールを呼ばず「了解しました。 Chat モードのためツールは使用しません。」を返して完了
 - ツール結果 → 完了メッセージ
@@ -159,6 +160,7 @@ if (settingsButton) {
   `a signal was written in an effect...` の警告がテストログに出ることがある（テスト結果には影響しない）
 - テスト環境では実際の OpenAPI などネットワークに繋がない。genai の待ち受けは単体テスト（`agent::genai_provider` / `title` / `compact` のローカル TCP サーバー）で確認する
 - スキル探索・カタログ注入・`read_skill` は `src/skills.rs` と `agent::genai_provider` の単体テストで確認する。E2E は Mock のためスキル本文を消費しない
+- 正規表現検索 `search_files` は `src/workspace.rs` の単体テスト（単一ファイル・フォルダ再帰・`include`・除外・上限・エラー）と、Mock に「検索」を含む発言を送る E2E（承認なしの自動実行と折りたたみ/展開の確認）で検証する
 
 ## 典型的なテスト失敗と対処
 

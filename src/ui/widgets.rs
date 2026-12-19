@@ -47,6 +47,7 @@ pub(super) fn tool_icon(name: &str) -> Icon {
 		"read_file" => Tabler::FileText,
 		"read_skill" => Tabler::Book,
 		"list_files" => Tabler::Folder,
+		"search_files" => Tabler::FileSearch,
 		_ => Tabler::Code,
 	}
 }

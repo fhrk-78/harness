@@ -14,14 +14,14 @@
    - コマンド: `Workspace::run_command` がバックグラウンドスレッドで実行する（`cmd /C`、タイムアウト 120 秒、出力は上限付きでモデルに返す）。実行中は `ProposalStatus::Running`
    - MCP: `McpManager::call_tool` が接続済み rmcp クライアントの `call_tool` を実行する（タイムアウト 120 秒、結果は 20,000 文字上限）。実行中は `ProposalStatus::Running`、成功で `Applied`、失敗で `Failed`（[mcp.md](mcp.md)）
 4. 「拒否」した場合は何も書き込まず/実行せず、その結果をツール結果としてモデルに返す
-5. `read_file` / `list_files` のような読み取り専用ツールは自動実行してよい
+5. `read_file` / `list_files` / `search_files` のような読み取り専用ツールは自動実行してよい
 6. すべての提案が決着し、実行中のコマンドがなくなったら次のターンを自動で開始する。`停止` は保留中の提案を拒否扱いにしてツール結果を返す（実行中のコマンドは完了を待つ）
 
 この不変条件を崩す変更をしないこと。新しい変更系ツールを追加する場合も同じパイプラインを通す。
 
 設定の「システムプロンプト」タブでユーザーが追加・オン/オフするセグメントはモデルへの指示文を増減するだけで、承認フロー自体はこのハーネスのコードが強制する（セグメントの設定によって承認を省略できるようにはならない）。
 
-**Action / Chat モード**: Action モードではツールカタログ（`list_files` / `read_file` / `read_skill` / `write_file` / `replace_in_file` / `run_command` + 接続済み MCP サーバーの `mcp__<server>__<tool>`）がモデルに渡され、変更系ツールと MCP ツールは上記の承認フローに従う。Chat モードではツール定義・`tools` / `tool_choice`・スキルカタログ・MCP ツールを送らず、ツール用のデフォルトプロンプトセグメントも使わない。万一 Chat モードでプロバイダがツール呼び出しを返しても、ハーネスは実行せず「Chat モードではツールを利用できません。」エラーでターンを止める。Chat モードでも承認フローのコード上の強制は維持される。
+**Action / Chat モード**: Action モードではツールカタログ（`list_files` / `search_files` / `read_file` / `read_skill` / `write_file` / `replace_in_file` / `run_command` + 接続済み MCP サーバーの `mcp__<server>__<tool>`）がモデルに渡され、変更系ツールと MCP ツールは上記の承認フローに従う。Chat モードではツール定義・`tools` / `tool_choice`・スキルカタログ・MCP ツールを送らず、ツール用のデフォルトプロンプトセグメントも使わない。万一 Chat モードでプロバイダがツール呼び出しを返しても、ハーネスは実行せず「Chat モードではツールを利用できません。」エラーでターンを止める。Chat モードでも承認フローのコード上の強制は維持される。
 
 **承認ポリシー（Action モード）**: `SessionData::approval_policy` で `Manual`（手動承認、既定）・`Auto`（自動判断）・`FullAccess`（フルアクセス）を切り替える。どのポリシーでも変更系ツール・MCP ツールは必ず `ChangeProposal` を作り、`resolve_proposal` のパイプラインを通して適用・実行する（直接実行はしない）。`Manual` は常にユーザー操作を待つ。`Auto` は設定の承認判定モデル（`settings.json` の `judge_model`）を Chat モード（ツールなし）で呼び、リスクを `low` / `medium` / `high` で分類する（MCP はサーバー名・ツール名・引数 JSON を含める）。`low` のみ `resolve_proposal(id, true)` で自動承認し、`medium` / `high`・判定モデル未設定・API エラー・解析不能・結果到着時に別セッション表示中・提案が既に処理済みの場合は自動承認せず `Pending` のまま手動確認に残す。`FullAccess` は全提案を `resolve_proposal(id, true)` で即時承認する（ファイルは即時適用、コマンドと MCP は非同期実行される。提案の状態はセッションに保存するが、レビューペインに決定済み提案の履歴一覧は表示しない）。Chat モードではツール自体を渡さないため承認ポリシーは作用しない。
 
@@ -32,6 +32,7 @@
 | ツール | 引数 | 扱い |
 |---|---|---|
 | `list_files` | `path?` | 自動実行。`.git` / `target` / `.nsh` / `node_modules` は除外、最大 200 件 |
+| `search_files` | `pattern`, `path?`, `include?` | 自動実行。`pattern` は行に対する正規表現（Rust regex）。`path` がファイルならその1ファイル、フォルダなら再帰的に複数ファイル、省略時はワークスペース全体を検索する。`.git` / `target` / `.nsh` / `node_modules`・シンボリックリンク・バイナリ（NUL を含む）・1MiB 超のファイルは除外し、`include` はワークスペース相対パス（`/` 区切り）への正規表現フィルタ。結果は `path:line: text` 形式（1行 300 文字上限）で最大 200 件、打ち切り時は末尾に注記、一致なしは `(一致する行はありません)`、パスは `Workspace::resolve` で検証 |
 | `read_file` | `path` | 自動実行（20,000 文字で切り詰め） |
 | `read_skill` | `name`, `path?` | 自動実行。スキルカタログの `name` の `SKILL.md`（既定）または同梱ファイル（`path` はスキルフォルダ相対）を読む。フォルダ外への `..`・絶対パス・シンボリックリンク逸脱は拒否、20,000 文字で切り詰め |
 | `write_file` | `path`, `content` | 提案を作成（要承認） |
@@ -39,7 +40,7 @@
 | `run_command` | `command` | 提案を作成（要承認）。ワークスペースルートで `cmd /C`（非 Windows は `sh -c`）、120 秒タイムアウト、stdout/stderr は各 8,000 文字で切り詰め |
 | `mcp__<server>__<tool>` | MCP ツールの `inputSchema` に従う引数 | 提案を作成（要承認）。承認後に接続中の rmcp クライアントで `call_tool`、120 秒タイムアウト、結果は 20,000 文字上限。接続済み・有効なサーバーのツールだけ Action モードで公開する |
 
-ツール定義は `agent::tools::tool_specs()`（組み込み6ツール）と `agent::tools::mcp_tool_specs()`（接続済み MCP ツール）に集約している。新しいツールを追加したら `tool_specs()` / `mcp_tool_specs()`、`Controller::handle_tool_calls`、`src/ui/widgets.rs` の `tool_icon` を更新する。MCP ツールの公開名・接続管理・結果整形は `src/agent/mcp.rs`（[mcp.md](mcp.md) 参照）。
+ツール定義は `agent::tools::tool_specs()`（組み込み7ツール）と `agent::tools::mcp_tool_specs()`（接続済み MCP ツール）に集約している。新しいツールを追加したら `tool_specs()` / `mcp_tool_specs()`、`Controller::handle_tool_calls`、`src/ui/widgets.rs` の `tool_icon` を更新する。MCP ツールの公開名・接続管理・結果整形は `src/agent/mcp.rs`（[mcp.md](mcp.md) 参照）。
 
 ## スキル（`.agents/skills`）
 

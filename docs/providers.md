@@ -93,7 +93,7 @@
   - `ProviderMessage::Assistant` → テキストと `ContentPart::ToolCall`（引数 JSON をパースし、失敗時は文字列のまま）
   - `ProviderMessage::Tool` → `ToolResponse::new(call_id, content)` の Tool メッセージ
   - `ProviderMessage::Summary` → `[Summary of the earlier conversation]\n...` を付けた user メッセージ
-  - Action モードのみ `tools` に組み込み 6 ツール（`Tool::new(name).with_description(...).with_schema(...)`）に加えて接続済み MCP サーバーのツール（`ProviderConfig::mcp_tools`、`mcp__<server>__<tool>`）を設定する。Chat モードでは `tools` を付けず、システムプロンプトも Chat 用（スキルカタログ・ツール用デフォルトセグメント・MCP ツールなし）
+  - Action モードのみ `tools` に組み込み 7 ツール（`Tool::new(name).with_description(...).with_schema(...)`）に加えて接続済み MCP サーバーのツール（`ProviderConfig::mcp_tools`、`mcp__<server>__<tool>`）を設定する。Chat モードでは `tools` を付けず、システムプロンプトも Chat 用（スキルカタログ・ツール用デフォルトセグメント・MCP ツールなし）
 - ストリーミングは `ChatOptions::default().with_capture_tool_calls(true)`。`ChatStreamEvent::Chunk` を `ProviderEvent::TextDelta` として送り、`ChatStreamEvent::End` の `captured_tool_calls()` から `ToolCall { id, name, arguments }` を取り出して `ProviderEvent::ToolCalls` を送る。ツール呼び出しが無ければ `ProviderEvent::Done`
 - 停止・キャンセルは `cancel` フラグを 100ms ごと（`tokio::select!` でストリーム読み取りとタイマーを競合）確認し、立っていればストリームを破棄して終了する。エラーは `ProviderEvent::Error` として UI に渡す
 - Chat モードでツール呼び出しが返った場合は従来どおり `Controller` が「Chat モードではツールを利用できません。」エラーでターンを止める
@@ -110,7 +110,7 @@
 ## Action / Chat モード
 
 - `AgentMode` はセッションごとの実行モードで、`Action`（既定）と `Chat` がある。`Controller::mode` に保持し、`SessionData::mode` として保存・復元する（旧セッションファイルは `Action` 扱い）
-- **Action**: ツール定義（組み込み 6 ツール + 接続済み MCP ツール）をリクエストに含める。システムプロンプトは有効なデフォルトセグメント + ユーザー追加セグメント + `AGENTS.md` + スキルカタログ。ツール呼び出しは承認フローに従う（MCP ツールは全件承認必須、[mcp.md](mcp.md)）
+- **Action**: ツール定義（組み込み 7 ツール + 接続済み MCP ツール）をリクエストに含める。システムプロンプトは有効なデフォルトセグメント + ユーザー追加セグメント + `AGENTS.md` + スキルカタログ。ツール呼び出しは承認フローに従う（MCP ツールは全件承認必須、[mcp.md](mcp.md)）
 - **Chat**: ツールを送らず、ツール用のデフォルトセグメントとスキルカタログも使わない。システムプロンプトは `CHAT_MODE_SEGMENT` + ユーザー追加セグメント + `AGENTS.md`
 - 切替 UI: 入力欄・送信ボタンの下の段で承認ポリシー選択の左隣にある `chat-mode-action` / `chat-mode-chat` ボタン（`chat-mode-toggle`）。切替時に `select_mode` がセッションを保存する
 
@@ -132,6 +132,7 @@
   "title_model": { "provider": "openai", "model": "gpt-4o-mini" },
   "judge_model": { "provider": "openai_resp", "model": "gpt-5-mini" },
   "auto_compact": true,
+  "context_limit_tokens": 128000,
   "send_key": "enter",
   "theme_mode": "system",
   "provider_api_keys": { "groq": "gsk_..." },
@@ -140,6 +141,7 @@
 ```
 
 - `title_model` / `judge_model` は未設定なら `null`。プロバイダーキーは `AdapterKind::as_lower_str()`、モデルは名前空間なしのモデル名
+- `context_limit_tokens` はコンテキスト使用率と自動圧縮しきい値の基準になる上限トークン数（既定 `128000`、0 以下は保存・読み込み時に既定へ戻す）。設定の「全般」タブの `context-limit-input` から `128000` / `256k` / `1m` のような形式で入力できる
 - `provider_api_keys` / `provider_enabled` は空でも `{}` として保存される。旧ファイルにこれらが無い場合は空として読み込む
 - `disabled_skills` は設定「スキル」タブのオフにしたスキル名、`mcp_servers` は設定「MCP」タブで登録した MCP サーバー（省略時は空配列、詳細は [mcp.md](mcp.md)）
 - 旧 `providers.json` は読み書きしない

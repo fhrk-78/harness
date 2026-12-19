@@ -10,9 +10,10 @@
 - MCP: [rmcp](https://github.com/modelcontextprotocol/rust-sdk) crate（3.16）の `client` feature で外部 MCP サーバー（stdio 子プロセス / Streamable HTTP）へ接続し、ツール一覧を取得して Action モードで `mcp__<server>__<tool>` としてモデルに公開する。設定の「MCP」タブでサーバーの追加・削除・オン/オフと接続状態・ツール一覧を表示し、`settings.json` の `mcp_servers` に保存する。MCP ツール呼び出しは全ツール承認必須で `ChangeProposal`（`ProposalKind::McpCall`）を通す。詳細は `docs/mcp.md`
 - モデルの絞り込み: チャットのモデル選択・設定のミニモデル選択・選択中プロバイダーカード内のモデル一覧を文字入力で部分一致絞り込みできる。プロバイダー一覧も「プロバイダー」タブの検索欄（`provider-search-input`）で表示名・アダプターキー・環境変数名から絞り込める
 - スキル: `~/.agents/skills` とワークスペースの `.agents/skills` のカタログを毎ターン読み込み、`read_skill` で本文・同梱ファイルを読み込める。設定の「スキル」タブで現在認識しているスキルをオン/オフでき、オフのスキルはカタログと `read_skill` から除外される（`settings.json` の `disabled_skills` に保存）
+- ファイル検索: 読み取り専用ツール `search_files`（`pattern`, `path?`, `include?`）が正規表現で単一ファイルまたはフォルダ配下・ワークスペース全体の複数ファイルを検索し、`path:line: text` 形式で最大 200 件返す。承認不要で自動実行し、`src/workspace.rs` の `Workspace::search` が検証・検索を担当する
 - システムプロンプト: 基本セグメント（デフォルトはオン/オフ可）+ 設定の「システムプロンプト」タブで追加したタイトル・内容付きセグメント + `AGENTS.md` + スキルカタログを連結する。設定は `system_prompt.json` に保存
-- コンテキスト使用量: 右サイドパネル下部に推定トークン数（システムプロンプト + ツール定義 + 会話履歴）と 128k 基準の割合を表示
-- コンテキスト圧縮: 右ペイン下部の「圧縮」ボタンで古い会話を現在のチャットモデル（Chat モード・ツールなし）で要約し、直近の数メッセージを残して `Summary` メッセージに置き換える。設定の「全般」タブの自動圧縮（既定オン、`settings.json` の `auto_compact`）は推定使用率 80% 以上でターン終了後に自動実行
+- コンテキスト使用量: 右サイドパネル下部に推定トークン数（システムプロンプト + ツール定義 + 会話履歴）と、設定可能なコンテキスト上限（既定 128k、`settings.json` の `context_limit_tokens`）基準の割合を表示
+- コンテキスト圧縮: 右ペイン下部の「圧縮」ボタンで古い会話を現在のチャットモデル（Chat モード・ツールなし）で要約し、直近の数メッセージを残して `Summary` メッセージに置き換える。設定の「全般」タブの自動圧縮（既定オン、`settings.json` の `auto_compact`）は推定使用率が 80% 以上（設定したコンテキスト上限基準）でターン終了後に自動実行
 - Action / Chat モード: 入力欄・送信ボタンの下の段（承認ポリシーの左隣）で切替。Action はツールカタログ付き、Chat はツールなしの通常チャット（選択はセッションごとに保存）。入力欄は複数行で Shift+Enter 改行、設定の「全般」タブで Enter 送信（既定）と Enter+Ctrl 送信を切替（`settings.json` の `send_key`）
 - チャットの選択とコピー: スレッドの内容は `view().selectable(true)` でドラッグ範囲選択でき、選択したテキストは Ctrl+C などでコピーできる（ユーザーメッセージと AI の Markdown 返信をまたいで選択可能）。各ユーザー/AI メッセージの下に `copy-message-{index}` アイコンボタン（ユーザーは右寄せ、AI は左寄せ）を置き、そのメッセージ本文だけをコピーする。ヘッダーにはコピーボタンを置かない。`nsh_core::prelude::set_clipboard_text` を使い、`nsh.json` の `capabilities.clipboard: true` が必要
 - チャットのツール折りたたみ: ツール呼び出しとツール結果は既定で折りたたみ、`toggle-tool-calls-{index}` / `toggle-tool-result-{index}` を押したときだけ引数や結果本文を表示する（`Controller::expanded_tool_items`）。チャット欄がツール結果で埋まるのを防ぐ。レビューペインの決定済み提案履歴一覧は持たない
@@ -49,7 +50,7 @@
 - ハーネスが `ChangeProposal` を作って UI で承認を求め、**承認されたときだけ** `Workspace::apply` / `Workspace::run_command` を実行する
 - MCP ツール呼び出しも例外にしない。全 MCP ツールを `ProposalKind::McpCall` の提案にし、承認されたときだけ `McpManager::call_tool` を実行する（`readOnlyHint` などで自動実行しない）
 - 「拒否」された場合は何も書き込まず/実行せず、結果をモデルに返す
-- `read_file` / `list_files` の読み取り専用ツールは自動実行してよい
+- `read_file` / `list_files` / `search_files` の読み取り専用ツールは自動実行してよい
 - 詳細な遵守事項は必ず `docs/tools-and-safety.md` を読むこと
 
 ## コマンド

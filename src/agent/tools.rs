@@ -36,6 +36,28 @@ pub(crate) fn tool_specs() -> Value {
 			}
 		},
 		{
+			"name": "search_files",
+			"description": "Searches text files in the workspace with a regular expression and returns matching lines as path:line: text. Pass path to a single file to search just that file, or a folder to search recursively (the whole workspace when omitted). Read-only; no approval is needed.",
+			"parameters": {
+				"type": "object",
+				"properties": {
+					"pattern": {
+						"type": "string",
+						"description": "Regular expression (Rust regex syntax) matched against each line."
+					},
+					"path": {
+						"type": "string",
+						"description": "Optional file or folder relative to the workspace root (default: the whole workspace). A file searches that file only; a folder searches recursively."
+					},
+					"include": {
+						"type": "string",
+						"description": "Optional regular expression matched against workspace-relative file paths when searching a folder (e.g. \\.rs$)."
+					}
+				},
+				"required": ["pattern"]
+			}
+		},
+		{
 			"name": "read_file",
 			"description": "Reads a text file from the workspace.",
 			"parameters": {

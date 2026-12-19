@@ -239,14 +239,14 @@ fn context_footer(ctrl: &Controller) -> impl IntoElement + use<> {
 				let mode = ctrl.mode.get();
 				let system_tokens =
 					ctrl.system_prompt_tokens(workspace.as_deref(), &settings, mode);
-				let limit = context::DEFAULT_CONTEXT_LIMIT_TOKENS;
+				let limit = ctrl.context_limit_tokens.get();
 				view().flex_col().gap_1().child(dynamic({
 					let ctrl = ctrl.clone();
 					move || {
 						let used = system_tokens
 							.saturating_add(context::messages_tokens(&ctrl.conversation.get()));
 						let percent = context::percent(used, limit);
-						let fraction = (used as f32 / limit as f32).clamp(0.0, 1.0);
+						let fraction = (used as f32 / limit.max(1) as f32).clamp(0.0, 1.0);
 						let danger = percent >= 90;
 						view()
 							.flex_col()

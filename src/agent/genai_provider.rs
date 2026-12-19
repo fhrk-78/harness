@@ -557,8 +557,9 @@ mod tests {
 		assert!(system.contains("Follow AGENTS.md."), "{system}");
 		assert!(system.contains("# Skills"), "{system}");
 		let tools = request.tools.as_ref().unwrap();
-		assert_eq!(tools.len(), 6);
+		assert_eq!(tools.len(), 7);
 		assert!(tools.iter().any(|tool| tool.name.as_str() == "read_skill"));
+		assert!(tools.iter().any(|tool| tool.name.as_str() == "search_files"));
 
 		// MCP tools are appended in Action mode only.
 		config.mcp_tools.push(crate::agent::mcp::McpToolSpec {
@@ -573,7 +574,7 @@ mod tests {
 		});
 		let request = build_chat_request(&config, &messages);
 		let tools = request.tools.as_ref().unwrap();
-		assert_eq!(tools.len(), 7);
+		assert_eq!(tools.len(), 8);
 		let mcp_tool = tools
 			.iter()
 			.find(|tool| tool.name.as_str() == "mcp__mock__echo")

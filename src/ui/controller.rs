@@ -139,6 +139,10 @@ pub(crate) struct Controller {
 	/// Whether older conversation messages are automatically compressed at
 	/// the auto threshold when a turn ends.
 	pub(super) auto_compact: Signal<bool>,
+	/// Context window limit in tokens (percentage and auto-compression use).
+	pub(super) context_limit_tokens: Signal<usize>,
+	/// Draft text of the context limit input in the settings page.
+	pub(super) context_limit_input: Signal<String>,
 	/// Draft title of the new system prompt segment.
 	pub(super) new_prompt_segment_title: Signal<String>,
 	/// Draft content of the new system prompt segment.
@@ -173,6 +177,7 @@ impl Controller {
 			.unwrap_or_default();
 		let app_settings = data_dir.as_deref().map(settings::load).unwrap_or_default();
 		let auto_compact = app_settings.auto_compact;
+		let context_limit = app_settings.context_limit_tokens;
 		let send_key = app_settings.send_key;
 		let theme_mode = app_settings.theme_mode;
 		let loaded = data_dir
@@ -218,6 +223,8 @@ impl Controller {
 			title_model: signal(app_settings.title_model),
 			judge_model: signal(app_settings.judge_model),
 			auto_compact: signal(auto_compact),
+			context_limit_tokens: signal(context_limit),
+			context_limit_input: signal(context_limit.to_string()),
 			new_prompt_segment_title: signal(String::new()),
 			new_prompt_segment_content: signal(String::new()),
 			conversation: signal(Vec::new()),
@@ -700,6 +707,36 @@ impl Controller {
 		self.save_settings();
 	}
 
+	/// Updates the context limit input draft and applies/saves the limit as
+	/// soon as `value` parses (e.g. `128000`, `256k`, `1m`).
+	pub(super) fn edit_context_limit(&self, value: &str) {
+		self.context_limit_input.set(value.to_string());
+		let Some(limit) = context::parse_limit(value) else {
+			return;
+		};
+		if self.context_limit_tokens.get_untracked() == limit {
+			return;
+		}
+		self.context_limit_tokens.set(limit);
+		self.save_settings();
+	}
+
+	/// Commits the context limit input on Enter/blur: normalizes a valid
+	/// value to token digits, or restores the current limit when invalid.
+	pub(super) fn commit_context_limit(&self) {
+		let draft = self.context_limit_input.get_untracked();
+		let Some(limit) = context::parse_limit(&draft) else {
+			self.context_limit_input
+				.set(self.context_limit_tokens.get_untracked().to_string());
+			return;
+		};
+		if self.context_limit_tokens.get_untracked() != limit {
+			self.context_limit_tokens.set(limit);
+			self.save_settings();
+		}
+		self.context_limit_input.set(limit.to_string());
+	}
+
 	/// Selects which key sends a chat message and saves the setting.
 	pub(super) fn select_send_key(&self, send_key: SendKey) {
 		if self.send_key.get_untracked() == send_key {
@@ -805,6 +842,7 @@ impl Controller {
 			title_model: self.title_model.get_untracked(),
 			judge_model: self.judge_model.get_untracked(),
 			auto_compact: self.auto_compact.get_untracked(),
+			context_limit_tokens: self.context_limit_tokens.get_untracked(),
 			send_key: self.send_key.get_untracked(),
 			theme_mode: self.theme_mode.get_untracked(),
 			provider_api_keys: self.provider_api_keys.get_untracked(),
@@ -1175,7 +1213,8 @@ impl Controller {
 			return;
 		}
 		let used = self.context_used_tokens();
-		if !context::should_auto_compact(used, context::DEFAULT_CONTEXT_LIMIT_TOKENS) {
+		let limit = self.context_limit_tokens.get_untracked();
+		if !context::should_auto_compact(used, limit) {
 			return;
 		}
 		if !compact::can_compress(&self.conversation.get_untracked()) {
@@ -1771,6 +1810,43 @@ impl Controller {
 					};
 					results.push((call.id, output));
 				}
+				"search_files" => {
+					let Some(pattern) = arg("pattern") else {
+						results.push((call.id, "Error: pattern が必要です".into()));
+						continue;
+					};
+					let path = arg("path");
+					let include = arg("include");
+					let output =
+						match workspace.search(&pattern, path.as_deref(), include.as_deref()) {
+							Ok(result) if result.matches.is_empty() => {
+								"(一致する行はありません)".to_string()
+							}
+							Ok(result) => {
+								let mut lines: Vec<String> = result
+									.matches
+									.iter()
+									.map(|item| {
+										format!(
+											"{}:{}: {}",
+											item.path,
+											item.line,
+											truncate_search_line(&item.text)
+										)
+									})
+									.collect();
+								if result.truncated {
+									lines.push(format!(
+										"…(一致が {} 件に達したため打ち切り)",
+										result.matches.len()
+									));
+								}
+								lines.join("\n")
+							}
+							Err(error) => format!("Error: {error}"),
+						};
+					results.push((call.id, output));
+				}
 				"read_file" => {
 					let path = match arg("path") {
 						Some(path) => path,
@@ -2242,6 +2318,17 @@ fn same_workspace(a: &str, b: &str) -> bool {
 		a.eq_ignore_ascii_case(b)
 	} else {
 		a == b
+	}
+}
+
+/// Truncates one search result line to 300 characters for the tool result.
+fn truncate_search_line(line: &str) -> String {
+	if line.chars().count() <= 300 {
+		line.to_string()
+	} else {
+		let mut out: String = line.chars().take(300).collect();
+		out.push('…');
+		out
 	}
 }
 

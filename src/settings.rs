@@ -162,6 +162,10 @@ pub struct AppSettings {
 	/// Automatically summarize older conversation messages when estimated
 	/// context usage reaches [`crate::context::AUTO_COMPACT_PERCENT`].
 	pub auto_compact: bool,
+	/// Context window limit in tokens used for the usage percentage and the
+	/// automatic compression threshold (default
+	/// [`crate::context::DEFAULT_CONTEXT_LIMIT_TOKENS`]).
+	pub context_limit_tokens: usize,
 	/// Which key sends a chat message.
 	pub send_key: SendKey,
 	/// System, light or dark appearance.
@@ -188,6 +192,7 @@ impl Default for AppSettings {
 			title_model: None,
 			judge_model: None,
 			auto_compact: true,
+			context_limit_tokens: crate::context::DEFAULT_CONTEXT_LIMIT_TOKENS,
 			send_key: SendKey::Enter,
 			theme_mode: ThemeMode::System,
 			provider_api_keys: BTreeMap::new(),
@@ -245,6 +250,14 @@ fn normalize_disabled_skills(skills: &[String]) -> Vec<String> {
 	normalized.sort();
 	normalized.dedup();
 	normalized
+}
+
+fn normalize_context_limit(limit: usize) -> usize {
+	if limit == 0 {
+		crate::context::DEFAULT_CONTEXT_LIMIT_TOKENS
+	} else {
+		limit
+	}
 }
 
 fn normalize_mcp_servers(servers: &[McpServerConfig]) -> Vec<McpServerConfig> {
@@ -307,6 +320,7 @@ pub fn load(data_dir: &Path) -> AppSettings {
 		.unwrap_or_default();
 	settings.title_model = normalize(settings.title_model);
 	settings.judge_model = normalize(settings.judge_model);
+	settings.context_limit_tokens = normalize_context_limit(settings.context_limit_tokens);
 	settings.provider_api_keys = normalize_api_keys(&settings.provider_api_keys);
 	settings.provider_enabled = normalize_enabled(&settings.provider_enabled);
 	settings.disabled_skills = normalize_disabled_skills(&settings.disabled_skills);
@@ -322,6 +336,7 @@ pub fn save(data_dir: &Path, settings: &AppSettings) -> Result<(), String> {
 		title_model: normalize(settings.title_model.clone()),
 		judge_model: normalize(settings.judge_model.clone()),
 		auto_compact: settings.auto_compact,
+		context_limit_tokens: normalize_context_limit(settings.context_limit_tokens),
 		send_key: settings.send_key,
 		theme_mode: settings.theme_mode,
 		provider_api_keys: normalize_api_keys(&settings.provider_api_keys),
@@ -369,6 +384,7 @@ mod tests {
 				model: " mini-judge ".into(),
 			}),
 			auto_compact: false,
+			context_limit_tokens: 256_000,
 			send_key: SendKey::CtrlEnter,
 			theme_mode: ThemeMode::Dark,
 			provider_api_keys: api_keys,
@@ -411,6 +427,7 @@ mod tests {
 					model: "mini-judge".into(),
 				}),
 				auto_compact: false,
+				context_limit_tokens: 256_000,
 				send_key: SendKey::CtrlEnter,
 				theme_mode: ThemeMode::Dark,
 				provider_api_keys: expected_api_keys,
@@ -436,6 +453,10 @@ mod tests {
 			model: "m".into(),
 		}));
 		assert!(loaded.auto_compact);
+		assert_eq!(
+			loaded.context_limit_tokens,
+			crate::context::DEFAULT_CONTEXT_LIMIT_TOKENS
+		);
 		assert_eq!(loaded.send_key, SendKey::Enter);
 		assert_eq!(loaded.theme_mode, ThemeMode::System);
 		assert!(loaded.provider_api_keys.is_empty());
@@ -481,6 +502,12 @@ mod tests {
 		)
 		.unwrap();
 		assert_eq!(load(&dir), AppSettings::default());
+		// A zero context limit falls back to the default.
+		std::fs::write(path(&dir), r#"{"context_limit_tokens":0}"#).unwrap();
+		assert_eq!(
+			load(&dir).context_limit_tokens,
+			crate::context::DEFAULT_CONTEXT_LIMIT_TOKENS
+		);
 		let _ = std::fs::remove_dir_all(&dir);
 	}
 }

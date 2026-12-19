@@ -14,12 +14,14 @@ function makeWorkspace(name: string): string {
 }
 
 async function removeWorkspace(dir: string): Promise<void> {
-  try {
-    if (await exists(`${dir}/hello.txt`)) {
-      await unlink(`${dir}/hello.txt`);
+  for (const name of ["hello.txt", "notes.txt", "other.txt"]) {
+    try {
+      if (await exists(`${dir}/${name}`)) {
+        await unlink(`${dir}/${name}`);
+      }
+    } catch {
+      // Nothing to clean up.
     }
-  } catch {
-    // Nothing to clean up.
   }
   try {
     await rmdir(dir);
@@ -130,6 +132,38 @@ test("rejects a proposed command without running it", async () => {
     await app.waitFor("text:変更は適用しませんでした。");
     expect(app.texts().some((t) => t.includes("Command finished"))).toBe(false);
     await app.waitFor("id:toggle-tool-result-2");
+  } finally {
+    await removeWorkspace(dir);
+  }
+});
+
+test("searches workspace files with a regex without approval", async () => {
+  const dir = makeWorkspace("search");
+  await mkdir(dir, { recursive: true });
+  await writeFile(`${dir}/notes.txt`, "first line\nSearch Target here\nlast line\n");
+  await writeFile(`${dir}/other.txt`, "no match\n");
+  try {
+    const app = await open(".", WINDOW);
+    await app.type("id:workspace-input", dir);
+    await app.submit("id:workspace-input");
+    await app.type("id:message-input", "ファイルを検索して");
+    await app.press("id:send");
+    await app.waitFor("text:検索しました。完了です。");
+
+    // search_files is read-only, so it runs without an approval proposal.
+    expect(app.shows("id:approve")).toBe(false);
+
+    // Tool calls and results are collapsed until their headers are pressed.
+    expect(app.texts().some((t) => t.includes("ツール: search_files"))).toBe(false);
+    await app.press("id:toggle-tool-calls-1");
+    await app.waitUntil(() => app.texts().some((t) => t.includes("ツール: search_files")));
+    expect(
+      app.texts().some((t) => t.includes("notes.txt:2: Search Target here")),
+    ).toBe(false);
+    await app.press("id:toggle-tool-result-2");
+    await app.waitUntil(() =>
+      app.texts().some((t) => t.includes("notes.txt:2: Search Target here")),
+    );
   } finally {
     await removeWorkspace(dir);
   }
@@ -975,6 +1009,40 @@ test("configures automatic compression in the general settings tab", async () =>
   expect(app.texts().filter((t) => t === "オフ").length).toBe(1);
   await app.press("id:toggle-auto-compact");
   await app.waitUntil(() => app.texts().filter((t) => t === "オン").length === 1);
+});
+
+test("configures the context limit in the general settings tab", async () => {
+  const app = await open(".", WINDOW);
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.waitFor("id:context-limit-input");
+  expect(app.texts()).toContain("コンテキスト上限");
+  expect(app.value("id:context-limit-input")).toBe("128000");
+  expect(app.texts()).toContain("現在の上限: 128k トークン");
+
+  // Accepts a k suffix and normalizes to token digits on submit.
+  await app.clear("id:context-limit-input");
+  await app.type("id:context-limit-input", "256k");
+  await app.submit("id:context-limit-input");
+  expect(app.value("id:context-limit-input")).toBe("256000");
+  expect(app.texts()).toContain("現在の上限: 256k トークン");
+
+  // The footer shows the configured limit.
+  await app.press("id:close-settings-dialog");
+  await app.waitUntil(() => !app.shows("id:settings-dialog"));
+  await app.waitFor("id:context-usage");
+  expect(app.texts().some((t) => t.includes("推定") && t.includes("256k"))).toBe(true);
+
+  // The setting survives reopening; invalid input reverts to the saved value.
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.waitFor("id:context-limit-input");
+  expect(app.value("id:context-limit-input")).toBe("256000");
+  await app.clear("id:context-limit-input");
+  await app.type("id:context-limit-input", "0");
+  await app.submit("id:context-limit-input");
+  expect(app.value("id:context-limit-input")).toBe("256000");
+  expect(app.texts()).toContain("現在の上限: 256k トークン");
 });
 
 test("reports when there is nothing to compress", async () => {

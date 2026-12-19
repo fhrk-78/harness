@@ -128,7 +128,7 @@ NSH に依存しない。専用の tokio マルチスレッドランタイム（
   - サーバー設定順、ツール一覧の順で決定的に生成する
 - 説明: 元の説明が空なら `MCP tool '<tool>' from server '<server>'.`、あれば `"<説明> (MCP server: <server>)"`
 - パラメータ: MCP の `Tool::input_schema` をそのまま JSON Schema として使う
-- `agent::tools::mcp_tool_specs` が組み込みツールと同じフラット配列（`name` / `description` / `parameters`）に変換し、`genai_provider::build_chat_request` が Action モードのときだけ組み込み 6 ツールの後ろに追加する。Chat モードでは MCP ツールも渡さない
+- `agent::tools::mcp_tool_specs` が組み込みツールと同じフラット配列（`name` / `description` / `parameters`）に変換し、`genai_provider::build_chat_request` が Action モードのときだけ組み込み 7 ツールの後ろに追加する。Chat モードでは MCP ツールも渡さない
 - コンテキスト使用量の推定（`context::system_tokens_with_tools`）も Action モードでは MCP ツール定義を含める
 - `Controller::active_provider` は `ProviderConfig::mcp_tools` に未追跡で取得したスペックを渡す（毎ターン、現在の接続状態から生成）
 

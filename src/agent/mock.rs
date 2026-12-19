@@ -80,6 +80,21 @@ impl AgentProvider for MockProvider {
 						arguments,
 					}]));
 				}
+				Some(ProviderMessage::User { content }) if content.contains("検索") => {
+					for chunk in ["了解しました。", " 正規表現でファイルを検索します。"]
+					{
+						if !sleep(&cancel) || !send(ProviderEvent::TextDelta(chunk.into())) {
+							return;
+						}
+					}
+					let arguments =
+						serde_json::json!({ "pattern": "Search Target" }).to_string();
+					let _ = send(ProviderEvent::ToolCalls(vec![ToolCall {
+						id: "mock-search-1".into(),
+						name: "search_files".into(),
+						arguments,
+					}]));
+				}
 				Some(ProviderMessage::User { .. }) => {
 					for chunk in ["了解しました。", " `hello.txt` を作成する提案をします。"]
 					{
@@ -97,6 +112,11 @@ impl AgentProvider for MockProvider {
 						name: "write_file".into(),
 						arguments,
 					}]));
+				}
+				Some(ProviderMessage::Tool { call_id, .. }) if call_id == "mock-search-1" => {
+					if send(ProviderEvent::TextDelta("検索しました。完了です。".into())) {
+						let _ = send(ProviderEvent::Done);
+					}
 				}
 				Some(ProviderMessage::Tool { content, .. }) => {
 					if !sleep(&cancel) {
