@@ -147,7 +147,7 @@ MCP ツールは外部サーバーが任意の副作用を持つ可能性があ�
    - 失敗（接続エラー・プロトコルエラー・タイムアウト・ツール自身が返した `is_error`）: `ProposalStatus::Failed(error)`、ツール結果 `MCP tool failed: <error>`
    - 結果はアクティブなセッションなら `conversation` に `ProviderMessage::Tool` として追加して `maybe_continue_turn()`、別セッションへ切り替わっていたら `apply_stored_command_result` で保存先のセッションに反映する（コマンド実行と同じ扱い）
 6. `停止` は `Pending` の MCP 提案を `Rejected` にし、未実行の結果 `Cancelled by the user before approval. The MCP tool was not run.` をモデルに返す。`Running` の MCP 呼び出しは完了を待つ（`busy` 維持）
-7. 会話のツール結果カードは `MCP tool finished` で始まる結果を成功アイコン、それ以外を失敗アイコンで表示する。履歴の確定済み表示は `MCP: server/tool — 実行済み` / `拒否` / `失敗: ...`
+7. 会話のツール結果カードは `MCP tool finished` で始まる結果を成功アイコン、それ以外を失敗アイコンに対応させ、既定では「ツール結果（成功）」/「ツール結果（失敗）」の折りたたみ行として表示する。展開すると `MCP tool finished (...): ...` などの結果本文（4,000 文字上限）を表示する。決定済み提案の履歴一覧はレビューペインに表示しない
 
 ## 制限
 

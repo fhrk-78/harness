@@ -575,22 +575,66 @@ fn render_message(ctrl: &Controller, index: usize, message: ProviderMessage) -> 
 						.w_full(),
 				);
 			}
-			for call in &tool_calls {
-				let summary = format!("ツール: {} {}", call.name, truncate(&call.arguments, 300));
-				let glyph = tool_icon(&call.name);
-				column = column.child(
-					view()
+			if !tool_calls.is_empty() {
+				let expanded = ctrl.tool_item_expanded(index);
+				let toggle_ctrl = ctrl.clone();
+				let count = tool_calls.len();
+				let first_glyph = tool_icon(&tool_calls[0].name);
+				let mut section = view().w_full().flex_col().gap_2().child(
+					button()
+						.test_id(&format!("toggle-tool-calls-{index}"))
 						.w_full()
 						.flex_row()
 						.items_center()
 						.gap_2()
+						.px_3()
+						.py_2()
 						.rounded_md()
-						.p_3()
+						.border_1()
+						.border_color(move || theme().border)
 						.bg(move || theme().muted)
-						.text_color(move || theme().muted_foreground)
-						.child(icon(glyph).size(px(14.0)))
-						.child(text(summary).text_size(px(12.0))),
+						.on_press(move || toggle_ctrl.toggle_tool_item(index))
+						.child(
+							icon(if expanded {
+								Tabler::ChevronDown
+							} else {
+								Tabler::ChevronRight
+							})
+							.size(px(14.0))
+							.text_color(move || theme().muted_foreground),
+						)
+						.child(
+							icon(first_glyph)
+								.size(px(14.0))
+								.text_color(move || theme().muted_foreground),
+						)
+						.child(
+							text(format!("ツール呼び出し（{count} 件）"))
+								.text_size(px(12.0))
+								.text_color(move || theme().muted_foreground),
+						),
 				);
+				if expanded {
+					for call in &tool_calls {
+						let summary =
+							format!("ツール: {} {}", call.name, truncate(&call.arguments, 300));
+						let glyph = tool_icon(&call.name);
+						section = section.child(
+							view()
+								.w_full()
+								.flex_row()
+								.items_center()
+								.gap_2()
+								.rounded_md()
+								.p_3()
+								.bg(move || theme().muted)
+								.text_color(move || theme().muted_foreground)
+								.child(icon(glyph).size(px(14.0)))
+								.child(text(summary).text_size(px(12.0))),
+						);
+					}
+				}
+				column = column.child(section);
 			}
 			if empty {
 				column = column.child(icon_label(
@@ -606,6 +650,8 @@ fn render_message(ctrl: &Controller, index: usize, message: ProviderMessage) -> 
 			column.into_element()
 		}
 		ProviderMessage::Tool { content, .. } => {
+			let expanded = ctrl.tool_item_expanded(index);
+			let toggle_ctrl = ctrl.clone();
 			let ok = content.starts_with("Applied")
 				|| content.starts_with("Command finished")
 				|| content.starts_with("MCP tool finished");
@@ -614,18 +660,58 @@ fn render_message(ctrl: &Controller, index: usize, message: ProviderMessage) -> 
 			} else {
 				Tabler::CircleX
 			};
-			view()
+			let label = if ok {
+				"ツール結果（成功）"
+			} else {
+				"ツール結果（失敗）"
+			};
+			let mut card = view()
 				.w_full()
-				.flex_row()
-				.items_center()
-				.gap_2()
+				.flex_col()
 				.rounded_md()
-				.p_3()
+				.border_1()
+				.border_color(move || theme().border)
 				.bg(move || theme().muted)
-				.text_color(move || theme().muted_foreground)
-				.child(icon(glyph).size(px(14.0)))
-				.child(text(format!("ツール結果: {}", truncate(&content, 400))).text_size(px(12.0)))
-				.into_element()
+				.child(
+					button()
+						.test_id(&format!("toggle-tool-result-{index}"))
+						.w_full()
+						.flex_row()
+						.items_center()
+						.gap_2()
+						.px_3()
+						.py_2()
+						.on_press(move || toggle_ctrl.toggle_tool_item(index))
+						.child(
+							icon(if expanded {
+								Tabler::ChevronDown
+							} else {
+								Tabler::ChevronRight
+							})
+							.size(px(14.0))
+							.text_color(move || theme().muted_foreground),
+						)
+						.child(
+							icon(glyph)
+								.size(px(14.0))
+								.text_color(move || theme().muted_foreground),
+						)
+						.child(
+							text(label.to_string())
+								.text_size(px(12.0))
+								.text_color(move || theme().muted_foreground),
+						),
+				);
+			if expanded {
+				card = card.child(
+					view().w_full().px_3().pb_3().child(
+						text(truncate(&content, 4_000))
+							.text_size(px(12.0))
+							.text_color(move || theme().muted_foreground),
+					),
+				);
+			}
+			card.into_element()
 		}
 		ProviderMessage::Summary { content } => view()
 			.w_full()

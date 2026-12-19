@@ -14,7 +14,7 @@ src/
     providers_panel.rs  # 設定「プロバイダー」タブ（genai プロバイダー一覧、オン/オフ、APIキー上書き、モデル一覧）
     mcp_panel.rs        # 設定「MCP」タブ（MCP サーバー一覧・接続状態・ツール一覧、追加フォーム）
     chat.rs             # チャット欄（スレッド、メッセージ描画、コンポーザーとモデル選択・Action/Chat 切替、送信/停止の切替）
-    review.rs           # レビューペイン（DiffView / コマンド提案、承認・拒否、履歴）
+    review.rs           # レビューペイン（DiffView / コマンド / MCP 提案、承認・拒否、コンテキスト使用量フッター）
     widgets.rs          # 共通ヘルパー（icon_label, label, field_caption, tool_icon, truncate, modal_frame 等。modal_frame はセッション削除確認用）
   agent/
     mod.rs              # プロバイダ非依存の型・AgentMode・ApprovalPolicy・AgentProvider trait・ProviderConfig（NSH 非依存）

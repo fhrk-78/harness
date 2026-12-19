@@ -1,7 +1,7 @@
 //! The controller: all state of one app instance and the actions that change it.
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -144,6 +144,9 @@ pub(crate) struct Controller {
 	/// Draft content of the new system prompt segment.
 	pub(super) new_prompt_segment_content: Signal<String>,
 	pub(super) conversation: Signal<Vec<ProviderMessage>>,
+	/// Conversation message indices whose tool calls or tool result cards are
+	/// expanded in the chat thread (collapsed by default).
+	pub(super) expanded_tool_items: Signal<BTreeSet<usize>>,
 	pub(super) proposals: Signal<Vec<ChangeProposal>>,
 	pub(super) busy: Signal<bool>,
 	/// Whether a context compression request is in flight.
@@ -218,6 +221,7 @@ impl Controller {
 			new_prompt_segment_title: signal(String::new()),
 			new_prompt_segment_content: signal(String::new()),
 			conversation: signal(Vec::new()),
+			expanded_tool_items: signal(BTreeSet::new()),
 			proposals: signal(Vec::new()),
 			busy: signal(false),
 			compacting: signal(false),
@@ -296,6 +300,7 @@ impl Controller {
 			);
 			self.workspace.set(session.workspace.clone());
 			self.conversation.set(session.conversation.clone());
+			self.expanded_tool_items.set(BTreeSet::new());
 			self.proposals.set(session.proposals.clone());
 			self.busy.set(pending);
 			self.selected_provider.set(provider);
@@ -745,6 +750,21 @@ impl Controller {
 			return;
 		};
 		let _ = set_clipboard_text(text.to_string());
+	}
+
+	/// Whether the tool calls or tool result card at message `index` is
+	/// expanded in the chat thread.
+	pub(super) fn tool_item_expanded(&self, index: usize) -> bool {
+		self.expanded_tool_items.get().contains(&index)
+	}
+
+	/// Expands or collapses the tool calls or tool result card at `index`.
+	pub(super) fn toggle_tool_item(&self, index: usize) {
+		self.expanded_tool_items.update(|expanded| {
+			if !expanded.remove(&index) {
+				expanded.insert(index);
+			}
+		});
 	}
 
 	/// The configured model when its provider is enabled.
@@ -1210,6 +1230,7 @@ impl Controller {
 						let compacted = compact::compacted_messages(&messages, &summary);
 						batch(|| {
 							ctrl.conversation.set(compacted);
+							ctrl.expanded_tool_items.set(BTreeSet::new());
 							ctrl.compacting.set(false);
 							ctrl.busy.set(false);
 							ctrl.error.set(None);
@@ -1382,6 +1403,7 @@ impl Controller {
 				self.workspace.set(None);
 				self.workspace_input.set(String::new());
 				self.conversation.set(Vec::new());
+				self.expanded_tool_items.set(BTreeSet::new());
 				self.proposals.set(Vec::new());
 				self.input_text.set(String::new());
 				self.busy.set(false);

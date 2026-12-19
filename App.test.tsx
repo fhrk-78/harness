@@ -56,7 +56,6 @@ test("approves a proposed change and writes the file", async () => {
     await app.press("id:approve");
     await app.waitFor("text:変更を適用しました。完了です。");
     expect(await readFile(`${dir}/hello.txt`, "utf8")).toBe("Hello from harness!\n");
-    expect(app.texts().some((t) => t.includes("hello.txt — 適用済み"))).toBe(true);
     // Once the turn is over the composer shows Send again.
     await app.waitFor("id:send");
     expect(app.shows("id:stop")).toBe(false);
@@ -80,7 +79,6 @@ test("rejects a proposed change and leaves the workspace untouched", async () =>
     await app.press("id:reject");
     await app.waitFor("text:変更は適用しませんでした。");
     expect(await exists(`${dir}/hello.txt`)).toBe(false);
-    expect(app.texts().some((t) => t.includes("hello.txt — 拒否"))).toBe(true);
   } finally {
     await removeWorkspace(dir);
   }
@@ -98,11 +96,20 @@ test("approves a proposed command and shows its output", async () => {
     await app.waitFor("id:approve");
     expect(app.texts().some((t) => t.includes("$ echo mock-command-ok"))).toBe(true);
 
+    // Tool results are collapsed until their header is pressed.
     await app.press("id:approve");
     await app.waitFor("text:コマンドを実行しました。完了です。");
-    expect(app.texts().some((t) => t.includes("Command finished"))).toBe(true);
+    expect(app.texts().some((t) => t.includes("Command finished"))).toBe(false);
+    await app.press("id:toggle-tool-result-2");
+    await app.waitUntil(() => app.texts().some((t) => t.includes("Command finished")));
     expect(app.texts().some((t) => t.includes("mock-command-ok"))).toBe(true);
-    expect(app.texts().some((t) => t.includes("$ echo mock-command-ok — 実行済み"))).toBe(true);
+    // Pressing again folds it back.
+    await app.press("id:toggle-tool-result-2");
+    await app.waitUntil(() => !app.texts().some((t) => t.includes("Command finished")));
+    // Tool calls are collapsed too and can be expanded from their header.
+    expect(app.texts().some((t) => t.includes("ツール: run_command"))).toBe(false);
+    await app.press("id:toggle-tool-calls-1");
+    await app.waitUntil(() => app.texts().some((t) => t.includes("ツール: run_command")));
   } finally {
     await removeWorkspace(dir);
   }
@@ -121,8 +128,8 @@ test("rejects a proposed command without running it", async () => {
 
     await app.press("id:reject");
     await app.waitFor("text:変更は適用しませんでした。");
-    expect(app.texts().some((t) => t.includes("$ echo mock-command-ok — 拒否"))).toBe(true);
     expect(app.texts().some((t) => t.includes("Command finished"))).toBe(false);
+    await app.waitFor("id:toggle-tool-result-2");
   } finally {
     await removeWorkspace(dir);
   }
@@ -1221,7 +1228,6 @@ test("stopping while awaiting approval rejects the proposal", async () => {
 
     await app.press("id:stop");
     await app.waitFor("text:承認待ちの変更はありません。");
-    expect(app.texts().some((t) => t.includes("hello.txt — 拒否"))).toBe(true);
     expect(await exists(`${dir}/hello.txt`)).toBe(false);
 
     // The conversation stays valid: the next message still gets a proposal.
@@ -1310,7 +1316,6 @@ test("new conversation clears the thread and proposals", async () => {
     await app.press("id:new-conversation");
     await app.waitFor("text:メッセージを入力して、エージェントに依頼してください。");
     expect(app.shows("id:approve")).toBe(false);
-    expect(app.texts()).toContain("まだありません");
     expect(app.texts()).toContain("承認待ち: 0 件");
   } finally {
     await removeWorkspace(dir);
@@ -1399,8 +1404,12 @@ test("configures MCP servers and approves discovered MCP tool calls", async () =
     // result to the model.
     await app.press("id:approve");
     await app.waitFor("text:MCP ツールを実行しました。完了です。");
-    expect(app.texts().some((t) => t.includes("MCP echo from mock: hello mcp"))).toBe(true);
-    expect(app.texts().some((t) => t.includes("MCP: mock/echo — 実行済み"))).toBe(true);
+    // Tool results are collapsed; expanding shows the MCP result.
+    expect(app.texts().some((t) => t.includes("MCP echo from mock: hello mcp"))).toBe(false);
+    await app.press("id:toggle-tool-result-2");
+    await app.waitUntil(() =>
+      app.texts().some((t) => t.includes("MCP echo from mock: hello mcp")),
+    );
     await app.waitFor("id:send");
   } finally {
     await removeWorkspace(dir);

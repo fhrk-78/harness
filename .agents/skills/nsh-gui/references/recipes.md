@@ -289,10 +289,11 @@ view()
 ## チャット欄・レビューペインのレイアウト
 
 - チャット欄: `view().flex_1().h_full().flex_col().min_w_0()`。ヘッダーは `border_b_1`、スレッドは `scroll().flex_1().w_full().min_h_0()`。コンポーザーは `border_t_1` の2段構成で、上段は `入力欄 → 送信/停止`、下段は `Action/Chat 切替（chat-mode-toggle） → 承認ポリシー選択（approval-policy-select） → モデル選択` を並べる（どちらも `flex_row`、上段は `w_full`）
-- レビューペイン: `view().w(px(420.0)).h_full().flex_col().flex_shrink_0().bg(move || theme().card).border_l_1().border_color(move || theme().border)`。ヘッダーは `px_4().py_3().border_b_1()`、履歴と最下部のコンテキスト使用量フッター（`context-usage`）は `border_t_1()` で区切る。提案が無いときも履歴とフッターが最下部に来るよう、提案領域は `flex_1` で伸ばす
+- レビューペイン: `view().w(px(420.0)).h_full().flex_col().flex_shrink_0().bg(move || theme().card).border_l_1().border_color(move || theme().border)`。ヘッダーは `px_4().py_3().border_b_1()`、最下部のコンテキスト使用量フッター（`context-usage`）は `border_t_1()` で区切る。提案が無いときもフッターが最下部に来るよう、提案領域は `flex_1` で伸ばす。決定済み提案の履歴一覧は表示しない
 - `DiffView` を入れる枠は `view().flex_1().min_h_0().rounded_md().border_1().border_color(...).overflow_hidden()` にして `.child(diff_view().old_value(...).new_value(...).layout(DiffLayout::Unified).flex_1())`
-- ユーザーメッセージは `view().w_full().flex_col().items_end()` に `view().max_w(px(560.0)).rounded_lg().px_4().py_3().bg(move || theme().secondary)`、文字は `px(14.0)` + `secondary_foreground`
-- ツール呼び出しカードは `rounded_md().p_3().bg(move || theme().muted)` + `text_size(px(12.0))` + `muted_foreground`
+- ユーザーメッセージは `view().w_full().flex_col().items_end()` に `view().max_w(px(560.0)).rounded_lg().px_4().py_3().bg(move || theme().secondary)`、文字は `px(14.0)` + `secondary_foreground`。コピーボタン `copy-message-{index}` はメッセージの横に並べず、下に置く（横に並べると本文の折り返しが壊れる）
+- ツール呼び出し・ツール結果は既定で折りたたみ、`toggle-tool-calls-{index}` / `toggle-tool-result-{index}` の1行ヘッダーだけを表示する。展開状態は `Controller::expanded_tool_items` が持つ
+- チャットのスレッドのコンテナは `view().selectable(true)` で、ユーザーメッセージと AI の `TextView` をまたいでテキスト選択できる
 
 ## widgets.rs のヘルパー
 

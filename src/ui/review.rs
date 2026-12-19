@@ -1,18 +1,18 @@
-//! The right review pane: pending proposals (diffs and commands) with
-//! approve/reject buttons, and the history of decided proposals.
+//! The right review pane: the first pending proposal (diff, command or MCP
+//! call) with approve/reject buttons, and the context usage footer.
 
 use nsh_base::{DiffLayout, button, diff_view, theme};
 use nsh_core::prelude::*;
 use nsh_icon_tabler::{Tabler, icon};
 
 use crate::context;
-use crate::workspace::{ChangeProposal, ProposalKind, ProposalStatus};
+use crate::workspace::{ProposalKind, ProposalStatus};
 
 use super::controller::Controller;
-use super::widgets::{decided_status_text, icon_label, label, proposal_title, truncate};
+use super::widgets::{icon_label, proposal_title, truncate};
 
-/// The right review pane: the first pending proposal's diff with approve and
-/// reject buttons, and the history of decided proposals.
+/// The right review pane: the first pending proposal with approve and reject
+/// buttons, and the context usage footer.
 pub(super) fn review_pane(ctrl: &Controller) -> impl IntoElement {
 	let ctrl = ctrl.clone();
 	view()
@@ -215,52 +215,6 @@ pub(super) fn review_pane(ctrl: &Controller) -> impl IntoElement {
 					)
 			}
 		}))
-		.child(
-			view()
-				.flex_col()
-				.gap_1()
-				.p_3()
-				.border_t_1()
-				.border_color(move || theme().border)
-				.child(label(Tabler::History, "履歴"))
-				.child(dynamic({
-					let ctrl = ctrl.clone();
-					move || {
-						let decided: Vec<ChangeProposal> = ctrl
-							.proposals
-							.get()
-							.into_iter()
-							.filter(|p| {
-								!matches!(
-									p.status,
-									ProposalStatus::Pending | ProposalStatus::Running
-								)
-							})
-							.collect();
-						let mut column = view().flex_col().gap_1();
-						if decided.is_empty() {
-							column = column.child(
-								text("まだありません")
-									.text_size(px(12.0))
-									.text_color(move || theme().muted_foreground),
-							);
-						}
-						for proposal in decided {
-							let line = format!(
-								"{} — {}",
-								proposal_title(&proposal.kind),
-								decided_status_text(&proposal.kind, &proposal.status)
-							);
-							column = column.child(
-								text(line)
-									.text_size(px(12.0))
-									.text_color(move || theme().muted_foreground),
-							);
-						}
-						column
-					}
-				})),
-		)
 		.child(context_footer(&ctrl))
 }
 

@@ -119,7 +119,7 @@
 - `ApprovalPolicy` は Action モードの変更系提案（ファイル変更・コマンド実行）の承認方法を決める。`Controller::approval_policy` に保持し、`SessionData::approval_policy` としてセッションごとに保存・復元する（旧セッションファイルは `Manual`）。Chat モードではツールを渡さないため実質的に作用しない
 - **手動承認（`Manual`、既定）**: 提案は `Pending` のままレビューペインに表示され、ユーザーが承認・拒否する
 - **自動判断（`Auto`）**: 提案作成時にバックグラウンドで `approval::judge_action` を実行する。判定モデルは設定の「全般」タブで指定した `judge_model`（`ModelChoice { provider, model }`）。プロンプトにはファイルパスと変更前後の内容（各 3,000 文字まで切詰め）またはコマンド全文を含め、`low` / `medium` / `high` の1語で答えさせる。返答は `parse_risk` で解析し、`Low` のみ `resolve_proposal(id, true)` で自動承認、`Medium` / `High` は `Pending` のまま手動確認に残す。判定モデル未設定・リクエスト失敗・解析不能・結果到着時に別セッションを表示中・提案が既に処理済みの場合は自動承認せず手動確認にフォールバックする
-- **フルアクセス（`FullAccess`）**: 作成した全提案を `resolve_proposal(id, true)` で即時承認する。ファイルはその場で適用、コマンドは非同期で実行され、提案履歴・承認パイプラインは通常と同じく通る
+- **フルアクセス（`FullAccess`）**: 作成した全提案を `resolve_proposal(id, true)` で即時承認する。ファイルはその場で適用、コマンドは非同期で実行され、提案の状態はセッションに保存されるが、レビューペインに決定済み提案の履歴一覧は表示しない
 - 切替 UI: コンポーザー下段の `approval-policy-select`（トリガー `approval-policy-trigger`）で `手動承認` / `自動判断` / `フルアクセス` を選ぶ。モード切替とモデル選択の間に配置し、切替時に `select_approval_policy` がセッションを保存する
 - 判定モデルは設定の `judge-model-select` で選び、`AppSettings::judge_model` として `settings.json` に保存する。選択肢は「未設定（手動承認へフォールバック）」+ 有効なプロバイダーごとのモデル
 

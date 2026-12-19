@@ -4,7 +4,7 @@ use nsh_base::{dialog, theme};
 use nsh_core::prelude::*;
 use nsh_icon_tabler::{Icon, Tabler, icon};
 
-use crate::workspace::{ProposalKind, ProposalStatus};
+use crate::workspace::ProposalKind;
 
 pub(super) fn truncate(text: &str, max_chars: usize) -> String {
 	if text.chars().count() <= max_chars {
@@ -56,19 +56,6 @@ pub(super) fn proposal_title(kind: &ProposalKind) -> String {
 		ProposalKind::File { path, .. } => path.clone(),
 		ProposalKind::Command { command } => format!("$ {command}"),
 		ProposalKind::McpCall { server, tool, .. } => format!("MCP: {server}/{tool}"),
-	}
-}
-
-pub(super) fn decided_status_text(kind: &ProposalKind, status: &ProposalStatus) -> String {
-	match (kind, status) {
-		(ProposalKind::Command { .. } | ProposalKind::McpCall { .. }, ProposalStatus::Applied) => {
-			"実行済み".into()
-		}
-		(ProposalKind::File { .. }, ProposalStatus::Applied) => "適用済み".into(),
-		(_, ProposalStatus::Rejected) => "拒否".into(),
-		(_, ProposalStatus::Failed(error)) => format!("失敗: {error}"),
-		(_, ProposalStatus::Running) => "実行中".into(),
-		(_, ProposalStatus::Pending) => "承認待ち".into(),
 	}
 }
 
