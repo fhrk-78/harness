@@ -529,5 +529,26 @@ fn render_message(message: ProviderMessage) -> AnyElement {
 				.child(text(format!("ツール結果: {}", truncate(&content, 400))).text_size(px(12.0)))
 				.into_element()
 		}
+		ProviderMessage::Summary { content } => view()
+			.w_full()
+			.flex_col()
+			.gap_2()
+			.rounded_md()
+			.border_1()
+			.border_color(move || theme().border)
+			.bg(move || theme().muted)
+			.p_3()
+			.child(icon_label(Tabler::Fold, "会話の要約", move || {
+				theme().muted_foreground
+			}))
+			.child(
+				view().w_full().child(
+					text_view()
+						.markdown(content)
+						.options(MarkdownOptions::default())
+						.w_full(),
+				),
+			)
+			.into_element(),
 	}
 }

@@ -55,25 +55,9 @@ pub(super) fn sidebar(ctrl: &Controller) -> impl IntoElement {
 							.flex_col()
 							.gap_1()
 							.child(
-								view()
-									.flex_row()
-									.items_center()
-									.gap_2()
-									.child(
-										icon(Tabler::Robot)
-											.size(px(22.0))
-											.text_color(move || theme().primary),
-									)
-									.child(
-										text("fhrk-78/harness")
-											.text_size(px(20.0))
-											.font_weight(FontWeight::SEMIBOLD),
-									),
-							)
-							.child(
-								text("AI コーディングハーネス")
-									.text_size(px(12.0))
-									.text_color(move || theme().muted_foreground),
+								text("fhrk-78/harness")
+									.text_size(px(20.0))
+									.font_weight(FontWeight::SEMIBOLD),
 							),
 					)
 					// Workspace

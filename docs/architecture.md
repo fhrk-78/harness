@@ -22,10 +22,11 @@ src/
     openai.rs           # OpenAI 互換 Chat Completions アダプタ（ureq + SSE パース、tool_specs、/models 取得）
     responses.rs        # OpenAI 互換 Responses API アダプタ（/responses、SSE イベントの蓄積）
   storage.rs            # 半永続保存ディレクトリ `~/.fhrk78-harness` の解決（main.rs 用、NSH 非依存）
-  settings.rs           # AppSettings / ModelChoice と settings.json の保存・復元（NSH 非依存）
+  settings.rs           # AppSettings / ModelChoice / auto_compact と settings.json の保存・復元（NSH 非依存）
+  compact.rs            # コンテキスト圧縮（古い会話の要約、直近メッセージの保持、要約プロンプト、NSH 非依存）
   title.rs              # セッションタイトル生成用ミニモデルの呼び出し（Chat モード・ツールなし）とタイトルの整形（NSH 非依存）
   approval.rs           # 自動判断用のリスク判定プロンプト・リスクレベル解析・判定モデル呼び出し（Chat モード・ツールなし、NSH 非依存）
-  context.rs            # コンテキスト使用量の文字数ベース概算（トークン推定・128k 基準の割合、NSH 非依存）
+  context.rs            # コンテキスト使用量の文字数ベース概算（トークン推定・128k 基準の割合・自動圧縮しきい値、NSH 非依存）
   providers.rs          # ProviderProfile の登録・検証・providers.json 保存、環境変数シード（NSH 非依存）
   skills.rs             # ~/.agents/skills とワークスペースの .agents/skills の探索・frontmatter 解析・カタログ生成・read_skill 用の読み込み（NSH 非依存）
   system_prompt.rs      # 基本セグメント（オン/オフ可）+ タイトル・内容付きユーザーセグメント + AGENTS.md + スキルカタログの連結、system_prompt.json の保存（NSH 非依存）
@@ -38,7 +39,7 @@ AGENTS.md               # エージェント向けの入口（読むべき docs 
 
 ## 依存の向きと可視性
 
-- `agent/`・`approval.rs`・`context.rs`・`settings.rs`・`title.rs`・`skills.rs`・`system_prompt.rs`・`storage.rs`・`providers.rs`・`workspace.rs`・`session.rs` は NSH UI に依存させない（`cargo test` で検証するため）
+- `agent/`・`approval.rs`・`compact.rs`・`context.rs`・`settings.rs`・`title.rs`・`skills.rs`・`system_prompt.rs`・`storage.rs`・`providers.rs`・`workspace.rs`・`session.rs` は NSH UI に依存させない（`cargo test` で検証するため）
 - `ui/controller.rs` は状態とアクションだけを持ち、NSH のウィジェット（`button` / `input` / `diff_view` など）は描画しない。各 view モジュールは `Controller` のシグナルを読み、`pub(super)` のアクションメソッドを呼ぶ
 - `Controller` のフィールドと UI から使うメソッドは `pub(super)`（`ui` サブツリー内で共有）、`Controller::new` と `ui::shell` は `pub(crate)`（`lib.rs` から利用）
 - UI（`src/ui/`）は `Controller` 経由で状態を更新し、プロバイダ固有の型を持ち込まない
@@ -58,13 +59,14 @@ AGENTS.md               # エージェント向けの入口（読むべき docs 
 
 UI とコアは `AgentProvider` trait と共通イベント（`TextDelta` / `ToolCalls` / `Done` / `Error`）だけを扱います。新しいバックエンドはアダプタを追加するだけです。
 
-- 会話は `ProviderMessage`（`User` / `Assistant { content, tool_calls }` / `Tool { call_id, content }`）の列。OpenAI 形式への変換はアダプタ内
+- 会話は `ProviderMessage`（`User` / `Assistant { content, tool_calls }` / `Tool { call_id, content }` / 圧縮後の `Summary { content }`）の列。OpenAI 形式への変換はアダプタ内（`Summary` は要約であることを示す接頭辞付きの user メッセージとして送る）
 - プロバイダのターンは「テキスト差分 → `ToolCalls` か `Done` か `Error`」。ツール呼び出し後は承認/読み取り結果を `Tool` メッセージとして追加し、すべて決着したら次のターンを自動で開始する
 - 各アダプタは `stream_turn(&self, messages, cancel, tx)` を実装し、専用スレッドでブロッキング I/O を行いながら `tokio::sync::mpsc::UnboundedSender<ProviderEvent>` にイベントを送る
 - システムプロンプトは `system_prompt::compose` がセグメント単位で組み立てる。有効なデフォルトセグメント（`DEFAULT_SEGMENTS`、`PromptSettings::disabled_defaults` でオン/オフ）→ 有効なユーザーセグメント（`PromptSegment { title, content, enabled }`、`Controller::prompt_settings` で毎ターン渡す）→ ワークスペースの `AGENTS.md` → スキルカタログの順に空行で区切って連結し、両アダプタの system / instructions に渡す（[providers.md](providers.md) 参照）
 - ワークスペース直下の `AGENTS.md` は `Controller::active_provider` が毎ターン読み込み（`Workspace::agents_md`、20,000 文字で切り詰め）、`ProviderConfig::agents_md` として渡す（[providers.md](providers.md) 参照）
 - スキルも `Controller::active_provider` が毎ターン探索する（`SkillCatalog::discover`）。`~/.agents/skills/<name>/SKILL.md` とワークスペースの `.agents/skills/<name>/SKILL.md` を読み、`# Skills` セクションを `ProviderConfig::skills_catalog` として追記する。本文の読み込みは `read_skill` ツールが `SkillCatalog::read` で行う（[tools-and-safety.md](tools-and-safety.md) 参照）
 - コンテキスト使用量は `src/context.rs` が文字数から概算する（ASCII 約4文字/トークン、非 ASCII 約1文字/トークン、128k トークン基準）。`Controller::system_prompt_tokens` が有効なセグメント・`AGENTS.md`・スキルカタログ・ツール定義のトークン数を計算し、右レビューペイン下部の `context_footer` が会話履歴のトークン数を足して割合とプログレスバーを表示する
+- コンテキスト圧縮は `src/compact.rs` が会話の古い接頭辞を現在のチャットモデル（Chat モード・ツールなし）で要約し、`ProviderMessage::Summary` 1件 + 直近 `KEEP_RECENT_MESSAGES`（4）件のメッセージに置き換える。分割位置はツール結果やツール呼び出しの途中にならない安全な境界に調整する。`Controller::compact_context` が手動、`maybe_auto_compact` がターン終了時の自動圧縮（`AppSettings::auto_compact` がオンで推定使用率が `AUTO_COMPACT_PERCENT`（80%）以上）を担当する（[providers.md](providers.md) 参照）
 - `AgentMode` はセッションごとの実行モード。`Action` はツールカタログ付き（現在のエージェント動作）、`Chat` はツール定義・ツール用プロンプトセグメント・スキルカタログを送らない通常チャット。Chat モードのシステムプロンプトは `CHAT_MODE_SEGMENT` + ユーザー追加セグメント + `AGENTS.md` になる。モードは `Controller::mode` に保持し、`SessionData::mode` として保存・復元する（旧セッションファイルは `Action`）
 
 ## 非同期・スレッドモデルと NSH の作法（`src/ui/`）

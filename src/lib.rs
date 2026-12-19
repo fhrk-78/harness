@@ -9,6 +9,7 @@
 
 mod agent;
 mod approval;
+mod compact;
 mod context;
 mod providers;
 mod session;

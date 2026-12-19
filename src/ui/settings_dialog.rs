@@ -175,7 +175,7 @@ pub(super) fn settings_dialog(ctrl: &Controller) -> impl IntoElement {
 }
 
 /// The "全般" tab: the mini models used for session titles and Auto approval
-/// risk judgement.
+/// risk judgement, and automatic context compression.
 fn general_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 	let ctrl = ctrl.clone();
 	view()
@@ -209,6 +209,27 @@ fn general_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 				.child(dynamic({
 					let ctrl = ctrl.clone();
 					move || helper_model_select(&ctrl, HelperModelKind::Judge)
+				})),
+		)
+		.child(
+			view()
+				.flex_col()
+				.gap_2()
+				.child(label(Tabler::Fold, "自動圧縮"))
+				.child(
+					text("コンテキスト使用量が80%以上になったとき、ターン終了後に古い会話を自動で要約します。")
+						.text_size(px(12.0))
+						.text_color(move || theme().muted_foreground),
+				)
+				.child(dynamic({
+					let ctrl = ctrl.clone();
+					move || {
+						let enabled = ctrl.auto_compact.get();
+						let press_ctrl = ctrl.clone();
+						segment_toggle_button("toggle-auto-compact", enabled, move || {
+							press_ctrl.select_auto_compact(!press_ctrl.auto_compact.get_untracked());
+						})
+					}
 				})),
 		)
 }

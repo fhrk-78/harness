@@ -99,7 +99,7 @@ pub struct ProviderProfile {
 ## セッションタイトルの生成モデル
 
 - 設定の「全般」タブ（`settings-tab-general`）の `title-model-select` で、登録済みプロバイダ・モデルの中からセッションタイトル生成用のミニモデルを選ぶ（先頭に「使用しない（先頭のメッセージから生成）」。プロバイダごとのグループ表示）
-- 設定は `Controller::title_model` に保持し、`AppSettings { title_model: Some(ModelChoice { provider, model }), judge_model }` として `settings.json`（`{ "title_model": { "provider": "...", "model": "..." }, "judge_model": { ... } }`、未設定はそれぞれ `null`）に保存する。`Controller::select_title_model` / `select_judge_model` は存在するプロバイダ・モデルだけを受け付け、プロバイダ編集・削除で参照先が消えた場合は `reconcile_model_settings` が未設定に戻す。起動時も存在しない参照は `None` として読み込む
+- 設定は `Controller::title_model` に保持し、`AppSettings { title_model: Some(ModelChoice { provider, model }), judge_model, auto_compact }` として `settings.json`（`{ "title_model": { "provider": "...", "model": "..." }, "judge_model": { ... }, "auto_compact": true }`、未設定はタイトル・判定とも `null`）に保存する。`Controller::select_title_model` / `select_judge_model` は存在するプロバイダ・モデルだけを受け付け、プロバイダ編集・削除で参照先が消えた場合は `reconcile_model_settings` が未設定に戻す。起動時も存在しない参照は `None` として読み込む
 - セッションの最初のユーザーメッセージ送信時に、`Controller::request_session_title` がバックグラウンドスレッドで `title::generate_title` を呼ぶ。選択プロバイダの `ApiFlavor` / `base_url` / `token` と指定モデルを使い、`AgentMode::Chat`（ツールなし、スキルカタログなし、デフォルトのチャット用システムプロンプト）で「28文字以内・引用符や末尾の句読点なし・依頼と同じ言語」のタイトルを依頼する
 - 返答は `clean_title` で最初の非空行を取り、`Title:` / `タイトル:` 接頭辞・囲み引用符を除き、空白をまとめて 28 文字に切り詰める。結果は `apply_generated_title` がセッション ID で保存先を探してタイトルを更新し、サイドバー（`sessions` シグナル）とセッションファイルを更新する（別セッション表示中でも正しいセッションに反映）
 - 未設定・プロバイダ削除・API エラー・空応答の場合は、従来どおり最初のユーザーメッセージから生成したタイトル（28 文字で切り詰め）を使う。設定変更は新規セッションの最初のメッセージから適用される
@@ -113,6 +113,17 @@ pub struct ProviderProfile {
 - 会話履歴（`ProviderMessage` の内容・ツール呼び出しの名前と引数・メッセージごとのオーバーヘッド）
 
 トークン数は `src/context.rs` の文字数ベースの概算（ASCII は約4文字で1トークン、非 ASCII は約1文字で1トークン）。Chat モードではスキルカタログとツール定義を含めず、Chat 用システムプロンプトで計算する。正確なトークン数やコンテキスト上限はプロバイダやモデルに依存し、API から一律には取得できないため、表示は「推定」として扱う。割合は切り上げ（0 より大きければ最低 1%）、100% で上限。
+
+## コンテキスト圧縮
+
+古い会話メッセージを要約してトークン数を減らす。`src/compact.rs` が要約ロジックと分割位置を持ち、`Controller::compact_context` が手動実行、`maybe_auto_compact` がターン終了後の自動実行を担当する。
+
+- **履歴の置き換え**: `ProviderMessage::Summary { content }` を先頭に1件置き、直近 `KEEP_RECENT_MESSAGES`（4）件のメッセージをそのまま残す。分割位置は `split_point` が決め、ツール結果（`Tool`）やツール呼び出しを含む `Assistant` の途中には置かず、ツール呼び出しと結果の対応を壊さない境界（`User` / `Summary` / ツール呼び出しなしの `Assistant`）に調整する。会話が 4 件以下など分割できないときは圧縮しない
+- **要約モデル**: 現在選択中のプロバイダ・モデル（`Controller::active_helper_endpoint` が解決）を `AgentMode::Chat`（ツールなし、スキルカタログなし、デフォルトのチャット用システムプロンプト）で呼び、`compact::summarize` が古い接頭辞のトランスクリプト（ユーザー・アシスタント・ツール呼び出し・ツール結果・既存の要約）を渡して要約だけを返させる。プロンプトはユーザーの目的・決定・ファイルパス・コマンドと結果・未解決事項を保持するよう指示し、1 メッセージ 4,000 文字・全体 80,000 文字に切り詰める
+- **送信時の変換**: `ProviderMessage::Summary` は Chat Completions / Responses API の両アダプタで user メッセージ（`[Summary of the earlier conversation]\n...` の接頭辞付き）として送る。チャット欄では「会話の要約」カード（`Tabler::Fold`）として別表示する
+- **手動圧縮**: `context-usage` フッター右の `compact-context` ボタン（「圧縮」）を押すと実行する。圧縮中は `Controller::compacting` が立ち、ボタンが「圧縮中…」になる（`busy` も立つため送信ボタンは停止に切り替わる）。応答中（`busy`）・圧縮できる履歴がない・プロバイダ未選択のときはエラーを表示して何もしない。圧縮結果が返る前にセッション切替・ワークスペース変更・停止などで世代が変わった場合は結果を破棄する
+- **自動圧縮**: 設定の「全般」タブの `toggle-auto-compact`（`Controller::auto_compact`、既定オン）を `settings.json` の `"auto_compact"` に保存する。オンのとき、ターン終了時（応答完了またはストリーム終了）に推定使用率が `AUTO_COMPACT_PERCENT`（80%）以上かつ圧縮可能な履歴があれば `maybe_auto_compact` が圧縮を開始する。圧縮完了後は再度自動圧縮を連鎖させない
+- **失敗時**: 要約リクエストのエラー・空応答・結果受け取り失敗時は「コンテキストの圧縮に失敗しました: ...」をエラー表示し、会話は変更しない。ヘッドレステストの Mock（`selected_provider = None` かつ `mock_available`）ではネットワークを使わず `compact::MOCK_SUMMARY`（「（Mock の要約）これまでの会話の要約です。」）で成功する
 
 ## 環境変数（初期プロバイダ）
 
@@ -134,7 +145,7 @@ nsh run
 
 ## セキュリティ上の注意
 
-- 登録内容（トークンを含む）は `providers.json` に、アプリ設定（タイトル生成モデル・承認判定モデル）は `settings.json` に、システムプロンプトのセグメント設定（タイトル・内容・オン/オフ）は `system_prompt.json` に**平文**で保存される（ローカル PC 前提。OS の資格情報ストアは未使用）
+- 登録内容（トークンを含む）は `providers.json` に、アプリ設定（タイトル生成モデル・承認判定モデル・自動圧縮）は `settings.json` に、システムプロンプトのセグメント設定（タイトル・内容・オン/オフ）は `system_prompt.json` に**平文**で保存される（ローカル PC 前提。OS の資格情報ストアは未使用）
 - トークンはログ・会話・セッションファイル（`sessions/*.json`）には書き出さない
 - 実アプリではプロバイダ未選択が既定（送信時にエラー）。ヘッドレステストのみ Mock が既定（`selected_provider = None` + `mock_available`）なので、環境変数に `OPENAI_API_KEY` があっても Mock 前提の既存テストは影響を受けない
 

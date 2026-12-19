@@ -16,13 +16,26 @@ pub struct ModelChoice {
 }
 
 /// Settings editable in the settings dialog.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
 	/// `None`: titles are derived from the first user message (no model).
 	pub title_model: Option<ModelChoice>,
 	/// `None`: the Auto approval policy falls back to manual approval.
 	pub judge_model: Option<ModelChoice>,
+	/// Automatically summarize older conversation messages when estimated
+	/// context usage reaches [`crate::context::AUTO_COMPACT_PERCENT`].
+	pub auto_compact: bool,
+}
+
+impl Default for AppSettings {
+	fn default() -> Self {
+		Self {
+			title_model: None,
+			judge_model: None,
+			auto_compact: true,
+		}
+	}
 }
 
 fn normalize(selection: Option<ModelChoice>) -> Option<ModelChoice> {
@@ -63,6 +76,7 @@ pub fn save(data_dir: &Path, settings: &AppSettings) -> Result<(), String> {
 	let settings = AppSettings {
 		title_model: normalize(settings.title_model.clone()),
 		judge_model: normalize(settings.judge_model.clone()),
+		auto_compact: settings.auto_compact,
 	};
 	let json = serde_json::to_string_pretty(&settings)
 		.map_err(|error| format!("設定を保存できません: {error}"))?;
@@ -98,6 +112,7 @@ mod tests {
 				provider: " Judge ".into(),
 				model: " mini-judge ".into(),
 			}),
+			auto_compact: false,
 		};
 		save(&dir, &settings).unwrap();
 		assert!(path(&dir).ends_with("settings.json"));
@@ -112,8 +127,22 @@ mod tests {
 					provider: "Judge".into(),
 					model: "mini-judge".into(),
 				}),
+				auto_compact: false,
 			}
 		);
+
+		// Older files without `auto_compact` default it to on.
+		std::fs::write(
+			path(&dir),
+			r#"{"title_model":{"provider":"p","model":"m"}}"#,
+		)
+		.unwrap();
+		let loaded = load(&dir);
+		assert_eq!(loaded.title_model, Some(ModelChoice {
+			provider: "p".into(),
+			model: "m".into(),
+		}));
+		assert!(loaded.auto_compact);
 
 		std::fs::write(path(&dir), "not json").unwrap();
 		assert_eq!(load(&dir), AppSettings::default());

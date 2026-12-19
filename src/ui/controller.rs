@@ -14,6 +14,7 @@ use crate::agent::{
 	ToolCall,
 };
 use crate::approval::{self, RiskLevel};
+use crate::compact;
 use crate::context;
 use crate::providers::{self, ApiFlavor, ProviderProfile};
 use crate::session::{self, SessionData, SessionMeta};
@@ -88,6 +89,9 @@ pub(crate) struct Controller {
 	/// The provider/model used to judge risk in the Auto approval policy
 	/// (`None`: fall back to manual approval).
 	pub(super) judge_model: Signal<Option<ModelChoice>>,
+	/// Whether older conversation messages are automatically compressed at
+	/// the auto threshold when a turn ends.
+	pub(super) auto_compact: Signal<bool>,
 	/// Draft title of the new system prompt segment.
 	pub(super) new_prompt_segment_title: Signal<String>,
 	/// Draft content of the new system prompt segment.
@@ -95,6 +99,8 @@ pub(crate) struct Controller {
 	pub(super) conversation: Signal<Vec<ProviderMessage>>,
 	pub(super) proposals: Signal<Vec<ChangeProposal>>,
 	pub(super) busy: Signal<bool>,
+	/// Whether a context compression request is in flight.
+	pub(super) compacting: Signal<bool>,
 	pub(super) error: Signal<Option<String>>,
 	generation: Rc<Cell<u64>>,
 	cancel: Rc<RefCell<Option<Arc<AtomicBool>>>>,
@@ -130,6 +136,7 @@ impl Controller {
 		};
 		let title_model = valid_model(app_settings.title_model);
 		let judge_model = valid_model(app_settings.judge_model);
+		let auto_compact = app_settings.auto_compact;
 		let loaded = data_dir
 			.as_deref()
 			.map(session::load_all)
@@ -164,11 +171,13 @@ impl Controller {
 			prompt_settings: signal(prompt_settings),
 			title_model: signal(title_model),
 			judge_model: signal(judge_model),
+			auto_compact: signal(auto_compact),
 			new_prompt_segment_title: signal(String::new()),
 			new_prompt_segment_content: signal(String::new()),
 			conversation: signal(Vec::new()),
 			proposals: signal(Vec::new()),
 			busy: signal(false),
+			compacting: signal(false),
 			error: signal(None),
 			generation: Rc::new(Cell::new(0)),
 			cancel: Rc::new(RefCell::new(None)),
@@ -410,6 +419,15 @@ impl Controller {
 		self.save_settings();
 	}
 
+	/// Turns automatic context compression on/off and saves the setting.
+	pub(super) fn select_auto_compact(&self, enabled: bool) {
+		if self.auto_compact.get_untracked() == enabled {
+			return;
+		}
+		self.auto_compact.set(enabled);
+		self.save_settings();
+	}
+
 	/// The configured model when its provider and model still exist.
 	fn effective_model_choice(&self, signal: Signal<Option<ModelChoice>>) -> Option<ModelChoice> {
 		let selection = signal.get_untracked()?;
@@ -455,6 +473,7 @@ impl Controller {
 		let settings = AppSettings {
 			title_model: self.title_model.get_untracked(),
 			judge_model: self.judge_model.get_untracked(),
+			auto_compact: self.auto_compact.get_untracked(),
 		};
 		if let Err(error) = settings::save(dir, &settings) {
 			self.error.set(Some(error));
@@ -762,6 +781,34 @@ impl Controller {
 		}
 	}
 
+	/// The API flavour, endpoint, token and model of the selected provider
+	/// for a one-shot helper request (`None`: the headless-test Mock).
+	fn active_helper_endpoint(
+		&self,
+	) -> Result<Option<(ApiFlavor, String, String, String)>, String> {
+		match self.selected_provider.get_untracked() {
+			None if self.mock_available => Ok(None),
+			None => Err(
+				"プロバイダが選択されていません。設定の「プロバイダー」タブで登録・選択してください。"
+					.into(),
+			),
+			Some(name) => {
+				let profiles = self.profiles.get_untracked();
+				let profile = profiles
+					.iter()
+					.find(|p| p.name == name)
+					.ok_or_else(|| format!("プロバイダが見つかりません: {name}"))?;
+				let model = profile.resolve_model(&self.selected_model.get_untracked());
+				Ok(Some((
+					profile.api,
+					profile.base_url.clone(),
+					profile.token.clone(),
+					model,
+				)))
+			}
+		}
+	}
+
 	/// Builds the provider of the current selection. The workspace's
 	/// `AGENTS.md` and the user/workspace skill catalog are read here, before
 	/// each turn, and passed to the model. The built-in Mock provider is only
@@ -845,11 +892,123 @@ impl Controller {
 		)
 	}
 
+	/// Estimated tokens of the system prompt and the active conversation.
+	fn context_used_tokens(&self) -> usize {
+		let workspace = self.workspace.get_untracked();
+		let settings = self.prompt_settings.get_untracked();
+		let mode = self.mode.get_untracked();
+		let system_tokens = self.system_prompt_tokens(workspace.as_deref(), &settings, mode);
+		system_tokens.saturating_add(context::messages_tokens(&self.conversation.get_untracked()))
+	}
+
+	/// Compresses older conversation messages into a summary, keeping the
+	/// most recent messages. Only idle turns with older messages compress.
+	pub(super) fn compact_context(&self) {
+		if self.compacting.get_untracked() {
+			return;
+		}
+		if self.busy.get_untracked() {
+			self.error
+				.set(Some("応答中はコンテキストを圧縮できません。".into()));
+			return;
+		}
+		if let Err(error) = self.start_compaction() {
+			self.error.set(Some(error));
+		}
+	}
+
+	/// Starts automatic compression after a turn ends when enabled and the
+	/// estimated context usage has reached the threshold.
+	fn maybe_auto_compact(&self) {
+		if !self.auto_compact.get_untracked()
+			|| self.busy.get_untracked()
+			|| self.compacting.get_untracked()
+		{
+			return;
+		}
+		let used = self.context_used_tokens();
+		if !context::should_auto_compact(used, context::DEFAULT_CONTEXT_LIMIT_TOKENS) {
+			return;
+		}
+		if !compact::can_compress(&self.conversation.get_untracked()) {
+			return;
+		}
+		if let Err(error) = self.start_compaction() {
+			self.error.set(Some(error));
+		}
+	}
+
+	/// Summarizes the older prefix of the conversation in the background
+	/// and replaces it with a `Summary` message on success.
+	fn start_compaction(&self) -> Result<(), String> {
+		if !compact::can_compress(&self.conversation.get_untracked()) {
+			return Err("圧縮できる会話がありません。".into());
+		}
+		let endpoint = self.active_helper_endpoint()?;
+		let messages = self.conversation.get_untracked();
+		let generation = self.generation.get() + 1;
+		self.generation.set(generation);
+		if let Some(flag) = self.cancel.borrow_mut().take() {
+			flag.store(true, Ordering::SeqCst);
+		}
+		batch(|| {
+			self.compacting.set(true);
+			self.busy.set(true);
+			self.error.set(None);
+		});
+		let (tx, rx) = tokio::sync::oneshot::channel();
+		std::thread::spawn(move || {
+			let result = match endpoint {
+				None => Ok(compact::MOCK_SUMMARY.to_string()),
+				Some((api, base_url, api_key, model)) => {
+					compact::summarize(api, &base_url, &api_key, &model, &messages)
+				}
+			};
+			let _ = tx.send(result);
+		});
+		let ctrl = self.clone();
+		let owner = self.owner;
+		owner.run(move || {
+			spawn(async move {
+				let result = rx
+					.await
+					.unwrap_or_else(|_| Err("要約の結果を受け取れませんでした".into()));
+				if ctrl.generation.get() != generation {
+					return;
+				}
+				match result {
+					Ok(summary) => {
+						let messages = ctrl.conversation.get_untracked();
+						let compacted = compact::compacted_messages(&messages, &summary);
+						batch(|| {
+							ctrl.conversation.set(compacted);
+							ctrl.compacting.set(false);
+							ctrl.busy.set(false);
+							ctrl.error.set(None);
+						});
+						ctrl.save_session();
+					}
+					Err(error) => {
+						batch(|| {
+							ctrl.compacting.set(false);
+							ctrl.busy.set(false);
+							ctrl.error.set(Some(format!(
+								"コンテキストの圧縮に失敗しました: {error}"
+							)));
+						});
+					}
+				}
+			});
+		});
+		Ok(())
+	}
+
 	/// Cancels the in-flight worker (if any) and ignores its late events.
 	fn cancel_active(&self) {
 		if let Some(flag) = self.cancel.borrow_mut().take() {
 			flag.store(true, Ordering::SeqCst);
 		}
+		self.compacting.set(false);
 		self.generation.set(self.generation.get() + 1);
 	}
 
@@ -1199,6 +1358,7 @@ impl Controller {
 							ctrl.busy.set(false);
 							ctrl.cancel.borrow_mut().take();
 							ctrl.save_session();
+							ctrl.maybe_auto_compact();
 							return;
 						}
 						ProviderEvent::Error(message) => {
@@ -1220,6 +1380,7 @@ impl Controller {
 				{
 					ctrl.busy.set(false);
 					ctrl.save_session();
+					ctrl.maybe_auto_compact();
 				}
 			});
 		});

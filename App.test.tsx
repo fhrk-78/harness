@@ -637,6 +637,74 @@ test("shows estimated context usage at the bottom of the review pane", async () 
   }
 });
 
+test("compresses older messages into a summary and keeps recent ones", async () => {
+  const dir = makeWorkspace("compact");
+  await mkdir(dir, { recursive: true });
+  try {
+    const app = await open(".", WINDOW);
+    await app.type("id:workspace-input", dir);
+    await app.submit("id:workspace-input");
+
+    // First turn: a file proposal (4 messages once completed).
+    const first =
+      "hello.txt を作成して、そのあと内容を確認して、さらに追加の作業もお願いしたい";
+    await app.type("id:message-input", first);
+    await app.press("id:send");
+    await app.waitFor("id:approve");
+    await app.press("id:approve");
+    await app.waitFor("text:変更を適用しました。完了です。");
+    await app.waitFor("id:send");
+
+    // Second turn: provides enough messages to compress and a recent turn
+    // that should be kept verbatim.
+    await app.type("id:message-input", "コマンドを実行して");
+    await app.press("id:send");
+    await app.waitFor("id:approve");
+    await app.press("id:reject");
+    await app.waitFor("text:変更は適用しませんでした。");
+    await app.waitFor("id:send");
+    expect(app.texts().some((t) => t.includes("さらに追加の作業もお願いしたい"))).toBe(true);
+
+    await app.press("id:compact-context");
+    await app.waitFor("text:会話の要約");
+    await app.waitFor("text:（Mock の要約）これまでの会話の要約です。");
+    await app.waitFor("id:send");
+
+    // Older messages were replaced by the summary; the recent messages
+    // remain in the thread.
+    expect(app.texts()).toContain("コマンドを実行して");
+    expect(app.texts().some((t) => t.includes("さらに追加の作業もお願いしたい"))).toBe(false);
+  } finally {
+    await removeWorkspace(dir);
+  }
+});
+
+test("configures automatic compression in the general settings tab", async () => {
+  const app = await open(".", WINDOW);
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.waitFor("id:toggle-auto-compact");
+  expect(app.texts()).toContain("自動圧縮");
+  expect(app.texts().filter((t) => t === "オン").length).toBe(1);
+  await app.press("id:toggle-auto-compact");
+  await app.waitUntil(() => app.texts().filter((t) => t === "オフ").length === 1);
+  await app.press("id:close-settings-dialog");
+  await app.waitUntil(() => !app.shows("id:settings-dialog"));
+
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.waitFor("id:toggle-auto-compact");
+  expect(app.texts().filter((t) => t === "オフ").length).toBe(1);
+  await app.press("id:toggle-auto-compact");
+  await app.waitUntil(() => app.texts().filter((t) => t === "オン").length === 1);
+});
+
+test("reports when there is nothing to compress", async () => {
+  const app = await open(".", WINDOW);
+  await app.press("id:compact-context");
+  await app.waitFor("text:エラー: 圧縮できる会話がありません。");
+});
+
 test("asks for a workspace before sending", async () => {
   const app = await open(".", WINDOW);
   await app.type("id:message-input", "こんにちは");

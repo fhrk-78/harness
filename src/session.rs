@@ -322,6 +322,9 @@ mod tests {
 				content: "hi".into(),
 				tool_calls: Vec::new(),
 			},
+			ProviderMessage::Summary {
+				content: "earlier summary".into(),
+			},
 		];
 		SessionData {
 			id: new_id(),

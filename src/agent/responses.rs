@@ -106,6 +106,12 @@ pub fn request_body(
 					"output": content,
 				}));
 			}
+			ProviderMessage::Summary { content } => {
+				input.push(json!({
+					"role": "user",
+					"content": super::summary_prompt(content),
+				}));
+			}
 		}
 	}
 	let mut body = json!({
@@ -373,6 +379,25 @@ impl ResponsesAccumulator {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn request_body_maps_a_summary_to_an_input_message() {
+		let messages = vec![ProviderMessage::Summary {
+			content: "earlier work".into(),
+		}];
+		let body = request_body(
+			"test-model",
+			None,
+			None,
+			&Default::default(),
+			AgentMode::Action,
+			&messages,
+		);
+		assert_eq!(body["input"][0]["role"], "user");
+		let content = body["input"][0]["content"].as_str().unwrap();
+		assert!(content.contains("Summary of the earlier conversation"), "{content}");
+		assert!(content.contains("earlier work"), "{content}");
+	}
 
 	#[test]
 	fn request_body_maps_messages_to_input_items() {

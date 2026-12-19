@@ -107,6 +107,12 @@ pub fn request_body(
 					"content": content,
 				}));
 			}
+			ProviderMessage::Summary { content } => {
+				out.push(json!({
+					"role": "user",
+					"content": super::summary_prompt(content),
+				}));
+			}
 		}
 	}
 	let mut body = json!({
@@ -618,6 +624,25 @@ mod tests {
 		let models = fetch_models(&format!("http://{addr}/v1/"), "test-key").unwrap();
 		server.join().unwrap();
 		assert_eq!(models, vec!["model-a", "model-b"]);
+	}
+
+	#[test]
+	fn request_body_maps_a_summary_to_a_user_message() {
+		let messages = vec![ProviderMessage::Summary {
+			content: "earlier work".into(),
+		}];
+		let body = request_body(
+			"test-model",
+			None,
+			None,
+			&Default::default(),
+			AgentMode::Action,
+			&messages,
+		);
+		assert_eq!(body["messages"][1]["role"], "user");
+		let content = body["messages"][1]["content"].as_str().unwrap();
+		assert!(content.contains("Summary of the earlier conversation"), "{content}");
+		assert!(content.contains("earlier work"), "{content}");
 	}
 
 	#[test]

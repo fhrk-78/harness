@@ -28,6 +28,15 @@ pub enum ProviderMessage {
 	},
 	/// The harness's answer to a tool call.
 	Tool { call_id: String, content: String },
+	/// A summary of earlier conversation messages produced by context
+	/// compression, standing in for the messages it replaced.
+	Summary { content: String },
+}
+
+/// The text a [`ProviderMessage::Summary`] is sent to a provider as: the
+/// summary clearly marked as context from the earlier conversation.
+pub(crate) fn summary_prompt(content: &str) -> String {
+	format!("[Summary of the earlier conversation]\n{content}")
 }
 
 /// A tool call the model asked for.
