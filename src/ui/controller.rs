@@ -1513,13 +1513,25 @@ impl Controller {
 		self.save_session();
 	}
 
-	/// Sends the composer's text as a user message.
+	/// Sends the composer's text as a user message. Slash commands in the
+	/// input are handled locally instead: `/exit` quits the app and
+	/// `/compact` compresses older conversation messages.
 	pub(super) fn send(&self) {
-		if self.busy.get_untracked() {
-			return;
-		}
 		let text = self.input_text.get_untracked().trim().to_string();
 		if text.is_empty() {
+			return;
+		}
+		if text == "/exit" {
+			nsh_core::element::desktop::quit();
+			self.input_text.set(String::new());
+			return;
+		}
+		if text == "/compact" {
+			self.input_text.set(String::new());
+			self.compact_context();
+			return;
+		}
+		if self.busy.get_untracked() {
 			return;
 		}
 		if self.workspace.get_untracked().is_none() {

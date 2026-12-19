@@ -288,7 +288,7 @@ view()
 
 ## チャット欄・レビューペインのレイアウト
 
-- チャット欄: `view().flex_1().h_full().flex_col().min_w_0()`。ヘッダーは `border_b_1`、スレッドは `scroll().flex_1().w_full().min_h_0()`。コンポーザーは `border_t_1` の2段構成で、上段は `入力欄 → 送信/停止`、下段は `Action/Chat 切替（chat-mode-toggle） → 承認ポリシー選択（approval-policy-select） → モデル選択` を並べる（どちらも `flex_row`、上段は `w_full`）
+- チャット欄: `view().flex_1().h_full().flex_col().min_w_0()`。ヘッダーは `border_b_1`、スレッドは `scroll().flex_1().w_full().min_h_0()`。コンポーザーは `border_t_1` の2段構成で、上段は `入力欄 → 送信/停止`、下段は `Action/Chat 切替（chat-mode-toggle） → 承認ポリシー選択（approval-policy-select） → モデル選択` を並べる（どちらも `flex_row`、上段は `w_full`）。`Controller::send` は送信前に trim した入力欄を判定し、`/exit` で `nsh_core::element::desktop::quit()`、`/compact` で `compact_context()` を実行して入力欄を空にし、会話には追加しない
 - レビューペイン: `view().w(px(420.0)).h_full().flex_col().flex_shrink_0().bg(move || theme().card).border_l_1().border_color(move || theme().border)`。ヘッダーは `px_4().py_3().border_b_1()`、最下部のコンテキスト使用量フッター（`context-usage`）は `border_t_1()` で区切る。提案が無いときもフッターが最下部に来るよう、提案領域は `flex_1` で伸ばす。決定済み提案の履歴一覧は表示しない
 - `DiffView` を入れる枠は `view().flex_1().min_h_0().rounded_md().border_1().border_color(...).overflow_hidden()` にして `.child(diff_view().old_value(...).new_value(...).layout(DiffLayout::Unified).flex_1())`
 - ユーザーメッセージは `view().w_full().flex_col().items_end()` に `view().max_w(px(560.0)).rounded_lg().px_4().py_3().bg(move || theme().secondary)`、文字は `px(14.0)` + `secondary_foreground`。コピーボタン `copy-message-{index}` はメッセージの横に並べず、下に置く（横に並べると本文の折り返しが壊れる）

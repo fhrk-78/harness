@@ -1,7 +1,7 @@
 //! The right review pane: the first pending proposal (diff, command or MCP
 //! call) with approve/reject buttons, and the context usage footer.
 
-use nsh_base::{DiffLayout, button, diff_view, theme};
+use nsh_base::{DiffLayout, button, diff_view, input, theme};
 use nsh_core::prelude::*;
 use nsh_icon_tabler::{Tabler, icon};
 
@@ -343,16 +343,63 @@ fn context_footer(ctrl: &Controller) -> impl IntoElement + use<> {
 									),
 							)
 							.child(
-								text(format!(
-									"推定 {} / {} トークン",
-									context::format_tokens(used),
-									context::format_tokens(limit)
-								))
-								.text_size(px(11.0))
-								.text_color(move || theme().muted_foreground),
+								view().test_id("context-usage-summary").child(
+									text(format!(
+										"推定 {} / {} トークン",
+										context::format_tokens(used),
+										context::format_tokens(limit)
+									))
+									.text_size(px(11.0))
+									.text_color(move || theme().muted_foreground),
+								),
 							)
 					}
 				}))
 			}
 		}))
+		.child(context_limit_editor(&ctrl))
+}
+
+/// The inline context limit editor below the usage summary in the review
+/// pane footer. It shares the draft/commit actions with the settings tab.
+fn context_limit_editor(ctrl: &Controller) -> impl IntoElement + use<> {
+	let ctrl = ctrl.clone();
+	view()
+		.flex_row()
+		.items_center()
+		.gap_2()
+		.pt_1()
+		.child(
+			text("上限")
+				.text_size(px(11.0))
+				.text_color(move || theme().muted_foreground),
+		)
+		.child(
+			input()
+				.test_id("context-limit-main-input")
+				.flex_1()
+				.min_w_0()
+				.placeholder("例: 128000")
+				.value({
+					let ctrl = ctrl.clone();
+					move || ctrl.context_limit_input.get()
+				})
+				.on_change({
+					let ctrl = ctrl.clone();
+					move |value: &str| ctrl.edit_context_limit(value)
+				})
+				.on_blur({
+					let ctrl = ctrl.clone();
+					move || ctrl.commit_context_limit()
+				})
+				.on_submit({
+					let ctrl = ctrl.clone();
+					move |_: &str| ctrl.commit_context_limit()
+				}),
+		)
+		.child(
+			text("トークン")
+				.text_size(px(11.0))
+				.text_color(move || theme().muted_foreground),
+		)
 }
