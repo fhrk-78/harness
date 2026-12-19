@@ -32,8 +32,59 @@ pub(super) fn sidebar(ctrl: &Controller) -> impl IntoElement {
 		}
 	};
 
+	let terminal = nsh_core::element::idiom() == nsh_core::platform::Idiom::Terminal;
+	let width = move || {
+		px(super::widgets::sidebar_width(
+			window().width.0,
+			nsh_core::element::idiom() == nsh_core::platform::Idiom::Terminal,
+		))
+	};
+	let workspace_input = input()
+		.test_id("workspace-input")
+		.flex_1()
+		.min_w_0()
+		.value(move || ctrl.workspace_input.get())
+		.placeholder("フォルダのパス (Enter で適用)")
+		.on_change({
+			let ctrl = ctrl.clone();
+			move |value: &str| ctrl.workspace_input.set(value.to_string())
+		})
+		.on_submit({
+			let ctrl = ctrl.clone();
+			move |_: &str| ctrl.open_workspace()
+		});
+	let pick_button = button()
+		.test_id("pick-folder")
+		.px_3()
+		.py_2()
+		.rounded_md()
+		.border_1()
+		.border_color(move || theme().border)
+		.bg(move || theme().card)
+		.on_press(pick_folder)
+		.child(
+			labeled_icon(Tabler::FolderSearch, "フォルダを選択")
+				.size(px(16.0))
+				.text_color(move || theme().foreground),
+		);
+	let workspace_controls: AnyElement = if terminal {
+		view()
+			.flex_col()
+			.gap_2()
+			.child(workspace_input)
+			.child(pick_button)
+			.into_element()
+	} else {
+		view()
+			.flex_row()
+			.items_center()
+			.gap_2()
+			.child(workspace_input)
+			.child(pick_button)
+			.into_element()
+	};
 	view()
-		.w(px(280.0))
+		.w(width)
 		.h_full()
 		.flex_shrink_0()
 		.flex_col()
@@ -66,49 +117,7 @@ pub(super) fn sidebar(ctrl: &Controller) -> impl IntoElement {
 							.flex_col()
 							.gap_2()
 							.child(label(Tabler::FolderOpen, "ワークスペース"))
-							.child(
-								view()
-									.flex_row()
-									.items_center()
-									.gap_2()
-									.child(
-										input()
-											.test_id("workspace-input")
-											.flex_1()
-											.min_w_0()
-											.value(move || ctrl.workspace_input.get())
-											.placeholder("フォルダのパス (Enter で適用)")
-											.on_change({
-												let ctrl = ctrl.clone();
-												move |value: &str| {
-													ctrl.workspace_input.set(value.to_string())
-												}
-											})
-											.on_submit({
-												let ctrl = ctrl.clone();
-												move |_: &str| ctrl.open_workspace()
-											}),
-									)
-									.child(
-										button()
-											.test_id("pick-folder")
-											.px_3()
-											.py_2()
-											.rounded_md()
-											.border_1()
-											.border_color(move || theme().border)
-											.bg(move || theme().card)
-											.on_press(pick_folder)
-											.child(
-												labeled_icon(
-													Tabler::FolderSearch,
-													"フォルダを選択",
-												)
-												.size(px(16.0))
-												.text_color(move || theme().foreground),
-											),
-									),
-							),
+							.child(workspace_controls),
 					)
 					// Sessions
 					.child(

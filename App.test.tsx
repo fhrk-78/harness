@@ -1287,6 +1287,7 @@ test("switches to Ctrl+Enter sending from the general settings tab", async () =>
     expect(app.value("id:message-input")).toBe("");
     await app.press("id:reject");
     await app.waitFor("text:変更は適用しませんでした。");
+    await app.waitFor("id:send");
 
     // Switching back to Enter restores Enter-to-send.
     await app.press("id:open-settings-dialog");

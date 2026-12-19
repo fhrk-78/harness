@@ -26,12 +26,14 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 		});
 	}
 	// Ctrl+Enter sends while the message input is focused in the
-	// "Enter+Ctrl" setting. The binding is only active for that setting so
-	// the input's native Enter handling stays untouched otherwise.
+	// "Enter+Ctrl" setting on desktops. The binding is only active for that
+	// setting so the input's native Enter handling stays untouched otherwise.
+	// The TUI has no reliable Ctrl+Enter key, so effective_send_key stays
+	// Enter there and this binding is not installed.
 	{
 		let ctrl = ctrl.clone();
 		effect(move || {
-			if ctrl.send_key.get() != SendKey::CtrlEnter {
+			if ctrl.effective_send_key() != SendKey::CtrlEnter {
 				return;
 			}
 			let press_ctrl = ctrl.clone();
@@ -206,7 +208,7 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 										.placeholder("エージェントに依頼する…")
 										.submit_behavior({
 											let ctrl = ctrl.clone();
-											move || match ctrl.send_key.get() {
+											move || match ctrl.effective_send_key() {
 												SendKey::Enter => SubmitBehavior::Submit,
 												SendKey::CtrlEnter => SubmitBehavior::Newline,
 											}

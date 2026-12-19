@@ -92,6 +92,19 @@ impl SendKey {
 	pub fn from_key(key: &str) -> Option<Self> {
 		Self::ALL.iter().copied().find(|send_key| send_key.key() == key)
 	}
+
+	/// Whether this key choice works in a terminal UI. A terminal cannot
+	/// reliably tell Ctrl+Enter from other control/Enter sequences, so only
+	/// Enter-to-send is available there.
+	pub fn available_in_terminal(self) -> bool {
+		matches!(self, SendKey::Enter)
+	}
+
+	/// The send key in effect: the terminal (TUI) idiom always sends with
+	/// Enter, falling back from a stored Ctrl+Enter preference.
+	pub fn effective(self, terminal: bool) -> Self {
+		if terminal { SendKey::Enter } else { self }
+	}
 }
 
 /// How the app connects to one MCP server.
@@ -493,6 +506,14 @@ mod tests {
 			serde_json::to_string(&SendKey::CtrlEnter).unwrap(),
 			"\"ctrl-enter\""
 		);
+
+		// The TUI cannot reliably distinguish Ctrl+Enter, so it always sends
+		// with Enter and disables the Ctrl+Enter option.
+		assert!(SendKey::Enter.available_in_terminal());
+		assert!(!SendKey::CtrlEnter.available_in_terminal());
+		assert_eq!(SendKey::CtrlEnter.effective(true), SendKey::Enter);
+		assert_eq!(SendKey::CtrlEnter.effective(false), SendKey::CtrlEnter);
+		assert_eq!(SendKey::Enter.effective(false), SendKey::Enter);
 
 		std::fs::write(path(&dir), "not json").unwrap();
 		assert_eq!(load(&dir), AppSettings::default());

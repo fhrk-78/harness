@@ -776,8 +776,23 @@ impl Controller {
 		self.context_limit_input.set(limit.to_string());
 	}
 
-	/// Selects which key sends a chat message and saves the setting.
+	/// Whether the app runs in the terminal (TUI) idiom.
+	pub(super) fn is_terminal_idiom() -> bool {
+		nsh_core::element::idiom() == nsh_core::platform::Idiom::Terminal
+	}
+
+	/// The send key in effect: TUI always sends with Enter because terminals
+	/// cannot reliably distinguish Ctrl+Enter.
+	pub(super) fn effective_send_key(&self) -> SendKey {
+		self.send_key.get().effective(Self::is_terminal_idiom())
+	}
+
+	/// Selects which key sends a chat message and saves the setting. The
+	/// Ctrl+Enter choice is unavailable in the TUI.
 	pub(super) fn select_send_key(&self, send_key: SendKey) {
+		if Self::is_terminal_idiom() && !send_key.available_in_terminal() {
+			return;
+		}
 		if self.send_key.get_untracked() == send_key {
 			return;
 		}

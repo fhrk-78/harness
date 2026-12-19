@@ -543,7 +543,8 @@ fn general_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 				.child(dynamic({
 					let ctrl = ctrl.clone();
 					move || send_key_select(&ctrl)
-				})),
+				}))
+				.child(send_key_note()),
 		)
 		.child(
 			view()
@@ -729,11 +730,35 @@ fn theme_select(ctrl: &Controller) -> AnyElement {
 		.into_element()
 }
 
-/// The send-key dropdown: Enter sends or Ctrl+Enter sends.
+/// A note under the send-key selector in the terminal (TUI) idiom where
+/// Ctrl+Enter cannot be distinguished reliably.
+fn send_key_note() -> AnyElement {
+	if !Controller::is_terminal_idiom() {
+		return view().into_element();
+	}
+	view()
+		.child(
+			text("TUI では Ctrl+Enter を区別できないため、Enter で送信します。")
+				.text_size(px(11.0))
+				.text_color(move || theme().muted_foreground),
+		)
+		.into_element()
+}
+
+/// The send-key dropdown: Enter sends or Ctrl+Enter sends (disabled in TUI).
 fn send_key_select(ctrl: &Controller) -> AnyElement {
+	let terminal = Controller::is_terminal_idiom();
 	let items: Vec<SelectItem> = SendKey::ALL
 		.iter()
-		.map(|send_key| SelectItem::new(send_key.key(), send_key.label()))
+		.map(|&send_key| {
+			let available = !terminal || send_key.available_in_terminal();
+			let label = if available {
+				send_key.label().to_string()
+			} else {
+				format!("{}（TUI では利用不可）", send_key.label())
+			};
+			SelectItem::new(send_key.key(), label).disabled(!available)
+		})
 		.collect();
 	let value_ctrl = ctrl.clone();
 	let trigger_ctrl = ctrl.clone();
@@ -741,7 +766,7 @@ fn send_key_select(ctrl: &Controller) -> AnyElement {
 	select()
 		.test_id("send-key-select")
 		.items(items)
-		.value(move || Some(SharedString::from(value_ctrl.send_key.get().key())))
+		.value(move || Some(SharedString::from(value_ctrl.effective_send_key().key())))
 		.accessibility_label("送信キー")
 		.trigger(
 			view()
@@ -759,7 +784,7 @@ fn send_key_select(ctrl: &Controller) -> AnyElement {
 				.text_color(move || theme().foreground)
 				.child(icon(Tabler::Keyboard).size(px(14.0)))
 				.child(
-					text(move || trigger_ctrl.send_key.get().label())
+					text(move || trigger_ctrl.effective_send_key().label())
 						.text_size(px(12.0))
 						.number_of_lines(1),
 				)
@@ -778,6 +803,7 @@ fn send_key_select(ctrl: &Controller) -> AnyElement {
 		.on_change(move |value: &Option<SharedString>| {
 			if let Some(value) = value
 				&& let Some(send_key) = SendKey::from_key(value)
+				&& (!terminal || send_key.available_in_terminal())
 			{
 				change_ctrl.select_send_key(send_key);
 			}

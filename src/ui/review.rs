@@ -15,8 +15,14 @@ use super::widgets::{icon_label, proposal_title, truncate};
 /// buttons, and the context usage footer.
 pub(super) fn review_pane(ctrl: &Controller) -> impl IntoElement {
 	let ctrl = ctrl.clone();
+	let width = move || {
+		px(super::widgets::review_pane_width(
+			window().width.0,
+			nsh_core::element::idiom() == nsh_core::platform::Idiom::Terminal,
+		))
+	};
 	view()
-		.w(px(420.0))
+		.w(width)
 		.h_full()
 		.flex_col()
 		.flex_shrink_0()
