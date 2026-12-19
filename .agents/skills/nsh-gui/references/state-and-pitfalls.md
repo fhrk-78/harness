@@ -107,7 +107,7 @@ owner.run(move || {
 
 複数モーダルが重なる場合の状態は `Controller` のシグナルで管理する。
 
-- 設定ダイアログ: `show_settings: bool`, `settings_tab: SettingsTab`（`General` / `Providers` / `SystemPrompt`）、システムプロンプトの `prompt_settings: Signal<PromptSettings>`、追加フォームの `new_prompt_segment_title: Signal<String>` と `new_prompt_segment_content: Signal<String>`、タイトル生成モデルの `title_model: Signal<Option<ModelChoice>>` と承認判定モデルの `judge_model: Signal<Option<ModelChoice>>`
+- 設定ダイアログ: `show_settings: bool`, `settings_tab: SettingsTab`（`General` / `Providers` / `SystemPrompt`）、システムプロンプトの `prompt_settings: Signal<PromptSettings>`、追加フォームの `new_prompt_segment_title: Signal<String>` と `new_prompt_segment_content: Signal<String>`、タイトル生成モデルの `title_model: Signal<Option<ModelChoice>>` と承認判定モデルの `judge_model: Signal<Option<ModelChoice>>`、プロバイダー一覧のモデル絞り込み `provider_model_filter: Signal<String>`。プロバイダのオン/オフは `profiles` 内の各 `ProviderProfile::enabled` を `Controller::toggle_provider` が反転する（オフのプロバイダは `profiles.clone()` を使う選択肢側で除外し、選択中ならオフ時に未選択へ戻す）
 - 登録/編集モーダル: `show_register: bool`, `editing_provider: Option<String>`, フォーム値各種, `fetching_models: bool`
 - 削除確認: `confirm_delete: Option<String>`
 - 例: 編集ダイアログの「削除」→ `show_register = false; confirm_delete = Some(name)`。確認のキャンセル → `confirm_delete = None; show_register = true`（フォームは保持）。確定 → `confirm_delete = None; editing_provider = None; show_register = false` でフォームをクリア

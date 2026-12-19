@@ -151,6 +151,9 @@ fn provider_button(ctrl: &Controller, name: Option<String>, label: &str, test_id
 
 ## 入力欄
 
+- `searchable(true)` の `Select`・`Combobox` は検索欄の test_id を `search_test_id` で指定できる（例: `chat-model-search`、`title-model-search`）。検索は開くたびに空から始まり、アプリ側の `query` を渡さなければ自動でフィルタされる
+- 自前の絞り込み入力を置くときは、絞り込み対象の一覧と**同じ `dynamic` の中に `input()` を置かない**こと（1文字入力するたびに `dynamic` が再構築されて入力欄が作り直され、フォーカスが外れて1文字しか入らない）。入力欄は外側に固定し、一覧だけを内側の `dynamic` にする
+
 ```rust
 view()
     .flex_col()

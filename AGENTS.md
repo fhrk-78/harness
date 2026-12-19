@@ -5,7 +5,9 @@
 **fhrk-78/harness** は、AI コーディングエージェントと対話し、ファイル変更やコマンド実行を**提案 → 承認 → 適用**の流れで確認しながら進めるデスクトップ GUI アプリです。
 
 - 技術構成: Rust + [NSH](https://nsh.dev) 0.10.0。UI は Rust 優先（`src/ui/`）。対応はまず **Windows のみ**（MVP）
-- プロバイダ非依存: OpenAI Compatible（Responses API に統一）と、テスト用の Mock プロバイダ（ヘッドレス E2E のみ）。プリセットは OpenAI / OpenCode / OpenCode Go / Ollama / カスタムで、OpenCode Go は全リクエストに会話ごとの `x-opencode-session` ヘッダーを付与
+- プロバイダ非依存: OpenAI Compatible（Responses API に統一）と、テスト用の Mock プロバイダ（ヘッドレス E2E のみ）。プリセットは OpenAI / OpenCode / OpenCode Go / Ollama / xAI / Groq / Qwen / OpenRouter / Vercel AI Gateway / カスタムで、OpenCode Go は全リクエストに会話ごとの `x-opencode-session` ヘッダーを付与
+- プロバイダのオン/オフ: 設定の「プロバイダー」タブの各行で登録プロバイダをオン/オフできる（`ProviderProfile::enabled`、`providers.json` に保存、旧ファイルはオン）。オフのプロバイダはモデル選択肢・補助モデル・送信から除外され、選択中にオフにすると未選択になる
+- モデルの絞り込み: チャットのモデル選択・設定のミニモデル選択・プロバイダー一覧のモデル一覧を文字入力で部分一致絞り込みできる
 - スキル: `~/.agents/skills` とワークスペースの `.agents/skills` のカタログを毎ターン読み込み、`read_skill` で本文・同梱ファイルを読み込める
 - システムプロンプト: 基本セグメント（デフォルトはオン/オフ可）+ 設定の「システムプロンプト」タブで追加したタイトル・内容付きセグメント + `AGENTS.md` + スキルカタログを連結する。設定は `system_prompt.json` に保存
 - コンテキスト使用量: 右サイドパネル下部に推定トークン数（システムプロンプト + ツール定義 + 会話履歴）と 128k 基準の割合を表示

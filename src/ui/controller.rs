@@ -60,6 +60,8 @@ pub(crate) struct Controller {
 	pub(super) selected_provider: Signal<Option<String>>,
 	/// The selected model of the selected profile.
 	pub(super) selected_model: Signal<String>,
+	/// The model-name filter typed in the providers settings tab.
+	pub(super) provider_model_filter: Signal<String>,
 	/// Action (tools) or Chat (no tools) for the active session.
 	pub(super) mode: Signal<AgentMode>,
 	/// Manual approval, risk-based Auto or FullAccess for the active session.
@@ -166,6 +168,7 @@ impl Controller {
 			profiles: signal(profiles),
 			selected_provider: signal(None),
 			selected_model: signal(String::new()),
+			provider_model_filter: signal(String::new()),
 			mode: signal(AgentMode::Action),
 			approval_policy: signal(ApprovalPolicy::Manual),
 			mock_available,
@@ -233,7 +236,10 @@ impl Controller {
 		match provider {
 			Some(name) => {
 				let profiles = self.profiles.get_untracked();
-				if let Some(profile) = profiles.iter().find(|p| p.name == name) {
+				if let Some(profile) = profiles
+					.iter()
+					.find(|p| p.name == name && p.enabled)
+				{
 					(Some(name.to_string()), profile.resolve_model(model))
 				} else {
 					(None, String::new())
@@ -354,20 +360,23 @@ impl Controller {
 	}
 
 	/// Selects a provider profile (`None`: the built-in Mock), choosing a
-	/// model the profile offers.
+	/// model the profile offers. Disabled providers cannot be selected.
 	pub(super) fn select_provider(&self, name: Option<String>) {
 		match &name {
 			Some(name) => {
 				let profiles = self.profiles.get_untracked();
-				let Some(profile) = profiles.iter().find(|p| p.name == *name) else {
+				let Some(profile) = profiles.iter().find(|p| p.name == *name && p.enabled) else {
 					return;
 				};
 				let model = profile.resolve_model(&self.selected_model.get_untracked());
-				self.selected_provider.set(Some(name.clone()));
-				self.selected_model.set(model);
+				batch(|| {
+					self.selected_provider.set(Some(name.clone()));
+					self.selected_model.set(model);
+				});
 			}
 			None => self.selected_provider.set(None),
 		}
+		self.provider_model_filter.set(String::new());
 		self.save_session();
 	}
 
@@ -378,18 +387,48 @@ impl Controller {
 	}
 
 	/// Selects a provider profile and one of its models in one step (used by
-	/// the chat composer's grouped model selector).
+	/// the chat composer's grouped model selector). Disabled providers are
+	/// ignored.
 	pub(super) fn select_provider_model(&self, provider: String, model: String) {
 		let profiles = self.profiles.get_untracked();
-		let Some(profile) = profiles.iter().find(|profile| profile.name == provider) else {
+		let Some(profile) = profiles
+			.iter()
+			.find(|profile| profile.name == provider && profile.enabled)
+		else {
 			return;
 		};
 		let model = profile.resolve_model(&model);
 		batch(|| {
 			self.selected_provider.set(Some(profile.name.clone()));
 			self.selected_model.set(model);
+			self.provider_model_filter.set(String::new());
 		});
 		self.save_session();
+	}
+
+	/// Turns a registered provider on/off and saves the profiles. Disabling
+	/// the selected provider clears the selection (headless tests fall back
+	/// to Mock); re-enabling makes it selectable again.
+	pub(super) fn toggle_provider(&self, name: &str) {
+		let mut list = self.profiles.get_untracked();
+		let Some(profile) = list.iter_mut().find(|p| p.name == name) else {
+			return;
+		};
+		profile.enabled = !profile.enabled;
+		let enabled = profile.enabled;
+		let was_selected = self.selected_provider.get_untracked().as_deref() == Some(name);
+		batch(|| {
+			self.profiles.set(list);
+			if !enabled && was_selected {
+				self.selected_provider.set(None);
+				self.selected_model.set(String::new());
+				self.provider_model_filter.set(String::new());
+			}
+		});
+		self.save_profiles();
+		if !enabled && was_selected {
+			self.save_session();
+		}
 	}
 
 	/// Switches between Action mode (tools offered) and Chat mode (no tools).
@@ -420,10 +459,22 @@ impl Controller {
 		})
 	}
 
+	/// Validates a model selection that can be chosen now: its provider
+	/// must exist and be enabled.
+	fn selectable_model_choice(&self, selection: Option<ModelChoice>) -> Option<ModelChoice> {
+		selection.filter(|choice| {
+			self.profiles.get_untracked().iter().any(|profile| {
+				profile.enabled
+					&& profile.name == choice.provider
+					&& profile.models.iter().any(|model| model == &choice.model)
+			})
+		})
+	}
+
 	/// Selects the mini model used for session titles (`None`: derive from
 	/// the first user message) and saves the setting.
 	pub(super) fn select_title_model(&self, selection: Option<ModelChoice>) {
-		let selection = self.valid_model_choice(selection);
+		let selection = self.selectable_model_choice(selection);
 		self.title_model.set(selection);
 		self.save_settings();
 	}
@@ -431,7 +482,7 @@ impl Controller {
 	/// Selects the mini model used for Auto approval risk judgement (`None`:
 	/// fall back to manual approval) and saves the setting.
 	pub(super) fn select_judge_model(&self, selection: Option<ModelChoice>) {
-		let selection = self.valid_model_choice(selection);
+		let selection = self.selectable_model_choice(selection);
 		self.judge_model.set(selection);
 		self.save_settings();
 	}
@@ -465,13 +516,14 @@ impl Controller {
 		self.save_settings();
 	}
 
-	/// The configured model when its provider and model still exist.
+	/// The configured model when its provider is enabled and the model
+	/// still exists.
 	fn effective_model_choice(&self, signal: Signal<Option<ModelChoice>>) -> Option<ModelChoice> {
 		let selection = signal.get_untracked()?;
 		let profiles = self.profiles.get_untracked();
 		let profile = profiles
 			.iter()
-			.find(|profile| profile.name == selection.provider)?;
+			.find(|profile| profile.name == selection.provider && profile.enabled)?;
 		if profile.models.iter().any(|model| model == &selection.model) {
 			Some(selection)
 		} else {
@@ -686,6 +738,7 @@ impl Controller {
 					self.selected_provider.set(None);
 					self.selected_model.set(String::new());
 				}
+				self.provider_model_filter.set(String::new());
 			}
 			self.confirm_delete.set(None);
 			self.editing_provider.set(None);
@@ -778,9 +831,16 @@ impl Controller {
 		let api = self.new_api.get_untracked();
 		let preset = self.new_preset.get_untracked();
 		match providers::profile_from_form(&name, &base_url, &token, &models, api, preset) {
-			Ok(profile) => {
+			Ok(mut profile) => {
 				let editing = self.editing_provider.get_untracked();
 				let mut list = self.profiles.get_untracked();
+				// Editing keeps the provider's on/off state.
+				if let Some(old_name) = &editing
+					&& let Some(existing) =
+						list.iter().find(|p| p.name.eq_ignore_ascii_case(old_name))
+				{
+					profile.enabled = existing.enabled;
+				}
 				if let Some(old_name) = &editing {
 					let renamed = !old_name.eq_ignore_ascii_case(&profile.name);
 					if renamed
@@ -816,11 +876,13 @@ impl Controller {
 						self.selected_provider.set(Some(profile.name.clone()));
 						let model = profile.resolve_model(&self.selected_model.get_untracked());
 						self.selected_model.set(model);
+						self.provider_model_filter.set(String::new());
 					} else if editing.is_none() {
 						// A newly registered provider is selected with its first model.
 						self.selected_provider.set(Some(profile.name.clone()));
 						self.selected_model
 							.set(profile.models.first().cloned().unwrap_or_default());
+						self.provider_model_filter.set(String::new());
 					}
 					self.show_register.set(false);
 					self.editing_provider.set(None);
@@ -862,6 +924,9 @@ impl Controller {
 					.iter()
 					.find(|p| p.name == name)
 					.ok_or_else(|| format!("プロバイダが見つかりません: {name}"))?;
+				if !profile.enabled {
+					return Err(format!("プロバイダはオフになっています: {name}"));
+				}
 				let model = profile.resolve_model(&self.selected_model.get_untracked());
 				let session = self.active_session.get_untracked();
 				let headers = providers::request_headers(profile, session.as_deref());
@@ -896,6 +961,9 @@ impl Controller {
 					.iter()
 					.find(|p| p.name == name)
 					.ok_or_else(|| format!("プロバイダが見つかりません: {name}"))?;
+				if !profile.enabled {
+					return Err(format!("プロバイダはオフになっています: {name}"));
+				}
 				let model = profile.resolve_model(&self.selected_model.get_untracked());
 				let workspace = self
 					.workspace
@@ -1341,7 +1409,7 @@ impl Controller {
 		let profiles = self.profiles.get_untracked();
 		let Some(profile) = profiles
 			.iter()
-			.find(|profile| profile.name == selection.provider)
+			.find(|profile| profile.name == selection.provider && profile.enabled)
 		else {
 			return;
 		};
@@ -1757,7 +1825,7 @@ impl Controller {
 		let profiles = self.profiles.get_untracked();
 		let Some(profile) = profiles
 			.iter()
-			.find(|profile| profile.name == selection.provider)
+			.find(|profile| profile.name == selection.provider && profile.enabled)
 		else {
 			return;
 		};

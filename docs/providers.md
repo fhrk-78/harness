@@ -2,12 +2,15 @@
 
 ## モデル
 
-プロバイダは「名前 / ベース URL / トークン / モデル名の配列 / API の種類（`ProviderApi`）/ プリセット（`ProviderPreset`）」を1セットとする `ProviderProfile`（`src/providers.rs`）として複数登録できる。
+プロバイダは「名前 / ベース URL / トークン / モデル名の配列 / API の種類（`ProviderApi`）/ プリセット（`ProviderPreset`）/ オン・オフ（`enabled`）」を1セットとする `ProviderProfile`（`src/providers.rs`）として複数登録できる。
 
 ```rust
 pub enum ProviderApi { OpenAICompatible } // 現状は OpenAI Compatible のみ
 
-pub enum ProviderPreset { OpenAI, OpenCode, OpenCodeGo, Ollama, Custom }
+pub enum ProviderPreset {
+    OpenAI, OpenCode, OpenCodeGo, Ollama,
+    Xai, Groq, Qwen, OpenRouter, VercelAiGateway, Custom,
+}
 
 pub struct ProviderProfile {
     pub name: String,
@@ -16,6 +19,7 @@ pub struct ProviderProfile {
     pub models: Vec<String>,
     pub api: ProviderApi,
     pub preset: ProviderPreset,
+    pub enabled: bool,
 }
 ```
 
@@ -28,9 +32,14 @@ pub struct ProviderProfile {
 | OpenCode | `OpenCode` | `http://opencode.ai/inference/openai/v1` | なし |
 | OpenCode Go | `OpenCode Go` | `https://opencode.ai/inference/go/openai/v1` | `x-opencode-session` |
 | Ollama | `Ollama` | `http://localhost:11434/v1` | なし |
+| xAI | `xAI` | `https://api.x.ai/v1` | なし |
+| Groq | `Groq` | `https://api.groq.com/openai/v1` | なし |
+| Qwen | `Qwen` | `https://dashscope-intl.aliyuncs.com/compatible-mode/v1` | なし |
+| OpenRouter | `OpenRouter` | `https://openrouter.ai/api/v1` | なし |
+| Vercel AI Gateway | `Vercel AI Gateway` | `https://ai-gateway.vercel.sh/v1` | なし |
 | カスタム | 空 | 空 | なし |
 
-- `preset` のない旧プロファイルは `Custom` として読み込む。プロファイルはデータディレクトリ `~/.fhrk78-harness`（Windows は `%USERPROFILE%\.fhrk78-harness`）直下の `providers.json` に保存される（`providers::load` / `providers::save`）。`data_dir()` が `None` のヘッドレステストでは保存されない。データディレクトリの詳細は [architecture.md](architecture.md) の「セッションの永続化」を参照
+- `preset` のない旧プロファイルは `Custom` として読み込む。`enabled` のない旧プロファイルは `true`（オン）として読み込む。プロファイルはデータディレクトリ `~/.fhrk78-harness`（Windows は `%USERPROFILE%\.fhrk78-harness`）直下の `providers.json` に保存される（`providers::load` / `providers::save`）。`data_dir()` が `None` のヘッドレステストでは保存されない。データディレクトリの詳細は [architecture.md](architecture.md) の「セッションの永続化」を参照
 
 ### OpenCode Go のセッションヘッダー
 
@@ -46,12 +55,13 @@ pub struct ProviderProfile {
 - 検証: 名前必須 / ベース URL は `http://` か `https://` / モデルはカンマ・改行区切りで重複除去し1件以上 / トークンは空可（空なら `Authorization` ヘッダを付けない）
 - 編集: 一覧の鉛筆ボタン（`edit-provider-{index}`）→ `Controller::open_edit(name)` がフォームにプロファイルを読み込み、`editing_provider` に元の名前を入れてダイアログを開く。保存時は同じ位置で置換（リネームしても並び順を保つ）。別の既存名へのリネームは拒否。選択中プロバイダを編集した場合は名前とモデル選択を追従させる（`resolve_model`）。編集時のボタンは「保存」
 - 削除: 編集ダイアログの「削除」（`delete-provider`）→ `confirm_delete` に名前を入れて確認ダイアログへ。`cancel_delete_provider` で編集ダイアログに戻り、`confirm_delete_provider` で `providers::remove`。選択中のプロバイダを削除すると未選択になる（ヘッドレステストでは Mock に戻る）
+- オン/オフ: 一覧の各プロバイダ行の右（編集ボタンの左）にあるオン/オフボタン（`toggle-provider-{index}`、`Check`/`X` と「オン」「オフ」）→ `Controller::toggle_provider` が `enabled` を反転し `providers.json` へ保存する。オフのプロバイダは一覧に muted 背景・muted_foreground で残るが、選択ボタンでは選べず、チャットのモデル選択・全般タブのミニモデル選択から除外され、送信・補助モデル呼び出しにも使わない。選択中のプロバイダをオフにすると選択が解除され（ヘッドレステストでは Mock に戻る）、モデル一覧も閉じる。別のプロバイダを選んだまま非選択のプロバイダをオフにしても選択は維持される。オンのプロバイダを再度オンに戻すと選択肢に復帰する。編集して保存してもオン/オフ状態は保たれる（新規登録はオン）
 
 ### フォーム項目（表示用）
 
 | 項目 | 説明 |
 |---|---|
-| プロバイダ | プリセットのドロップダウン（`OpenAI` / `OpenCode` / `OpenCode Go` / `Ollama` / `カスタム`）。選ぶと下の名前とベース URL を自動入力する |
+| プロバイダ | プリセットのドロップダウン（`OpenAI` / `OpenCode` / `OpenCode Go` / `Ollama` / `xAI` / `Groq` / `Qwen` / `OpenRouter` / `Vercel AI Gateway` / `カスタム`）。選ぶと下の名前とベース URL を自動入力する |
 | 名前 | 一覧に表示する一意の名前（`Mock` は予約名） |
 | ベース URL | `http://` または `https://` で始まる URL |
 | トークン | `Authorization: Bearer <token>` に使うトークン。ローカルサーバーなど不要なら空で可 |
@@ -67,10 +77,12 @@ pub struct ProviderProfile {
 
 ## 選択状態とモデル解決
 
-- `Controller` は `profiles: Signal<Vec<ProviderProfile>>`、`selected_provider: Signal<Option<String>>`（`None` = 未選択。ヘッドレステストのみ Mock）、`selected_model: Signal<String>`、`mode: Signal<AgentMode>`（`Action` = 既定、`Chat` = ツールなし）、`approval_policy: Signal<ApprovalPolicy>`（`Manual` = 既定、`Auto`、`FullAccess`）、`title_model: Signal<Option<ModelChoice>>`（タイトル生成用ミニモデル、`None` = 先頭メッセージから生成）、`judge_model: Signal<Option<ModelChoice>>`（承認判定用ミニモデル、`None` = 手動承認へフォールバック）、`mock_available: bool`（`data_dir()` が `None` のヘッドレステストだけ true）、`editing_provider: Signal<Option<String>>`、`confirm_delete: Signal<Option<String>>`、`new_api: Signal<ProviderApi>`、`new_preset: Signal<ProviderPreset>` を持つ
+- `Controller` は `profiles: Signal<Vec<ProviderProfile>>`、`selected_provider: Signal<Option<String>>`（`None` = 未選択。ヘッドレステストのみ Mock）、`selected_model: Signal<String>`、`provider_model_filter: Signal<String>`（プロバイダー一覧のモデル絞り込み文字列）、`mode: Signal<AgentMode>`（`Action` = 既定、`Chat` = ツールなし）、`approval_policy: Signal<ApprovalPolicy>`（`Manual` = 既定、`Auto`、`FullAccess`）、`title_model: Signal<Option<ModelChoice>>`（タイトル生成用ミニモデル、`None` = 先頭メッセージから生成）、`judge_model: Signal<Option<ModelChoice>>`（承認判定用ミニモデル、`None` = 手動承認へフォールバック）、`mock_available: bool`（`data_dir()` が `None` のヘッドレステストだけ true）、`editing_provider: Signal<Option<String>>`、`confirm_delete: Signal<Option<String>>`、`new_api: Signal<ProviderApi>`、`new_preset: Signal<ProviderPreset>` を持つ
 - `ProviderProfile::resolve_model(preferred)` は、そのプロバイダが `preferred` を持つならそれを、なければ先頭のモデルを返す。プロバイダ切替時に直前のモデルが使えなければ先頭にフォールバックする
-- 選択中のプロバイダとモデルは設定ダイアログの「プロバイダー」タブに `名前 / モデル` として表示し、チャット入力欄の下の段のモデル選択ドロップダウンからもプロバイダ・モデルを切り替えられる（選択肢はプロバイダごとにグループ化され、設定側のモデルボタンと同期。`Controller::select_provider_model` で両方まとめて更新）。未選択（実プロバイダが無い／Mock のみ）では設定側に「プロバイダが選択されていません。「プロバイダを登録」から追加してください。」を表示し、入力欄の下のモデル選択は非表示、送信時はエラーになる
-- 送信時: `Controller::active_provider` が選択プロファイル + `selected_model` + `mode` から `ProviderConfig { base_url, api_key, model, agents_md, skills_catalog, prompt_settings, mode, extra_headers }` を作り、`profile.api`（現状 `OpenAICompatible` のみ）に応じて `agent::responses::ResponsesProvider`（OpenAI Compatible = Responses API）を返す。`extra_headers` は `providers::request_headers(profile, active_session)` が作る（OpenCode Go なら `x-opencode-session`）。未選択かつ `mock_available` のときだけ `MockProvider::new(mode)` を返す
+- モデル選択の絞り込み: チャット入力欄の下のモデル選択（`chat-model-select`、検索欄 `chat-model-search`）、設定「全般」タブのタイトル生成モデル（`title-model-search`）・承認判定モデル（`judge-model-search`）は NSH `Select` の `searchable` を有効にし、タイトル（モデル名）の大文字小文字を無視した部分一致で選択肢を絞り込む。検索は開くたびに空から始まり、一致が無いときは「一致するモデルがありません」を表示する。プロバイダー一覧のモデル一覧は `provider-model-filter-input` の入力で大文字小文字を無視して部分一致絞り込みし、絞り込み中も各モデルの `model-{index}` は元の並び順の index を保つ（一致が無いときは「一致するモデルがありません」）。いずれの選択肢もオフのプロバイダのモデルは含めない
+- 選択中のプロバイダとモデルは設定ダイアログの「プロバイダー」タブに `名前 / モデル` として表示し、チャット入力欄の下の段のモデル選択ドロップダウンからもプロバイダ・モデルを切り替えられる（選択肢はオンかつ登録済みのプロバイダごとにグループ化され、設定側のモデルボタンと同期。`Controller::select_provider_model` で両方まとめて更新）。未選択（実プロバイダが無い／オフのみ／Mock のみ）では設定側に「プロバイダが選択されていません。「プロバイダを登録」から追加してください。」を表示し、入力欄の下のモデル選択は非表示、送信時はエラーになる
+- ミニモデル設定の参照先プロバイダがオフの間は、保存された設定は残したまま実質未設定として扱う（タイトル生成は先頭メッセージから、承認判定は手動承認へフォールバック）。オフ中は `title-model-select` / `judge-model-select` の選択肢にも表示されず、オンに戻すと再び選択肢と設定に復帰する。プロバイダ編集・削除で参照が消えた場合は `reconcile_model_settings` が未設定に戻す
+- 送信時: `Controller::active_provider` が選択プロファイル + `selected_model` + `mode` から `ProviderConfig { base_url, api_key, model, agents_md, skills_catalog, prompt_settings, mode, extra_headers }` を作り、`profile.api`（現状 `OpenAICompatible` のみ）に応じて `agent::responses::ResponsesProvider`（OpenAI Compatible = Responses API）を返す。`extra_headers` は `providers::request_headers(profile, active_session)` が作る（OpenCode Go なら `x-opencode-session`）。未選択かつ `mock_available` のときだけ `MockProvider::new(mode)` を返す。オフのプロバイダが選択されている状態は防御的にエラー（「プロバイダはオフになっています: ...」）とし、リクエストを送らない
 - システムプロンプト: `system_prompt::compose` が `DEFAULT_SEGMENTS`（`id` / タイトル / 内容を持つ4つの基本セグメント。`PromptSettings::disabled_defaults` でオン/オフ）→ ユーザーが「システムプロンプト」タブで追加した `PromptSegment { title, content, enabled }` → `AGENTS.md` → `skills_catalog` の順に空行区切りで連結する。設定は `Controller::prompt_settings` に保持し、追加・削除・オン/オフのたびに `system_prompt.json`（`{ "segments": [{ "title", "content", "enabled" }], "disabled_defaults": ["..."] }`）へ保存する。追加はタイトル・内容とも必須で前後空白をトリムし、空入力は無視する。旧形式の文字列配列は内容からタイトルを補った有効セグメントとして読み込む
 - `AGENTS.md`: `active_provider` がワークスペース直下の `AGENTS.md` を毎ターン読み（`Workspace::agents_md`）、20,000 文字で切り詰めて `ProviderConfig::agents_md` に渡す。Responses API の `instructions` の末尾（スキルカタログの前）に `# AGENTS.md` セクションとして追記される（無ければ有効なセグメントのみ）
 - スキルカタログ: `active_provider` が毎ターン `SkillCatalog::discover(home, workspace)` を実行し、`~/.agents/skills` と `<workspace>/.agents/skills` の直下にある `<name>/SKILL.md` を探す。frontmatter の `name`（小文字英数字とハイフン、64 文字以内、フォルダ名と一致）と `description` が有効なものだけを採用し（description は空白をまとめて 1024 文字まで）、同名はワークスペース側を優先、名前順に並べて `<available_skills>` を含む `# Skills` セクションを `ProviderConfig::skills_catalog` として `AGENTS.md` の後に追記する（Action モードのみ）。エージェントは読み取り専用ツール `read_skill(name, path?)` で `SKILL.md`（既定）や同梱ファイルを読む（`path` はスキルフォルダ外に出られず、20,000 文字で切り詰め）
@@ -90,7 +102,7 @@ pub struct ProviderProfile {
 - **自動判断（`Auto`）**: 提案作成時にバックグラウンドで `approval::judge_action` を実行する。判定モデルは設定の「全般」タブで指定した `judge_model`（`ModelChoice { provider, model }`）を使い、プロバイダの OpenAI Compatible（Responses API）・トークン・追加ヘッダーで **Chat モード（ツールなし）** に `approval::judge_prompt` を送る。プロンプトにはファイルパスと変更前後の内容（各 3,000 文字まで切詰め）またはコマンド全文を含め、`low` / `medium` / `high` の1語で答えさせる。返答は `parse_risk` で解析し、`Low` のみ `resolve_proposal(id, true)` で自動承認、`Medium` / `High` は `Pending` のまま手動確認に残す。判定モデル未設定・リクエスト失敗・解析不能・結果到着時に別セッションを表示中・提案が既に処理済みの場合は自動承認せず手動確認にフォールバックする
 - **フルアクセス（`FullAccess`）**: 作成した全提案を `resolve_proposal(id, true)` で即時承認する。ファイルはその場で適用、コマンドは非同期で実行され、提案履歴・承認パイプラインは通常と同じく通る
 - 切替 UI: コンポーザー下段の `approval-policy-select`（トリガー `approval-policy-trigger`）で `手動承認` / `自動判断` / `フルアクセス` を選ぶ。モード切替とモデル選択の間に配置し、切替時に `select_approval_policy` がセッションを保存する
-- 判定モデルは設定の `judge-model-select` で選び、`AppSettings::judge_model` として `settings.json` に保存する。選択肢は「未設定（手動承認へフォールバック）」+ 登録済みプロバイダごとのモデル。プロバイダ編集・削除で参照が消えた場合は `reconcile_model_settings` が未設定に戻す
+- 判定モデルは設定の `judge-model-select` で選び、`AppSettings::judge_model` として `settings.json` に保存する。選択肢は「未設定（手動承認へフォールバック）」+ オンの登録済みプロバイダごとのモデル。プロバイダ編集・削除で参照が消えた場合は `reconcile_model_settings` が未設定に戻す
 
 ## API 仕様
 
@@ -115,7 +127,7 @@ pub struct ProviderProfile {
 
 ## セッションタイトルの生成モデル
 
-- 設定の「全般」タブ（`settings-tab-general`）の `title-model-select` で、登録済みプロバイダ・モデルの中からセッションタイトル生成用のミニモデルを選ぶ（先頭に「使用しない（先頭のメッセージから生成）」。プロバイダごとのグループ表示）
+- 設定の「全般」タブ（`settings-tab-general`）の `title-model-select` で、オンの登録済みプロバイダ・モデルの中からセッションタイトル生成用のミニモデルを選ぶ（先頭に「使用しない（先頭のメッセージから生成）」。プロバイダごとのグループ表示、`title-model-search` で文字絞り込み可）
 - 設定は `Controller::title_model` に保持し、`AppSettings { title_model: Some(ModelChoice { provider, model }), judge_model, auto_compact, send_key, theme_mode }` として `settings.json`（`{ "title_model": { "provider": "...", "model": "..." }, "judge_model": { ... }, "auto_compact": true, "send_key": "enter", "theme_mode": "system" }`、未設定はタイトル・判定とも `null`）に保存する。`Controller::select_title_model` / `select_judge_model` は存在するプロバイダ・モデルだけを受け付け、プロバイダ編集・削除で参照先が消えた場合は `reconcile_model_settings` が未設定に戻す。起動時も存在しない参照は `None` として読み込む
 - セッションの最初のユーザーメッセージ送信時に、`Controller::request_session_title` がバックグラウンドスレッドで `title::generate_title` を呼ぶ。選択プロバイダの `ProviderApi` / `base_url` / `token` と追加ヘッダー（OpenCode Go なら `x-opencode-session`）、指定モデルを使い、`AgentMode::Chat`（ツールなし、スキルカタログなし、デフォルトのチャット用システムプロンプト）で「28文字以内・引用符や末尾の句読点なし・依頼と同じ言語」のタイトルを依頼する
 - 返答は `clean_title` で最初の非空行を取り、`Title:` / `タイトル:` 接頭辞・囲み引用符を除き、空白をまとめて 28 文字に切り詰める。結果は `apply_generated_title` がセッション ID で保存先を探してタイトルを更新し、サイドバー（`sessions` シグナル）とセッションファイルを更新する（別セッション表示中でも正しいセッションに反映）
@@ -162,7 +174,7 @@ nsh run
 
 ## セキュリティ上の注意
 
-- 登録内容（トークンを含む）は `providers.json` に、アプリ設定（タイトル生成モデル・承認判定モデル・テーマ・送信キー・自動圧縮）は `settings.json` に、システムプロンプトのセグメント設定（タイトル・内容・オン/オフ）は `system_prompt.json` に**平文**で保存される（ローカル PC 前提。OS の資格情報ストアは未使用）
+- 登録内容（トークンとオン/オフを含む）は `providers.json` に、アプリ設定（タイトル生成モデル・承認判定モデル・テーマ・送信キー・自動圧縮）は `settings.json` に、システムプロンプトのセグメント設定（タイトル・内容・オン/オフ）は `system_prompt.json` に**平文**で保存される（ローカル PC 前提。OS の資格情報ストアは未使用）
 - トークンはログ・会話・セッションファイル（`sessions/*.json`）には書き出さない
 - 実アプリではプロバイダ未選択が既定（送信時にエラー）。ヘッドレステストのみ Mock が既定（`selected_provider = None` + `mock_available`）なので、環境変数に `OPENAI_API_KEY` があっても Mock 前提の既存テストは影響を受けない
 

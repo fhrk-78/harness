@@ -437,9 +437,18 @@ fn helper_model_key(provider: &str, model: &str) -> String {
 
 fn helper_model_select(ctrl: &Controller, kind: HelperModelKind) -> AnyElement {
 	let profiles = ctrl.profiles.get();
-	let selected = kind.selected(ctrl);
+	let selected = kind.selected(ctrl).filter(|choice| {
+		profiles.iter().any(|profile| {
+			profile.enabled
+				&& profile.name == choice.provider
+				&& profile.models.iter().any(|model| model == &choice.model)
+		})
+	});
 	let mut items = vec![SelectItem::new("", kind.unset_label())];
 	for profile in &profiles {
+		if !profile.enabled {
+			continue;
+		}
 		for model in &profile.models {
 			items.push(
 				SelectItem::new(helper_model_key(&profile.name, model), model.clone())
@@ -463,6 +472,15 @@ fn helper_model_select(ctrl: &Controller, kind: HelperModelKind) -> AnyElement {
 		.items(items)
 		.value(move || Some(selected_value.clone()))
 		.accessibility_label(kind.accessibility_label())
+		.searchable(true)
+		.search_placeholder("モデルを検索")
+		.search_accessibility_label(kind.accessibility_label())
+		.search_test_id(format!("{prefix}-search"))
+		.empty(
+			text("一致するモデルがありません")
+				.text_size(px(12.0))
+				.text_color(move || theme().muted_foreground),
+		)
 		.trigger(
 			view()
 				.test_id(&format!("{prefix}-trigger"))
@@ -828,11 +846,15 @@ fn providers_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 								None,
 								providers::MOCK_NAME,
 								"provider-mock",
+								true,
 							));
 						}
 						for (index, profile) in profiles.iter().enumerate() {
 							let edit_ctrl = ctrl.clone();
 							let edit_name = profile.name.clone();
+							let toggle_ctrl = ctrl.clone();
+							let toggle_name = profile.name.clone();
+							let enabled = profile.enabled;
 							column = column.child(
 								view()
 									.flex_row()
@@ -843,7 +865,13 @@ fn providers_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 										Some(profile.name.clone()),
 										&profile.name,
 										&format!("provider-profile-{index}"),
+										enabled,
 									)))
+									.child(segment_toggle_button(
+										&format!("toggle-provider-{index}"),
+										enabled,
+										move || toggle_ctrl.toggle_provider(&toggle_name),
+									))
 									.child(
 										button()
 											.test_id(&format!("edit-provider-{index}"))
@@ -905,43 +933,95 @@ fn providers_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 						if models.is_empty() {
 							return column;
 						}
-						let selected_model = ctrl.selected_model.get();
 						column = column.child(label(Tabler::Cpu, "モデル"));
-						for (index, model) in models.into_iter().enumerate() {
-							let active = model == selected_model;
-							let model_ctrl = ctrl.clone();
-							let pressed_model = model.clone();
-							column = column.child(
-								button()
-									.test_id(&format!("model-{index}"))
-									.w_full()
-									.flex_row()
-									.items_center()
-									.gap_2()
-									.px_3()
-									.py_2()
-									.rounded_md()
-									.border_1()
-									.border_color(move || theme().border)
-									.bg(move || {
-										if active {
-											theme().primary
-										} else {
-											theme().card
-										}
+						column = column.child(
+							input()
+								.test_id("provider-model-filter-input")
+								.w_full()
+								.placeholder("モデル名で絞り込み…")
+								.value({
+									let ctrl = ctrl.clone();
+									move || ctrl.provider_model_filter.get()
+								})
+								.on_change({
+									let ctrl = ctrl.clone();
+									move |value: &str| {
+										ctrl.provider_model_filter.set(value.to_string())
+									}
+								}),
+						);
+						column = column.child(dynamic({
+							let ctrl = ctrl.clone();
+							move || {
+								let models = ctrl
+									.selected_provider
+									.get()
+									.and_then(|name| {
+										ctrl.profiles
+											.get()
+											.into_iter()
+											.find(|p| p.name == name)
 									})
-									.on_press(move || {
-										model_ctrl.select_model(pressed_model.clone())
-									})
-									.child(text(model).text_size(px(12.0)).text_color(move || {
-										if active {
-											theme().primary_foreground
-										} else {
-											theme().foreground
-										}
-									})),
-							);
-						}
+									.map(|p| p.models)
+									.unwrap_or_default();
+								let selected_model = ctrl.selected_model.get();
+								let filter =
+									ctrl.provider_model_filter.get().trim().to_lowercase();
+								let mut list = view().flex_col().gap_2();
+								let mut shown = 0usize;
+								for (index, model) in models.into_iter().enumerate() {
+									if !filter.is_empty()
+										&& !model.to_lowercase().contains(&filter)
+									{
+										continue;
+									}
+									shown += 1;
+									let active = model == selected_model;
+									let model_ctrl = ctrl.clone();
+									let pressed_model = model.clone();
+									list = list.child(
+										button()
+											.test_id(&format!("model-{index}"))
+											.w_full()
+											.flex_row()
+											.items_center()
+											.gap_2()
+											.px_3()
+											.py_2()
+											.rounded_md()
+											.border_1()
+											.border_color(move || theme().border)
+											.bg(move || {
+												if active {
+													theme().primary
+												} else {
+													theme().card
+												}
+											})
+											.on_press(move || {
+												model_ctrl.select_model(pressed_model.clone())
+											})
+											.child(text(model).text_size(px(12.0)).text_color(
+												move || {
+													if active {
+														theme().primary_foreground
+													} else {
+														theme().foreground
+													}
+												},
+											)),
+									);
+								}
+								if shown == 0 {
+									list = list.child(
+										text("一致するモデルがありません")
+											.text_size(px(12.0))
+											.text_color(move || theme().muted_foreground),
+									);
+								}
+								list
+							}
+						}));
 						column
 					}
 				})),
@@ -973,6 +1053,7 @@ fn provider_button(
 	name: Option<String>,
 	label: &str,
 	test_id: &str,
+	enabled: bool,
 ) -> impl IntoElement {
 	let ctrl = ctrl.clone();
 	let selection_for_bg = name.clone();
@@ -993,8 +1074,10 @@ fn provider_button(
 		.bg(move || {
 			if ctrl.selected_provider.get() == selection_for_bg {
 				theme().primary
-			} else {
+			} else if enabled {
 				theme().card
+			} else {
+				theme().muted
 			}
 		})
 		.on_press({
@@ -1004,8 +1087,10 @@ fn provider_button(
 		.child(icon_label(glyph, label, move || {
 			if ctrl.selected_provider.get() == selection_for_color {
 				theme().primary_foreground
-			} else {
+			} else if enabled {
 				theme().foreground
+			} else {
+				theme().muted_foreground
 			}
 		}))
 }

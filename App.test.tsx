@@ -387,7 +387,18 @@ test("offers provider presets that fill the name and base URL", async () => {
 
   // The dropdown lists every preset.
   await app.press("id:provider-preset-trigger");
-  for (const label of ["OpenAI", "OpenCode", "OpenCode Go", "Ollama", "カスタム"]) {
+  for (const label of [
+    "OpenAI",
+    "OpenCode",
+    "OpenCode Go",
+    "Ollama",
+    "xAI",
+    "Groq",
+    "Qwen",
+    "OpenRouter",
+    "Vercel AI Gateway",
+    "カスタム",
+  ]) {
     await app.waitFor(`role:option[${label}]`);
   }
   await app.press("role:option[OpenAI]");
@@ -415,6 +426,20 @@ test("offers provider presets that fill the name and base URL", async () => {
   await app.press("role:option[Ollama]");
   await app.waitUntil(() => app.value("id:provider-name-input") === "Ollama");
   expect(app.value("id:provider-base-url-input")).toBe("http://localhost:11434/v1");
+
+  for (const [label, baseUrl] of [
+    ["xAI", "https://api.x.ai/v1"],
+    ["Groq", "https://api.groq.com/openai/v1"],
+    ["Qwen", "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"],
+    ["OpenRouter", "https://openrouter.ai/api/v1"],
+    ["Vercel AI Gateway", "https://ai-gateway.vercel.sh/v1"],
+  ]) {
+    await app.press("id:provider-preset-trigger");
+    await app.waitFor(`role:option[${label}]`);
+    await app.press(`role:option[${label}]`);
+    await app.waitUntil(() => app.value("id:provider-name-input") === label);
+    expect(app.value("id:provider-base-url-input")).toBe(baseUrl);
+  }
 
   await app.press("id:provider-preset-trigger");
   await app.waitFor("role:option[カスタム]");
@@ -546,6 +571,199 @@ test("changes the model below the message input with provider groups", async () 
   await app.waitFor("id:settings-dialog");
   await app.press("id:settings-tab-providers");
   await app.waitUntil(() => app.texts().some((t) => t.includes("Chat Model / model-a")));
+});
+
+test("toggles registered providers on and off", async () => {
+  const app = await open(".", WINDOW);
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-providers");
+  await app.waitFor("id:provider-mock");
+
+  // Register two providers; the second one ends up selected.
+  for (const [name, models] of [
+    ["Alpha", "alpha-1, alpha-2"],
+    ["Beta", "beta-1"],
+  ]) {
+    await app.press("id:open-register-dialog");
+    await app.waitFor("id:provider-name-input");
+    await app.type("id:provider-name-input", name);
+    await app.type("id:provider-base-url-input", "https://api.example.com/v1");
+    await app.type("id:provider-models-input", models);
+    await app.press("id:register-provider");
+    await app.waitUntil(() => !app.shows("id:provider-name-input"));
+  }
+  await app.waitFor("id:toggle-provider-0");
+  await app.waitFor("id:toggle-provider-1");
+  await app.waitUntil(() => app.texts().some((t) => t.includes("Beta / beta-1")));
+
+  // Turning the selected provider off clears the selection (Mock in
+  // headless tests) and removes it from the chat model selector.
+  await app.press("id:toggle-provider-1");
+  await app.waitUntil(() =>
+    app.texts().some((t) => t.includes("テスト・デモ用の応答を返します")),
+  );
+  await app.press("id:close-settings-dialog");
+  await app.waitUntil(() => !app.shows("id:settings-dialog"));
+  await app.waitFor("id:chat-model-select");
+  expect(app.texts()).toContain("モデルを選択");
+  await app.press("id:chat-model-trigger");
+  await app.waitFor("text:alpha-1");
+  expect(app.shows("text:beta-1")).toBe(false);
+  await app.press("text:alpha-1");
+  await app.waitUntil(() => app.texts().some((t) => t === "Alpha / alpha-1"));
+
+  // The disabled provider is also absent from the mini-model selectors.
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.waitFor("id:title-model-trigger");
+  await app.press("id:title-model-trigger");
+  await app.waitFor("text:alpha-2");
+  expect(app.shows("text:beta-1")).toBe(false);
+  await app.press("text:alpha-2");
+  await app.waitUntil(() => app.texts().some((t) => t.includes("Alpha / alpha-2")));
+
+  // Re-enabling Beta makes it selectable again without changing the
+  // current selection.
+  await app.press("id:settings-tab-providers");
+  await app.waitFor("id:toggle-provider-1");
+  expect(app.texts().some((t) => t.includes("Alpha / alpha-1"))).toBe(true);
+  await app.press("id:toggle-provider-1");
+  await app.press("id:close-settings-dialog");
+  await app.waitUntil(() => !app.shows("id:settings-dialog"));
+  await app.press("id:chat-model-trigger");
+  await app.waitFor("text:beta-1");
+  await app.press("text:beta-1");
+  await app.waitUntil(() => app.texts().some((t) => t === "Beta / beta-1"));
+
+  // Turning off a non-selected provider keeps the current selection and
+  // removes that provider's models from the selector.
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-providers");
+  await app.waitFor("id:toggle-provider-0");
+  await app.press("id:toggle-provider-0");
+  await app.waitUntil(() => app.texts().some((t) => t.includes("Beta / beta-1")));
+  await app.press("id:close-settings-dialog");
+  await app.waitUntil(() => !app.shows("id:settings-dialog"));
+  await app.press("id:chat-model-trigger");
+  await app.waitFor("text:beta-1");
+  expect(app.shows("text:alpha-1")).toBe(false);
+  await app.press("text:beta-1");
+  await app.waitUntil(() => app.texts().some((t) => t === "Beta / beta-1"));
+
+  // Disabling the selected provider when no enabled provider is left hides
+  // the model selector again; re-enabling Alpha restores it.
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-providers");
+  await app.waitFor("id:toggle-provider-1");
+  await app.press("id:toggle-provider-1");
+  await app.waitUntil(() =>
+    app.texts().some((t) => t.includes("テスト・デモ用の応答を返します")),
+  );
+  await app.press("id:close-settings-dialog");
+  await app.waitUntil(() => !app.shows("id:settings-dialog"));
+  expect(app.shows("id:chat-model-select")).toBe(false);
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-providers");
+  await app.waitFor("id:toggle-provider-0");
+  await app.press("id:toggle-provider-0");
+  await app.press("id:close-settings-dialog");
+  await app.waitUntil(() => !app.shows("id:settings-dialog"));
+  await app.waitFor("id:chat-model-select");
+  await app.press("id:chat-model-trigger");
+  await app.waitFor("text:alpha-1");
+  expect(app.shows("text:beta-1")).toBe(false);
+});
+
+test("filters model choices by text in chat and settings", async () => {
+  const app = await open(".", WINDOW);
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-providers");
+  await app.waitFor("id:provider-mock");
+
+  for (const [name, models] of [
+    ["Picker", "alpha-one, alpha-two, beta-one"],
+    ["Other", "delta-one"],
+  ]) {
+    await app.press("id:open-register-dialog");
+    await app.waitFor("id:provider-name-input");
+    await app.type("id:provider-name-input", name);
+    await app.type("id:provider-base-url-input", "https://api.example.com/v1");
+    await app.type("id:provider-models-input", models);
+    await app.press("id:register-provider");
+    await app.waitUntil(() => !app.shows("id:provider-name-input"));
+  }
+  await app.press("id:close-settings-dialog");
+  await app.waitUntil(() => !app.shows("id:settings-dialog"));
+
+  // Chat model selector: typing filters the grouped model list.
+  await app.waitFor("id:chat-model-select");
+  await app.press("id:chat-model-trigger");
+  await app.waitFor("id:chat-model-search");
+  await app.waitFor("text:alpha-one");
+  expect(app.texts()).toContain("Other");
+  await app.type("id:chat-model-search", "beta");
+  await app.waitUntil(() => !app.shows("text:alpha-one"));
+  expect(app.shows("text:beta-one")).toBe(true);
+  expect(app.shows("text:delta-one")).toBe(false);
+  await app.press("text:beta-one");
+  await app.waitUntil(() => app.texts().some((t) => t === "Picker / beta-one"));
+
+  // The query resets on each opening; a non-matching query shows the empty
+  // message and Escape closes the list.
+  await app.press("id:chat-model-trigger");
+  await app.waitFor("id:chat-model-search");
+  await app.waitFor("text:alpha-one");
+  await app.type("id:chat-model-search", "zzz");
+  await app.waitFor("text:一致するモデルがありません");
+  expect(app.shows("text:alpha-one")).toBe(false);
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("id:chat-model-search"));
+
+  // Settings general tab: the title and judge mini-model selectors also
+  // filter by text.
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.waitFor("id:title-model-trigger");
+  await app.press("id:title-model-trigger");
+  await app.waitFor("id:title-model-search");
+  await app.waitFor("text:beta-one");
+  await app.type("id:title-model-search", "alpha");
+  await app.waitUntil(() => !app.shows("text:beta-one"));
+  expect(app.shows("text:alpha-one")).toBe(true);
+  expect(app.shows("text:alpha-two")).toBe(true);
+  expect(app.shows("text:delta-one")).toBe(false);
+  await app.press("text:alpha-two");
+  await app.waitUntil(() => app.texts().some((t) => t.includes("Picker / alpha-two")));
+
+  await app.press("id:judge-model-trigger");
+  await app.waitFor("id:judge-model-search");
+  await app.waitFor("text:delta-one");
+  await app.type("id:judge-model-search", "delta");
+  await app.waitUntil(() => !app.shows("text:alpha-one"));
+  await app.press("text:delta-one");
+  await app.waitUntil(() => app.texts().some((t) => t.includes("Other / delta-one")));
+
+  // Providers tab: the model list filters by text while keeping each
+  // model's original index for selection.
+  await app.press("id:settings-tab-providers");
+  await app.waitFor("id:provider-model-filter-input");
+  await app.waitUntil(() => app.texts().some((t) => t.includes("Picker / beta-one")));
+  await app.type("id:provider-model-filter-input", "alpha");
+  expect(app.value("id:provider-model-filter-input")).toBe("alpha");
+  await app.waitUntil(() => !app.shows("text:beta-one"));
+  expect(app.shows("text:alpha-one")).toBe(true);
+  expect(app.shows("text:alpha-two")).toBe(true);
+  await app.press("id:model-0");
+  await app.waitUntil(() => app.texts().some((t) => t.includes("Picker / alpha-one")));
+  await app.clear("id:provider-model-filter-input");
+  await app.waitFor("text:beta-one");
+  await app.type("id:provider-model-filter-input", "zzz");
+  await app.waitFor("text:一致するモデルがありません");
 });
 
 test("switches between Action and Chat modes next to the model selector", async () => {

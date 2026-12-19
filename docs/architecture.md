@@ -27,7 +27,7 @@ src/
   title.rs              # セッションタイトル生成用ミニモデルの呼び出し（Chat モード・ツールなし）とタイトルの整形（NSH 非依存）
   approval.rs           # 自動判断用のリスク判定プロンプト・リスクレベル解析・判定モデル呼び出し（Chat モード・ツールなし、NSH 非依存）
   context.rs            # コンテキスト使用量の文字数ベース概算（トークン推定・128k 基準の割合・自動圧縮しきい値、NSH 非依存）
-  providers.rs          # ProviderProfile / ProviderPreset / ProviderApi の登録・検証・providers.json 保存、環境変数シード、OpenCode Go のセッションヘッダー生成（NSH 非依存）
+  providers.rs          # ProviderProfile / ProviderPreset（プリセット・オン/オフ含む）/ ProviderApi の登録・検証・providers.json 保存、環境変数シード、OpenCode Go のセッションヘッダー生成（NSH 非依存）
   skills.rs             # ~/.agents/skills とワークスペースの .agents/skills の探索・frontmatter 解析・カタログ生成・read_skill 用の読み込み（NSH 非依存）
   system_prompt.rs      # 基本セグメント（オン/オフ可）+ タイトル・内容付きユーザーセグメント + AGENTS.md + スキルカタログの連結、system_prompt.json の保存（NSH 非依存）
   workspace.rs          # パス検証、読み書き、ChangeProposal、適用・競合検出、コマンド実行（NSH 非依存）
@@ -43,7 +43,7 @@ AGENTS.md               # エージェント向けの入口（読むべき docs 
 - `ui/controller.rs` は状態とアクションだけを持ち、NSH のウィジェット（`button` / `input` / `diff_view` など）は描画しない。各 view モジュールは `Controller` のシグナルを読み、`pub(super)` のアクションメソッドを呼ぶ
 - `Controller` のフィールドと UI から使うメソッドは `pub(super)`（`ui` サブツリー内で共有）、`Controller::new` と `ui::shell` は `pub(crate)`（`lib.rs` から利用）
 - UI（`src/ui/`）は `Controller` 経由で状態を更新し、プロバイダ固有の型を持ち込まない
-- OpenAI 互換のプロバイダは UI から登録する `ProviderProfile` で増やせる。API の種類は `ProviderApi`（現状 `OpenAICompatible` のみ = Responses API に統一）で、プリセットは `ProviderPreset`（OpenAI / OpenCode / OpenCode Go / Ollama / Custom）。別種のバックエンドを足す場合は `AgentProvider` trait を実装し、`Controller::active_provider` と `ProviderApi` の分岐に追加する（`build_provider` / `ProviderKind` は廃止済み）
+- OpenAI 互換のプロバイダは UI から登録する `ProviderProfile` で増やせる。API の種類は `ProviderApi`（現状 `OpenAICompatible` のみ = Responses API に統一）で、プリセットは `ProviderPreset`（OpenAI / OpenCode / OpenCode Go / Ollama / xAI / Groq / Qwen / OpenRouter / Vercel AI Gateway / Custom）。`ProviderProfile::enabled` がオフのプロバイダは選択肢・補助モデル・送信から除外する（`Controller::toggle_provider` で切替、`providers.json` に保存、旧ファイルはオン扱い）。別種のバックエンドを足す場合は `AgentProvider` trait を実装し、`Controller::active_provider` と `ProviderApi` の分岐に追加する（`build_provider` / `ProviderKind` は廃止済み）
 
 ## ブランディング
 

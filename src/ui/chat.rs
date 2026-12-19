@@ -409,6 +409,9 @@ fn model_selector(ctrl: &Controller) -> AnyElement {
 	let mut items = Vec::new();
 	let mut options_width: f32 = 0.0;
 	for profile in &profiles {
+		if !profile.enabled {
+			continue;
+		}
 		options_width = options_width.max(text_width(&profile.name, 11.0) + 32.0);
 		for model in &profile.models {
 			options_width = options_width.max(text_width(model, 12.0) + 40.0);
@@ -437,6 +440,15 @@ fn model_selector(ctrl: &Controller) -> AnyElement {
 			}
 		})
 		.accessibility_label("モデル")
+		.searchable(true)
+		.search_placeholder("モデルを検索")
+		.search_accessibility_label("モデルを検索")
+		.search_test_id("chat-model-search")
+		.empty(
+			text("一致するモデルがありません")
+				.text_size(px(12.0))
+				.text_color(move || theme().muted_foreground),
+		)
 		.trigger(
 			view()
 				.test_id("chat-model-trigger")

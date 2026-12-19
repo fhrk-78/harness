@@ -70,6 +70,16 @@ pub enum ProviderPreset {
 	OpenCodeGo,
 	#[serde(rename = "ollama")]
 	Ollama,
+	#[serde(rename = "xai")]
+	Xai,
+	#[serde(rename = "groq")]
+	Groq,
+	#[serde(rename = "qwen")]
+	Qwen,
+	#[serde(rename = "openrouter")]
+	OpenRouter,
+	#[serde(rename = "vercel-ai-gateway")]
+	VercelAiGateway,
 	#[default]
 	#[serde(rename = "custom")]
 	Custom,
@@ -82,6 +92,11 @@ impl ProviderPreset {
 		ProviderPreset::OpenCode,
 		ProviderPreset::OpenCodeGo,
 		ProviderPreset::Ollama,
+		ProviderPreset::Xai,
+		ProviderPreset::Groq,
+		ProviderPreset::Qwen,
+		ProviderPreset::OpenRouter,
+		ProviderPreset::VercelAiGateway,
 		ProviderPreset::Custom,
 	];
 
@@ -92,6 +107,11 @@ impl ProviderPreset {
 			ProviderPreset::OpenCode => "OpenCode",
 			ProviderPreset::OpenCodeGo => "OpenCode Go",
 			ProviderPreset::Ollama => "Ollama",
+			ProviderPreset::Xai => "xAI",
+			ProviderPreset::Groq => "Groq",
+			ProviderPreset::Qwen => "Qwen",
+			ProviderPreset::OpenRouter => "OpenRouter",
+			ProviderPreset::VercelAiGateway => "Vercel AI Gateway",
 			ProviderPreset::Custom => "カスタム",
 		}
 	}
@@ -111,6 +131,11 @@ impl ProviderPreset {
 			ProviderPreset::OpenCode => "http://opencode.ai/inference/openai/v1",
 			ProviderPreset::OpenCodeGo => "https://opencode.ai/inference/go/openai/v1",
 			ProviderPreset::Ollama => "http://localhost:11434/v1",
+			ProviderPreset::Xai => "https://api.x.ai/v1",
+			ProviderPreset::Groq => "https://api.groq.com/openai/v1",
+			ProviderPreset::Qwen => "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+			ProviderPreset::OpenRouter => "https://openrouter.ai/api/v1",
+			ProviderPreset::VercelAiGateway => "https://ai-gateway.vercel.sh/v1",
 			ProviderPreset::Custom => "",
 		}
 	}
@@ -122,6 +147,11 @@ impl ProviderPreset {
 			ProviderPreset::OpenCode => "opencode",
 			ProviderPreset::OpenCodeGo => "opencode-go",
 			ProviderPreset::Ollama => "ollama",
+			ProviderPreset::Xai => "xai",
+			ProviderPreset::Groq => "groq",
+			ProviderPreset::Qwen => "qwen",
+			ProviderPreset::OpenRouter => "openrouter",
+			ProviderPreset::VercelAiGateway => "vercel-ai-gateway",
 			ProviderPreset::Custom => "custom",
 		}
 	}
@@ -161,6 +191,15 @@ pub struct ProviderProfile {
 	/// Custom. OpenCode Go needs its session header on every request.
 	#[serde(default)]
 	pub preset: ProviderPreset,
+	/// Whether the provider is enabled for selection and requests. Old
+	/// `providers.json` files without it load as enabled.
+	#[serde(default = "default_enabled")]
+	pub enabled: bool,
+}
+
+/// Serde default for `ProviderProfile::enabled` (old files have none).
+fn default_enabled() -> bool {
+	true
 }
 
 impl ProviderProfile {
@@ -222,6 +261,7 @@ pub fn profile_from_form(
 		models,
 		api,
 		preset,
+		enabled: true,
 	})
 }
 
@@ -265,6 +305,7 @@ pub fn seed_from_env() -> Vec<ProviderProfile> {
 		models: vec![env("OPENAI_MODEL").unwrap_or_else(|| "gpt-4o-mini".into())],
 		api: ProviderApi::OpenAICompatible,
 		preset: ProviderPreset::Custom,
+		enabled: true,
 	}]
 }
 
@@ -371,6 +412,7 @@ mod tests {
 		assert_eq!(profile.models, vec!["m1", "m2"]);
 		assert_eq!(profile.api, ProviderApi::OpenAICompatible);
 		assert_eq!(profile.preset, ProviderPreset::Custom);
+		assert!(profile.enabled);
 
 		let preset_profile = profile_from_form(
 			"Ollama",
@@ -520,10 +562,36 @@ mod tests {
 			ProviderPreset::Ollama.base_url(),
 			"http://localhost:11434/v1"
 		);
+		assert_eq!(ProviderPreset::Xai.label(), "xAI");
+		assert_eq!(ProviderPreset::Xai.name(), "xAI");
+		assert_eq!(ProviderPreset::Xai.base_url(), "https://api.x.ai/v1");
+		assert_eq!(ProviderPreset::Groq.label(), "Groq");
+		assert_eq!(
+			ProviderPreset::Groq.base_url(),
+			"https://api.groq.com/openai/v1"
+		);
+		assert_eq!(ProviderPreset::Qwen.label(), "Qwen");
+		assert_eq!(
+			ProviderPreset::Qwen.base_url(),
+			"https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
+		);
+		assert_eq!(ProviderPreset::OpenRouter.label(), "OpenRouter");
+		assert_eq!(
+			ProviderPreset::OpenRouter.base_url(),
+			"https://openrouter.ai/api/v1"
+		);
+		assert_eq!(
+			ProviderPreset::VercelAiGateway.label(),
+			"Vercel AI Gateway"
+		);
+		assert_eq!(
+			ProviderPreset::VercelAiGateway.base_url(),
+			"https://ai-gateway.vercel.sh/v1"
+		);
 		assert_eq!(ProviderPreset::Custom.label(), "カスタム");
 		assert_eq!(ProviderPreset::Custom.name(), "");
 		assert_eq!(ProviderPreset::Custom.base_url(), "");
-		assert_eq!(ProviderPreset::ALL.len(), 5);
+		assert_eq!(ProviderPreset::ALL.len(), 10);
 		for preset in ProviderPreset::ALL {
 			assert_eq!(ProviderPreset::from_key(preset.key()), Some(*preset));
 		}
@@ -531,6 +599,7 @@ mod tests {
 		assert!(ProviderPreset::OpenCodeGo.requires_opencode_session());
 		assert!(!ProviderPreset::OpenCode.requires_opencode_session());
 		assert!(!ProviderPreset::OpenAI.requires_opencode_session());
+		assert!(!ProviderPreset::VercelAiGateway.requires_opencode_session());
 
 		assert_eq!(ProviderApi::OpenAICompatible.label(), "OpenAI Compatible");
 		assert_eq!(ProviderApi::ALL, &[ProviderApi::OpenAICompatible]);
@@ -586,7 +655,7 @@ mod tests {
 	fn round_trips_profiles() {
 		let dir = temp_dir("roundtrip");
 		assert!(load(&dir).is_empty());
-		let profiles = vec![
+		let mut profiles = vec![
 			profile_from_form(
 				"OpenAI",
 				"https://api.openai.com/v1",
@@ -606,10 +675,14 @@ mod tests {
 			)
 			.unwrap(),
 		];
+		profiles[1].enabled = false;
 		save(&dir, &profiles).unwrap();
-		assert_eq!(load(&dir), profiles);
-		// Old files without `api`/`preset`, and old API flavor values, load
-		// as OpenAI Compatible + Custom.
+		let loaded = load(&dir);
+		assert_eq!(loaded, profiles);
+		assert!(loaded[0].enabled);
+		assert!(!loaded[1].enabled);
+		// Old files without `api`/`preset`/`enabled`, and old API flavor
+		// values, load as OpenAI Compatible + Custom + enabled.
 		std::fs::write(
 			path(&dir),
 			r#"[
@@ -624,6 +697,7 @@ mod tests {
 		for profile in &old {
 			assert_eq!(profile.api, ProviderApi::OpenAICompatible);
 			assert_eq!(profile.preset, ProviderPreset::Custom);
+			assert!(profile.enabled);
 		}
 		std::fs::write(path(&dir), "not json").unwrap();
 		assert!(load(&dir).is_empty());
