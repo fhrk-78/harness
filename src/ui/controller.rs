@@ -16,7 +16,7 @@ use crate::agent::{
 use crate::approval::{self, RiskLevel};
 use crate::compact;
 use crate::context;
-use crate::providers::{self, ApiFlavor, ProviderProfile};
+use crate::providers::{self, ProviderApi, ProviderPreset, ProviderProfile};
 use crate::session::{self, SessionData, SessionMeta};
 use crate::settings::{self, AppSettings, ModelChoice};
 use crate::skills::SkillCatalog;
@@ -75,7 +75,8 @@ pub(crate) struct Controller {
 	pub(super) editing_provider: Signal<Option<String>>,
 	/// The provider profile awaiting delete confirmation.
 	pub(super) confirm_delete: Signal<Option<String>>,
-	pub(super) new_api: Signal<ApiFlavor>,
+	pub(super) new_api: Signal<ProviderApi>,
+	pub(super) new_preset: Signal<ProviderPreset>,
 	pub(super) new_name: Signal<String>,
 	pub(super) new_base_url: Signal<String>,
 	pub(super) new_token: Signal<String>,
@@ -162,7 +163,8 @@ impl Controller {
 			fetching_models: signal(false),
 			editing_provider: signal(None),
 			confirm_delete: signal(None),
-			new_api: signal(ApiFlavor::ChatCompletions),
+			new_api: signal(ProviderApi::OpenAICompatible),
+			new_preset: signal(ProviderPreset::Custom),
 			new_name: signal(String::new()),
 			new_base_url: signal(String::new()),
 			new_token: signal(String::new()),
@@ -482,11 +484,23 @@ impl Controller {
 
 	/// Clears the provider registration form to a default new profile.
 	fn clear_provider_form(&self) {
+		self.new_preset.set(ProviderPreset::Custom);
 		self.new_name.set(String::new());
 		self.new_base_url.set(String::new());
 		self.new_token.set(String::new());
 		self.new_models.set(String::new());
-		self.new_api.set(ApiFlavor::ChatCompletions);
+		self.new_api.set(ProviderApi::OpenAICompatible);
+	}
+
+	/// Applies a provider preset to the registration form: fills the name
+	/// and base URL (Custom leaves them blank) and remembers the preset.
+	pub(super) fn select_provider_preset(&self, preset: ProviderPreset) {
+		batch(|| {
+			self.new_preset.set(preset);
+			self.new_name.set(preset.name().to_string());
+			self.new_base_url.set(preset.base_url().to_string());
+			self.error.set(None);
+		});
 	}
 
 	/// Opens the settings dialog on its first tab (全般).
@@ -588,6 +602,7 @@ impl Controller {
 			self.new_token.set(profile.token.clone());
 			self.new_models.set(profile.models.join(", "));
 			self.new_api.set(profile.api);
+			self.new_preset.set(profile.preset);
 			self.error.set(None);
 		});
 		self.show_register.set(true);
@@ -667,11 +682,13 @@ impl Controller {
 			return;
 		}
 		let token = self.new_token.get_untracked();
+		let session = self.active_session.get_untracked();
+		let headers = providers::preset_headers(self.new_preset.get_untracked(), session.as_deref());
 		self.fetching_models.set(true);
 		self.error.set(None);
 		let (tx, rx) = tokio::sync::oneshot::channel();
 		std::thread::spawn(move || {
-			let result = agent::openai::fetch_models(&base_url, &token);
+			let result = agent::openai::fetch_models(&base_url, &token, &headers);
 			let _ = tx.send(result);
 		});
 		let ctrl = self.clone();
@@ -722,7 +739,8 @@ impl Controller {
 		let token = self.new_token.get_untracked();
 		let models = self.new_models.get_untracked();
 		let api = self.new_api.get_untracked();
-		match providers::profile_from_form(&name, &base_url, &token, &models, api) {
+		let preset = self.new_preset.get_untracked();
+		match providers::profile_from_form(&name, &base_url, &token, &models, api, preset) {
 			Ok(profile) => {
 				let editing = self.editing_provider.get_untracked();
 				let mut list = self.profiles.get_untracked();
@@ -781,11 +799,20 @@ impl Controller {
 		}
 	}
 
-	/// The API flavour, endpoint, token and model of the selected provider
-	/// for a one-shot helper request (`None`: the headless-test Mock).
+	/// The API kind, endpoint, token, model and extra headers of the selected
+	/// provider for a one-shot helper request (`None`: the headless-test Mock).
 	fn active_helper_endpoint(
 		&self,
-	) -> Result<Option<(ApiFlavor, String, String, String)>, String> {
+	) -> Result<
+		Option<(
+			ProviderApi,
+			String,
+			String,
+			String,
+			Vec<(String, String)>,
+		)>,
+		String,
+	> {
 		match self.selected_provider.get_untracked() {
 			None if self.mock_available => Ok(None),
 			None => Err(
@@ -799,11 +826,14 @@ impl Controller {
 					.find(|p| p.name == name)
 					.ok_or_else(|| format!("プロバイダが見つかりません: {name}"))?;
 				let model = profile.resolve_model(&self.selected_model.get_untracked());
+				let session = self.active_session.get_untracked();
+				let headers = providers::request_headers(profile, session.as_deref());
 				Ok(Some((
 					profile.api,
 					profile.base_url.clone(),
 					profile.token.clone(),
 					model,
+					headers,
 				)))
 			}
 		}
@@ -844,6 +874,8 @@ impl Controller {
 					workspace.as_ref().map(Workspace::root),
 				);
 				let skills_catalog = skills.prompt_section();
+				let session = self.active_session.get_untracked();
+				let extra_headers = providers::request_headers(profile, session.as_deref());
 				let config = ProviderConfig {
 					base_url: profile.base_url.clone(),
 					api_key: profile.token.clone(),
@@ -852,12 +884,10 @@ impl Controller {
 					skills_catalog,
 					prompt_settings: self.prompt_settings.get_untracked(),
 					mode,
+					extra_headers,
 				};
 				let provider: Box<dyn AgentProvider> = match profile.api {
-					ApiFlavor::ChatCompletions => {
-						Box::new(agent::openai::OpenAiProvider::new(config))
-					}
-					ApiFlavor::Responses => {
+					ProviderApi::OpenAICompatible => {
 						Box::new(agent::responses::ResponsesProvider::new(config))
 					}
 				};
@@ -960,8 +990,8 @@ impl Controller {
 		std::thread::spawn(move || {
 			let result = match endpoint {
 				None => Ok(compact::MOCK_SUMMARY.to_string()),
-				Some((api, base_url, api_key, model)) => {
-					compact::summarize(api, &base_url, &api_key, &model, &messages)
+				Some((api, base_url, api_key, model, headers)) => {
+					compact::summarize(api, &base_url, &api_key, &model, &headers, &messages)
 				}
 			};
 			let _ = tx.send(result);
@@ -1188,10 +1218,18 @@ impl Controller {
 		let api = profile.api;
 		let base_url = profile.base_url.clone();
 		let api_key = profile.token.clone();
+		let extra_headers = providers::request_headers(profile, Some(session_id.as_str()));
 		let model = selection.model;
 		let (tx, rx) = tokio::sync::oneshot::channel();
 		std::thread::spawn(move || {
-			let result = title::generate_title(api, &base_url, &api_key, &model, &user_text);
+			let result = title::generate_title(
+				api,
+				&base_url,
+				&api_key,
+				&model,
+				&extra_headers,
+				&user_text,
+			);
 			let _ = tx.send(result);
 		});
 		let ctrl = self.clone();
@@ -1596,13 +1634,20 @@ impl Controller {
 		let api = profile.api;
 		let base_url = profile.base_url.clone();
 		let api_key = profile.token.clone();
+		let extra_headers = providers::request_headers(profile, Some(session_id.as_str()));
 		let model = selection.model;
 		let proposal_id = proposal.id;
 		let proposal_for_judge = proposal.clone();
 		let (tx, rx) = tokio::sync::oneshot::channel();
 		std::thread::spawn(move || {
-			let result =
-				approval::judge_action(api, &base_url, &api_key, &model, &proposal_for_judge);
+			let result = approval::judge_action(
+				api,
+				&base_url,
+				&api_key,
+				&model,
+				&extra_headers,
+				&proposal_for_judge,
+			);
 			let _ = tx.send(result);
 		});
 		let ctrl = self.clone();

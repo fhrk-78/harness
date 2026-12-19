@@ -162,4 +162,7 @@ pub struct ProviderConfig {
 	pub prompt_settings: crate::system_prompt::PromptSettings,
 	/// Whether this turn runs with tools (Action) or plain chat (Chat).
 	pub mode: AgentMode,
+	/// Extra HTTP headers sent with the request (e.g. OpenCode Go's
+	/// `x-opencode-session`).
+	pub extra_headers: Vec<(String, String)>,
 }

@@ -1,41 +1,127 @@
 //! The provider registration/edit dialog and the delete confirmation dialog.
 
-use nsh_base::{button, input, theme};
+use nsh_base::{SelectEntry, SelectItem, button, input, select, theme};
 use nsh_core::prelude::*;
-use nsh_icon_tabler::{Icon, Tabler, icon, labeled_icon};
+use nsh_icon_tabler::{Tabler, icon, labeled_icon};
 
-use crate::providers::ApiFlavor;
+use crate::providers::{ProviderApi, ProviderPreset};
 
 use super::controller::Controller;
 use super::widgets::{field_caption, icon_label, modal_frame};
 
-/// A selectable API flavor button in the registration form.
-fn api_option(ctrl: &Controller, api: ApiFlavor, test_id: &str, glyph: Icon) -> impl IntoElement {
-	let bg_ctrl = ctrl.clone();
-	let press_ctrl = ctrl.clone();
-	let color_ctrl = ctrl.clone();
-	button()
-		.test_id(test_id)
-		.px_3()
-		.py_2()
-		.rounded_md()
-		.border_1()
-		.border_color(move || theme().border)
-		.bg(move || {
-			if bg_ctrl.new_api.get() == api {
-				theme().primary
-			} else {
-				theme().card
+/// The provider preset dropdown: choosing one fills the name and base URL.
+fn preset_select(ctrl: &Controller) -> AnyElement {
+	let items: Vec<SelectItem> = ProviderPreset::ALL
+		.iter()
+		.map(|preset| SelectItem::new(preset.key(), preset.label()))
+		.collect();
+	let value_ctrl = ctrl.clone();
+	let trigger_ctrl = ctrl.clone();
+	let change_ctrl = ctrl.clone();
+	select()
+		.test_id("provider-preset-select")
+		.items(items)
+		.value(move || Some(SharedString::from(value_ctrl.new_preset.get().key())))
+		.accessibility_label("プロバイダ")
+		.trigger(
+			view()
+				.test_id("provider-preset-trigger")
+				.w_full()
+				.flex_row()
+				.items_center()
+				.gap_2()
+				.px_3()
+				.py_2()
+				.rounded_md()
+				.border_1()
+				.border_color(move || theme().border)
+				.bg(move || theme().card)
+				.text_color(move || theme().foreground)
+				.child(icon(Tabler::Plug).size(px(14.0)))
+				.child(
+					text(move || trigger_ctrl.new_preset.get().label())
+						.text_size(px(12.0))
+						.number_of_lines(1),
+				)
+				.child(icon(Tabler::ChevronDown).size(px(14.0))),
+		)
+		.render_item(|entry: &SelectEntry| text(entry.title.clone()))
+		.popup_style(|style| {
+			style
+				.bg(move || theme().popover)
+				.text_color(move || theme().popover_foreground)
+				.border_1()
+				.border_color(move || theme().border)
+				.rounded_md()
+				.p_1()
+		})
+		.on_change(move |value: &Option<SharedString>| {
+			if let Some(value) = value
+				&& let Some(preset) = ProviderPreset::from_key(value)
+			{
+				change_ctrl.select_provider_preset(preset);
 			}
 		})
-		.on_press(move || press_ctrl.new_api.set(api))
-		.child(icon_label(glyph, api.label(), move || {
-			if color_ctrl.new_api.get() == api {
-				theme().primary_foreground
-			} else {
-				theme().foreground
+		.w_full()
+		.into_element()
+}
+
+/// The API kind dropdown. Only OpenAI Compatible is available for now;
+/// future API families can be added to [`ProviderApi::ALL`].
+fn api_select(ctrl: &Controller) -> AnyElement {
+	let items: Vec<SelectItem> = ProviderApi::ALL
+		.iter()
+		.map(|api| SelectItem::new(api.key(), api.label()))
+		.collect();
+	let value_ctrl = ctrl.clone();
+	let trigger_ctrl = ctrl.clone();
+	let change_ctrl = ctrl.clone();
+	select()
+		.test_id("provider-api-select")
+		.items(items)
+		.value(move || Some(SharedString::from(value_ctrl.new_api.get().key())))
+		.accessibility_label("API の種類")
+		.trigger(
+			view()
+				.test_id("provider-api-trigger")
+				.w_full()
+				.flex_row()
+				.items_center()
+				.gap_2()
+				.px_3()
+				.py_2()
+				.rounded_md()
+				.border_1()
+				.border_color(move || theme().border)
+				.bg(move || theme().card)
+				.text_color(move || theme().foreground)
+				.child(icon(Tabler::Api).size(px(14.0)))
+				.child(
+					text(move || trigger_ctrl.new_api.get().label())
+						.text_size(px(12.0))
+						.number_of_lines(1),
+				)
+				.child(icon(Tabler::ChevronDown).size(px(14.0))),
+		)
+		.render_item(|entry: &SelectEntry| text(entry.title.clone()))
+		.popup_style(|style| {
+			style
+				.bg(move || theme().popover)
+				.text_color(move || theme().popover_foreground)
+				.border_1()
+				.border_color(move || theme().border)
+				.rounded_md()
+				.p_1()
+		})
+		.on_change(move |value: &Option<SharedString>| {
+			if let Some(value) = value
+				&& let Some(api) = ProviderApi::from_key(value)
+			{
+				change_ctrl.new_api.set(api);
 			}
-		}))
+		})
+		.w_full()
+		.into_element()
 }
 
 /// The provider registration dialog, shown over the app while its signal is
@@ -148,6 +234,13 @@ pub(super) fn register_dialog(ctrl: &Controller) -> impl IntoElement {
 											.text_color(move || theme().muted_foreground),
 									),
 							),
+					)
+					.child(
+						view()
+							.flex_col()
+							.gap_1()
+							.child(field_caption("プロバイダ"))
+							.child(preset_select(&ctrl)),
 					)
 					.child(
 						view()
@@ -282,23 +375,7 @@ pub(super) fn register_dialog(ctrl: &Controller) -> impl IntoElement {
 							.flex_col()
 							.gap_1()
 							.child(field_caption("API の種類"))
-							.child(
-								view()
-									.flex_row()
-									.gap_2()
-									.child(api_option(
-										&ctrl,
-										ApiFlavor::ChatCompletions,
-										"api-chat-completions",
-										Tabler::Messages,
-									))
-									.child(api_option(
-										&ctrl,
-										ApiFlavor::Responses,
-										"api-responses",
-										Tabler::Sparkles,
-									)),
-							),
+							.child(api_select(&ctrl)),
 					)
 					.child(when(
 						{

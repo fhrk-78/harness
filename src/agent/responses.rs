@@ -156,6 +156,9 @@ fn stream_responses(
 	if !token.is_empty() {
 		request = request.header("Authorization", &format!("Bearer {token}"));
 	}
+	for (name, value) in &config.extra_headers {
+		request = request.header(name.as_str(), value.as_str());
+	}
 	let mut response = request
 		.send(body)
 		.map_err(|error| format!("API に接続できません: {error}"))?;
@@ -588,6 +591,7 @@ mod tests {
 			let body = String::from_utf8_lossy(&request).into_owned();
 			assert!(body.starts_with("POST /v1/responses HTTP/1.1"), "{body}");
 			assert!(body.contains("Bearer test-key"), "{body}");
+			assert!(body.contains("x-opencode-session: ses_test"), "{body}");
 			assert!(body.contains("\"stream\":true"), "{body}");
 			let response_body = concat!(
 				"event: response.output_text.delta\n",
@@ -616,6 +620,7 @@ mod tests {
 			skills_catalog: None,
 			prompt_settings: Default::default(),
 			mode: AgentMode::Action,
+			extra_headers: vec![("x-opencode-session".into(), "ses_test".into())],
 		});
 		let cancel = Arc::new(AtomicBool::new(false));
 		let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();

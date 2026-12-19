@@ -9,32 +9,137 @@ use serde::{Deserialize, Serialize};
 
 const FILE_NAME: &str = "providers.json";
 
+/// The header OpenCode Go uses to route and cache one conversation.
+pub const OPENCODE_SESSION_HEADER: &str = "x-opencode-session";
+
 /// The name the built-in, key-less Mock provider uses in the UI.
 pub const MOCK_NAME: &str = "Mock";
 
-/// Which OpenAI API a provider speaks.
+/// Which API an OpenAI-compatible provider speaks. OpenAI Compatible uses
+/// the Responses API (`/responses`); the enum leaves room for other API
+/// families later.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum ApiFlavor {
-	/// The Chat Completions API (`/chat/completions`).
+pub enum ProviderApi {
+	/// The OpenAI-compatible Responses API. Profiles saved by older versions
+	/// as `chat-completions` or `responses` load as this.
 	#[default]
-	ChatCompletions,
-	/// The Responses API (`/responses`).
-	Responses,
+	#[serde(
+		rename = "openai-compatible",
+		alias = "chat-completions",
+		alias = "responses"
+	)]
+	OpenAICompatible,
 }
 
-impl ApiFlavor {
+impl ProviderApi {
+	/// Every supported API kind, in selector order.
+	pub const ALL: &'static [ProviderApi] = &[ProviderApi::OpenAICompatible];
+
 	/// The label shown in the UI.
 	pub fn label(self) -> &'static str {
 		match self {
-			ApiFlavor::ChatCompletions => "Chat Completions",
-			ApiFlavor::Responses => "Responses API",
+			ProviderApi::OpenAICompatible => "OpenAI Compatible",
+		}
+	}
+
+	/// Stable value used in the selector's item list.
+	pub fn key(self) -> &'static str {
+		match self {
+			ProviderApi::OpenAICompatible => "openai-compatible",
+		}
+	}
+
+	/// Parses a selector value.
+	pub fn from_key(key: &str) -> Option<Self> {
+		match key {
+			"openai-compatible" => Some(ProviderApi::OpenAICompatible),
+			_ => None,
 		}
 	}
 }
 
-/// One registered provider: a set of name, base URL, token, API flavor and
-/// model names.
+/// Preset providers offered in the registration dropdown; selecting one
+/// fills its name and base URL. `Custom` leaves both blank to type freely.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum ProviderPreset {
+	#[serde(rename = "openai")]
+	OpenAI,
+	#[serde(rename = "opencode")]
+	OpenCode,
+	#[serde(rename = "opencode-go")]
+	OpenCodeGo,
+	#[serde(rename = "ollama")]
+	Ollama,
+	#[default]
+	#[serde(rename = "custom")]
+	Custom,
+}
+
+impl ProviderPreset {
+	/// Every preset, in selector order.
+	pub const ALL: &'static [ProviderPreset] = &[
+		ProviderPreset::OpenAI,
+		ProviderPreset::OpenCode,
+		ProviderPreset::OpenCodeGo,
+		ProviderPreset::Ollama,
+		ProviderPreset::Custom,
+	];
+
+	/// The label shown in the preset selector.
+	pub fn label(self) -> &'static str {
+		match self {
+			ProviderPreset::OpenAI => "OpenAI",
+			ProviderPreset::OpenCode => "OpenCode",
+			ProviderPreset::OpenCodeGo => "OpenCode Go",
+			ProviderPreset::Ollama => "Ollama",
+			ProviderPreset::Custom => "カスタム",
+		}
+	}
+
+	/// The default name filled into the form (`Custom`: empty).
+	pub fn name(self) -> &'static str {
+		match self {
+			ProviderPreset::Custom => "",
+			_ => self.label(),
+		}
+	}
+
+	/// The default base URL filled into the form (`Custom`: empty).
+	pub fn base_url(self) -> &'static str {
+		match self {
+			ProviderPreset::OpenAI => "https://api.openai.com/v1",
+			ProviderPreset::OpenCode => "http://opencode.ai/inference/openai/v1",
+			ProviderPreset::OpenCodeGo => "https://opencode.ai/inference/go/openai/v1",
+			ProviderPreset::Ollama => "http://localhost:11434/v1",
+			ProviderPreset::Custom => "",
+		}
+	}
+
+	/// Stable value used in the selector's item list.
+	pub fn key(self) -> &'static str {
+		match self {
+			ProviderPreset::OpenAI => "openai",
+			ProviderPreset::OpenCode => "opencode",
+			ProviderPreset::OpenCodeGo => "opencode-go",
+			ProviderPreset::Ollama => "ollama",
+			ProviderPreset::Custom => "custom",
+		}
+	}
+
+	/// Parses a selector value.
+	pub fn from_key(key: &str) -> Option<Self> {
+		Self::ALL.iter().copied().find(|preset| preset.key() == key)
+	}
+
+	/// Whether requests to this provider need the `x-opencode-session`
+	/// header (only OpenCode Go does).
+	pub fn requires_opencode_session(self) -> bool {
+		matches!(self, ProviderPreset::OpenCodeGo)
+	}
+}
+
+/// One registered provider: a set of name, base URL, token, API kind,
+/// preset and model names.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProviderProfile {
 	/// The unique display name; also the key the session stores.
@@ -48,9 +153,14 @@ pub struct ProviderProfile {
 	#[serde(default)]
 	pub models: Vec<String>,
 	/// Which API the provider speaks; older `providers.json` files without
-	/// it default to Chat Completions.
+	/// it default to OpenAI Compatible. Old `chat-completions` / `responses`
+	/// values load as the same unified API.
 	#[serde(default)]
-	pub api: ApiFlavor,
+	pub api: ProviderApi,
+	/// The preset this profile was created from; old files default to
+	/// Custom. OpenCode Go needs its session header on every request.
+	#[serde(default)]
+	pub preset: ProviderPreset,
 }
 
 impl ProviderProfile {
@@ -84,7 +194,8 @@ pub fn profile_from_form(
 	base_url: &str,
 	token: &str,
 	models: &str,
-	api: ApiFlavor,
+	api: ProviderApi,
+	preset: ProviderPreset,
 ) -> Result<ProviderProfile, String> {
 	let name = name.trim();
 	if name.is_empty() {
@@ -110,6 +221,7 @@ pub fn profile_from_form(
 		token: token.trim().to_string(),
 		models,
 		api,
+		preset,
 	})
 }
 
@@ -151,8 +263,47 @@ pub fn seed_from_env() -> Vec<ProviderProfile> {
 			.to_string(),
 		token,
 		models: vec![env("OPENAI_MODEL").unwrap_or_else(|| "gpt-4o-mini".into())],
-		api: ApiFlavor::ChatCompletions,
+		api: ProviderApi::OpenAICompatible,
+		preset: ProviderPreset::Custom,
 	}]
+}
+
+/// Builds the stable OpenCode session id for a conversation (the active
+/// session id). It is opaque to OpenCode, the same for every request in one
+/// conversation and different between conversations.
+pub fn opencode_session_id(session: Option<&str>) -> String {
+	let session = session.filter(|id| !id.is_empty()).unwrap_or("default");
+	let scoped = format!("fhrk-78/harness:{session}");
+	let high = fnv1a64(scoped.as_bytes(), 0xcbf29ce484222325);
+	let low = fnv1a64(scoped.as_bytes(), 0x9e3779b97f4a7c15);
+	format!("ses_{high:016x}{low:016x}")
+}
+
+fn fnv1a64(bytes: &[u8], seed: u64) -> u64 {
+	let mut hash = seed;
+	for &byte in bytes {
+		hash ^= u64::from(byte);
+		hash = hash.wrapping_mul(0x100000001b3);
+	}
+	hash
+}
+
+/// Extra HTTP headers a provider preset needs on every request.
+pub fn preset_headers(preset: ProviderPreset, session: Option<&str>) -> Vec<(String, String)> {
+	if preset.requires_opencode_session() {
+		vec![(
+			OPENCODE_SESSION_HEADER.to_string(),
+			opencode_session_id(session),
+		)]
+	} else {
+		Vec::new()
+	}
+}
+
+/// Extra HTTP headers a registered profile needs on every request
+/// (`x-opencode-session` for OpenCode Go).
+pub fn request_headers(profile: &ProviderProfile, session: Option<&str>) -> Vec<(String, String)> {
+	preset_headers(profile.preset, session)
 }
 
 /// The path of the providers file in `data_dir`.
@@ -210,23 +361,71 @@ mod tests {
 			" http://localhost:11434/v1/ ",
 			" tok ",
 			"m1, m2",
-			ApiFlavor::ChatCompletions,
+			ProviderApi::OpenAICompatible,
+			ProviderPreset::Custom,
 		)
 		.unwrap();
 		assert_eq!(profile.name, "Local");
 		assert_eq!(profile.base_url, "http://localhost:11434/v1");
 		assert_eq!(profile.token, "tok");
 		assert_eq!(profile.models, vec!["m1", "m2"]);
+		assert_eq!(profile.api, ProviderApi::OpenAICompatible);
+		assert_eq!(profile.preset, ProviderPreset::Custom);
+
+		let preset_profile = profile_from_form(
+			"Ollama",
+			"http://localhost:11434/v1",
+			"",
+			"m",
+			ProviderApi::OpenAICompatible,
+			ProviderPreset::Ollama,
+		)
+		.unwrap();
+		assert_eq!(preset_profile.preset, ProviderPreset::Ollama);
 
 		assert!(
-			profile_from_form("", "https://x/v1", "", "m", ApiFlavor::ChatCompletions).is_err()
+			profile_from_form(
+				"",
+				"https://x/v1",
+				"",
+				"m",
+				ProviderApi::OpenAICompatible,
+				ProviderPreset::Custom,
+			)
+			.is_err()
 		);
 		assert!(
-			profile_from_form("mock", "https://x/v1", "", "m", ApiFlavor::ChatCompletions).is_err()
+			profile_from_form(
+				"mock",
+				"https://x/v1",
+				"",
+				"m",
+				ProviderApi::OpenAICompatible,
+				ProviderPreset::Custom,
+			)
+			.is_err()
 		);
-		assert!(profile_from_form("A", "ftp://x", "", "m", ApiFlavor::ChatCompletions).is_err());
 		assert!(
-			profile_from_form("A", "https://x/v1", "", " , ", ApiFlavor::ChatCompletions).is_err()
+			profile_from_form(
+				"A",
+				"ftp://x",
+				"",
+				"m",
+				ProviderApi::OpenAICompatible,
+				ProviderPreset::Custom,
+			)
+			.is_err()
+		);
+		assert!(
+			profile_from_form(
+				"A",
+				"https://x/v1",
+				"",
+				" , ",
+				ProviderApi::OpenAICompatible,
+				ProviderPreset::Custom,
+			)
+			.is_err()
 		);
 		// An empty token is allowed for local endpoints.
 		assert!(
@@ -235,7 +434,8 @@ mod tests {
 				"http://localhost:1234/v1",
 				"",
 				"m",
-				ApiFlavor::ChatCompletions
+				ProviderApi::OpenAICompatible,
+				ProviderPreset::Custom,
 			)
 			.is_ok()
 		);
@@ -244,10 +444,24 @@ mod tests {
 	#[test]
 	fn upserts_by_name_and_removes() {
 		let mut profiles = Vec::new();
-		let first =
-			profile_from_form("A", "https://a/v1", "", "m1", ApiFlavor::ChatCompletions).unwrap();
-		let second =
-			profile_from_form("B", "https://b/v1", "", "m2", ApiFlavor::ChatCompletions).unwrap();
+		let first = profile_from_form(
+			"A",
+			"https://a/v1",
+			"",
+			"m1",
+			ProviderApi::OpenAICompatible,
+			ProviderPreset::Custom,
+		)
+		.unwrap();
+		let second = profile_from_form(
+			"B",
+			"https://b/v1",
+			"",
+			"m2",
+			ProviderApi::OpenAICompatible,
+			ProviderPreset::Custom,
+		)
+		.unwrap();
 		upsert(&mut profiles, first);
 		upsert(&mut profiles, second);
 		assert_eq!(profiles.len(), 2);
@@ -256,13 +470,15 @@ mod tests {
 			"https://a2/v1",
 			"t",
 			"m1, m3",
-			ApiFlavor::ChatCompletions,
+			ProviderApi::OpenAICompatible,
+			ProviderPreset::OpenAI,
 		)
 		.unwrap();
 		upsert(&mut profiles, updated);
 		assert_eq!(profiles.len(), 2);
 		assert_eq!(profiles[0].base_url, "https://a2/v1");
 		assert_eq!(profiles[0].models, vec!["m1", "m3"]);
+		assert_eq!(profiles[0].preset, ProviderPreset::OpenAI);
 		assert!(remove(&mut profiles, "A"));
 		assert_eq!(profiles.len(), 1);
 		assert_eq!(profiles[0].name, "B");
@@ -276,7 +492,8 @@ mod tests {
 			"https://a/v1",
 			"",
 			"m1, m2",
-			ApiFlavor::ChatCompletions,
+			ProviderApi::OpenAICompatible,
+			ProviderPreset::Custom,
 		)
 		.unwrap();
 		assert_eq!(profile.resolve_model("m2"), "m2");
@@ -285,31 +502,129 @@ mod tests {
 	}
 
 	#[test]
+	fn exposes_preset_defaults_and_the_unified_api() {
+		assert_eq!(ProviderPreset::OpenAI.name(), "OpenAI");
+		assert_eq!(ProviderPreset::OpenAI.base_url(), "https://api.openai.com/v1");
+		assert_eq!(ProviderPreset::OpenCode.name(), "OpenCode");
+		assert_eq!(
+			ProviderPreset::OpenCode.base_url(),
+			"http://opencode.ai/inference/openai/v1"
+		);
+		assert_eq!(ProviderPreset::OpenCodeGo.label(), "OpenCode Go");
+		assert_eq!(
+			ProviderPreset::OpenCodeGo.base_url(),
+			"https://opencode.ai/inference/go/openai/v1"
+		);
+		assert_eq!(ProviderPreset::Ollama.name(), "Ollama");
+		assert_eq!(
+			ProviderPreset::Ollama.base_url(),
+			"http://localhost:11434/v1"
+		);
+		assert_eq!(ProviderPreset::Custom.label(), "カスタム");
+		assert_eq!(ProviderPreset::Custom.name(), "");
+		assert_eq!(ProviderPreset::Custom.base_url(), "");
+		assert_eq!(ProviderPreset::ALL.len(), 5);
+		for preset in ProviderPreset::ALL {
+			assert_eq!(ProviderPreset::from_key(preset.key()), Some(*preset));
+		}
+		assert_eq!(ProviderPreset::from_key("unknown"), None);
+		assert!(ProviderPreset::OpenCodeGo.requires_opencode_session());
+		assert!(!ProviderPreset::OpenCode.requires_opencode_session());
+		assert!(!ProviderPreset::OpenAI.requires_opencode_session());
+
+		assert_eq!(ProviderApi::OpenAICompatible.label(), "OpenAI Compatible");
+		assert_eq!(ProviderApi::ALL, &[ProviderApi::OpenAICompatible]);
+		assert_eq!(
+			ProviderApi::from_key(ProviderApi::OpenAICompatible.key()),
+			Some(ProviderApi::OpenAICompatible)
+		);
+		assert_eq!(ProviderApi::from_key("responses"), None);
+		assert_eq!(
+			serde_json::to_string(&ProviderApi::OpenAICompatible).unwrap(),
+			"\"openai-compatible\""
+		);
+		for old in ["\"chat-completions\"", "\"responses\"", "\"openai-compatible\""] {
+			assert_eq!(
+				serde_json::from_str::<ProviderApi>(old).unwrap(),
+				ProviderApi::OpenAICompatible
+			);
+		}
+	}
+
+	#[test]
+	fn opencode_session_header_is_stable_per_session() {
+		let first = preset_headers(ProviderPreset::OpenCodeGo, Some("s-abc"));
+		assert_eq!(first.len(), 1);
+		assert_eq!(first[0].0, OPENCODE_SESSION_HEADER);
+		assert!(first[0].1.starts_with("ses_"), "{}", first[0].1);
+		assert_eq!(first[0].1.len(), 4 + 32);
+		assert!(first[0].1[4..].chars().all(|c| c.is_ascii_hexdigit()));
+		assert_eq!(first, preset_headers(ProviderPreset::OpenCodeGo, Some("s-abc")));
+		let second = preset_headers(ProviderPreset::OpenCodeGo, Some("s-def"));
+		assert_ne!(first[0].1, second[0].1);
+		assert_eq!(
+			preset_headers(ProviderPreset::OpenCodeGo, None),
+			preset_headers(ProviderPreset::OpenCodeGo, Some("default"))
+		);
+		assert!(preset_headers(ProviderPreset::OpenAI, Some("s-abc")).is_empty());
+		assert!(preset_headers(ProviderPreset::OpenCode, Some("s-abc")).is_empty());
+		assert!(preset_headers(ProviderPreset::Ollama, Some("s-abc")).is_empty());
+
+		let profile = profile_from_form(
+			"Go",
+			"https://opencode.ai/inference/go/openai/v1",
+			"tok",
+			"m",
+			ProviderApi::OpenAICompatible,
+			ProviderPreset::OpenCodeGo,
+		)
+		.unwrap();
+		assert_eq!(request_headers(&profile, Some("s-abc")), first);
+	}
+
+	#[test]
 	fn round_trips_profiles() {
 		let dir = temp_dir("roundtrip");
 		assert!(load(&dir).is_empty());
 		let profiles = vec![
 			profile_from_form(
-				"A",
-				"https://a/v1",
+				"OpenAI",
+				"https://api.openai.com/v1",
 				"tok",
 				"m1, m2",
-				ApiFlavor::ChatCompletions,
+				ProviderApi::OpenAICompatible,
+				ProviderPreset::OpenAI,
 			)
 			.unwrap(),
-			profile_from_form("R", "https://r/v1", "", "m1", ApiFlavor::Responses).unwrap(),
+			profile_from_form(
+				"OpenCode Go",
+				"https://opencode.ai/inference/go/openai/v1",
+				"",
+				"m1",
+				ProviderApi::OpenAICompatible,
+				ProviderPreset::OpenCodeGo,
+			)
+			.unwrap(),
 		];
 		save(&dir, &profiles).unwrap();
 		assert_eq!(load(&dir), profiles);
-		// Old files without `api` default to Chat Completions.
+		// Old files without `api`/`preset`, and old API flavor values, load
+		// as OpenAI Compatible + Custom.
 		std::fs::write(
 			path(&dir),
-			r#"[{"name":"Old","base_url":"https://o/v1","token":"","models":["m"]}]"#,
+			r#"[
+				{"name":"Old","base_url":"https://o/v1","token":"","models":["m"]},
+				{"name":"OldResponses","base_url":"https://r/v1","token":"","models":["m"],"api":"responses"},
+				{"name":"OldChat","base_url":"https://c/v1","token":"","models":["m"],"api":"chat-completions"}
+			]"#,
 		)
 		.unwrap();
 		let old = load(&dir);
-		assert_eq!(old.len(), 1);
-		assert_eq!(old[0].api, ApiFlavor::ChatCompletions);
+		assert_eq!(old.len(), 3);
+		for profile in &old {
+			assert_eq!(profile.api, ProviderApi::OpenAICompatible);
+			assert_eq!(profile.preset, ProviderPreset::Custom);
+		}
 		std::fs::write(path(&dir), "not json").unwrap();
 		assert!(load(&dir).is_empty());
 		let _ = std::fs::remove_dir_all(&dir);

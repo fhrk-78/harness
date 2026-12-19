@@ -1,8 +1,8 @@
-//! Generates a concise session title with a configured mini model using the
-//! OpenAI-compatible adapters in Chat mode (no tools). Nothing here depends
-//! on NSH.
+//! Generates a concise session title with a configured mini model through
+//! the OpenAI-compatible provider in Chat mode (no tools). Nothing here
+//! depends on NSH.
 
-use crate::providers::ApiFlavor;
+use crate::providers::ProviderApi;
 use crate::session;
 
 fn title_prompt(user_message: &str) -> String {
@@ -38,16 +38,24 @@ pub fn clean_title(raw: &str) -> Option<String> {
 }
 
 /// Calls `model` (through `api`) in Chat mode to generate a title for
-/// `user_message`. The returned title is cleaned and capped to 28 characters.
+/// `user_message`, sending `extra_headers` (e.g. OpenCode Go's session
+/// header). The returned title is cleaned and capped to 28 characters.
 pub fn generate_title(
-	api: ApiFlavor,
+	api: ProviderApi,
 	base_url: &str,
 	api_key: &str,
 	model: &str,
+	extra_headers: &[(String, String)],
 	user_message: &str,
 ) -> Result<String, String> {
-	let raw =
-		crate::agent::complete_text(api, base_url, api_key, model, &title_prompt(user_message))?;
+	let raw = crate::agent::complete_text(
+		api,
+		base_url,
+		api_key,
+		model,
+		extra_headers,
+		&title_prompt(user_message),
+	)?;
 	clean_title(&raw).ok_or_else(|| "タイトルを生成できませんでした".into())
 }
 
@@ -109,15 +117,17 @@ mod tests {
 			}
 			let body = String::from_utf8_lossy(&request).into_owned();
 			assert!(
-				body.starts_with("POST /v1/chat/completions HTTP/1.1"),
+				body.starts_with("POST /v1/responses HTTP/1.1"),
 				"{body}"
 			);
 			assert!(body.contains("\"model\":\"mini-model\""), "{body}");
+			assert!(body.contains("\"instructions\""), "{body}");
 			assert!(!body.contains("\"tools\""), "{body}");
-			assert!(body.contains("text-only chat"), "{body}");
+			assert!(body.contains("Write a concise title"), "{body}");
+			assert!(body.contains("Fix the login bug"), "{body}");
 			let response_body = concat!(
-				"data: {\"choices\":[{\"delta\":{\"content\":\"\\\"Fix login bug\\\"\"}}]}\n\n",
-				"data: [DONE]\n\n",
+				"data: {\"type\":\"response.output_text.delta\",\"delta\":\"\\\"Fix login bug\\\"\"}\n\n",
+				"data: {\"type\":\"response.completed\",\"response\":{}}\n\n",
 			);
 			write!(
 				stream,
@@ -129,10 +139,11 @@ mod tests {
 		});
 
 		let title = generate_title(
-			ApiFlavor::ChatCompletions,
+			ProviderApi::OpenAICompatible,
 			&format!("http://{addr}/v1"),
 			"test-key",
 			"mini-model",
+			&[],
 			"Fix the login bug",
 		)
 		.unwrap();

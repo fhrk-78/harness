@@ -19,15 +19,15 @@ src/
     mod.rs              # プロバイダ非依存の型・AgentMode・ApprovalPolicy・AgentProvider trait・ProviderConfig（NSH 非依存）
     complete.rs         # 補助モデル用のワンショット Chat モード呼び出し（ツールなし、NSH 非依存）
     mock.rs             # 決定論的 MockProvider（ヘッドレス E2E 専用。実アプリの UI には表示しない）
-    openai.rs           # OpenAI 互換 Chat Completions アダプタ（ureq + SSE パース、tool_specs、/models 取得）
-    responses.rs        # OpenAI 互換 Responses API アダプタ（/responses、SSE イベントの蓄積）
+    openai.rs           # OpenAI Compatible 共通ヘルパー（system プロンプト・ツール定義・GET /models 取得。NSH 非依存）
+    responses.rs        # OpenAI Compatible プロバイダ（Responses API /responses、SSE イベント蓄積、追加ヘッダー付与）
   storage.rs            # 半永続保存ディレクトリ `~/.fhrk78-harness` の解決（main.rs 用、NSH 非依存）
   settings.rs           # AppSettings / ModelChoice / auto_compact と settings.json の保存・復元（NSH 非依存）
   compact.rs            # コンテキスト圧縮（古い会話の要約、直近メッセージの保持、要約プロンプト、NSH 非依存）
   title.rs              # セッションタイトル生成用ミニモデルの呼び出し（Chat モード・ツールなし）とタイトルの整形（NSH 非依存）
   approval.rs           # 自動判断用のリスク判定プロンプト・リスクレベル解析・判定モデル呼び出し（Chat モード・ツールなし、NSH 非依存）
   context.rs            # コンテキスト使用量の文字数ベース概算（トークン推定・128k 基準の割合・自動圧縮しきい値、NSH 非依存）
-  providers.rs          # ProviderProfile の登録・検証・providers.json 保存、環境変数シード（NSH 非依存）
+  providers.rs          # ProviderProfile / ProviderPreset / ProviderApi の登録・検証・providers.json 保存、環境変数シード、OpenCode Go のセッションヘッダー生成（NSH 非依存）
   skills.rs             # ~/.agents/skills とワークスペースの .agents/skills の探索・frontmatter 解析・カタログ生成・read_skill 用の読み込み（NSH 非依存）
   system_prompt.rs      # 基本セグメント（オン/オフ可）+ タイトル・内容付きユーザーセグメント + AGENTS.md + スキルカタログの連結、system_prompt.json の保存（NSH 非依存）
   workspace.rs          # パス検証、読み書き、ChangeProposal、適用・競合検出、コマンド実行（NSH 非依存）
@@ -43,7 +43,7 @@ AGENTS.md               # エージェント向けの入口（読むべき docs 
 - `ui/controller.rs` は状態とアクションだけを持ち、NSH のウィジェット（`button` / `input` / `diff_view` など）は描画しない。各 view モジュールは `Controller` のシグナルを読み、`pub(super)` のアクションメソッドを呼ぶ
 - `Controller` のフィールドと UI から使うメソッドは `pub(super)`（`ui` サブツリー内で共有）、`Controller::new` と `ui::shell` は `pub(crate)`（`lib.rs` から利用）
 - UI（`src/ui/`）は `Controller` 経由で状態を更新し、プロバイダ固有の型を持ち込まない
-- OpenAI 互換のプロバイダは UI から登録する `ProviderProfile` で増やせる。別種のバックエンドを足す場合は `AgentProvider` trait を実装し、`Controller::active_provider` の分岐に追加する（`build_provider` / `ProviderKind` は廃止済み）
+- OpenAI 互換のプロバイダは UI から登録する `ProviderProfile` で増やせる。API の種類は `ProviderApi`（現状 `OpenAICompatible` のみ = Responses API に統一）で、プリセットは `ProviderPreset`（OpenAI / OpenCode / OpenCode Go / Ollama / Custom）。別種のバックエンドを足す場合は `AgentProvider` trait を実装し、`Controller::active_provider` と `ProviderApi` の分岐に追加する（`build_provider` / `ProviderKind` は廃止済み）
 
 ## ブランディング
 
@@ -61,7 +61,7 @@ UI とコアは `AgentProvider` trait と共通イベント（`TextDelta` / `Too
 
 - 会話は `ProviderMessage`（`User` / `Assistant { content, tool_calls }` / `Tool { call_id, content }` / 圧縮後の `Summary { content }`）の列。OpenAI 形式への変換はアダプタ内（`Summary` は要約であることを示す接頭辞付きの user メッセージとして送る）
 - プロバイダのターンは「テキスト差分 → `ToolCalls` か `Done` か `Error`」。ツール呼び出し後は承認/読み取り結果を `Tool` メッセージとして追加し、すべて決着したら次のターンを自動で開始する
-- 各アダプタは `stream_turn(&self, messages, cancel, tx)` を実装し、専用スレッドでブロッキング I/O を行いながら `tokio::sync::mpsc::UnboundedSender<ProviderEvent>` にイベントを送る
+- 各アダプタは `stream_turn(&self, messages, cancel, tx)` を実装し、専用スレッドでブロッキング I/O を行いながら `tokio::sync::mpsc::UnboundedSender<ProviderEvent>` にイベントを送る。現在のアダプタは OpenAI Compatible（Responses API）の `agent::responses::ResponsesProvider` のみで、`ProviderConfig::extra_headers`（OpenCode Go の `x-opencode-session` など）を全リクエストに付与する
 - システムプロンプトは `system_prompt::compose` がセグメント単位で組み立てる。有効なデフォルトセグメント（`DEFAULT_SEGMENTS`、`PromptSettings::disabled_defaults` でオン/オフ）→ 有効なユーザーセグメント（`PromptSegment { title, content, enabled }`、`Controller::prompt_settings` で毎ターン渡す）→ ワークスペースの `AGENTS.md` → スキルカタログの順に空行で区切って連結し、両アダプタの system / instructions に渡す（[providers.md](providers.md) 参照）
 - ワークスペース直下の `AGENTS.md` は `Controller::active_provider` が毎ターン読み込み（`Workspace::agents_md`、20,000 文字で切り詰め）、`ProviderConfig::agents_md` として渡す（[providers.md](providers.md) 参照）
 - スキルも `Controller::active_provider` が毎ターン探索する（`SkillCatalog::discover`）。`~/.agents/skills/<name>/SKILL.md` とワークスペースの `.agents/skills/<name>/SKILL.md` を読み、`# Skills` セクションを `ProviderConfig::skills_catalog` として追記する。本文の読み込みは `read_skill` ツールが `SkillCatalog::read` で行う（[tools-and-safety.md](tools-and-safety.md) 参照）

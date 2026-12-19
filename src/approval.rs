@@ -2,7 +2,7 @@
 //! model in Chat mode (no tools). Nothing here depends on NSH.
 
 use crate::agent::complete_text;
-use crate::providers::ApiFlavor;
+use crate::providers::ProviderApi;
 use crate::workspace::{ChangeProposal, ProposalKind};
 
 /// Risk level reported by the judge model for a proposed action.
@@ -80,15 +80,24 @@ pub fn parse_risk(raw: &str) -> Option<RiskLevel> {
 	None
 }
 
-/// Calls `model` in Chat mode to judge `proposal`'s risk level.
+/// Calls `model` in Chat mode to judge `proposal`'s risk level, sending
+/// `extra_headers` (e.g. OpenCode Go's session header).
 pub fn judge_action(
-	api: ApiFlavor,
+	api: ProviderApi,
 	base_url: &str,
 	api_key: &str,
 	model: &str,
+	extra_headers: &[(String, String)],
 	proposal: &ChangeProposal,
 ) -> Result<RiskLevel, String> {
-	let raw = complete_text(api, base_url, api_key, model, &judge_prompt(proposal))?;
+	let raw = complete_text(
+		api,
+		base_url,
+		api_key,
+		model,
+		extra_headers,
+		&judge_prompt(proposal),
+	)?;
 	parse_risk(&raw).ok_or_else(|| {
 		let snippet: String = raw.trim().chars().take(80).collect();
 		format!("リスクレベルを判定できません: {snippet}")

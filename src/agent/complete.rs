@@ -1,22 +1,23 @@
 //! One-shot Chat-mode completion (no tools) for small helper-model tasks
-//! such as session titles and approval risk judgement. Nothing here depends
-//! on NSH.
+//! such as session titles, approval risk judgement and context compression.
+//! Nothing here depends on NSH.
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use crate::providers::ApiFlavor;
+use crate::providers::ProviderApi;
 use crate::system_prompt::PromptSettings;
 
 use super::{AgentMode, AgentProvider, ProviderConfig, ProviderEvent, ProviderMessage};
 
 /// Sends one user prompt to `model` in Chat mode (no tools, default chat
-/// prompt) and returns the streamed text.
+/// prompt) through the provider's API and returns the streamed text.
 pub(crate) fn complete_text(
-	api: ApiFlavor,
+	api: ProviderApi,
 	base_url: &str,
 	api_key: &str,
 	model: &str,
+	extra_headers: &[(String, String)],
 	prompt: &str,
 ) -> Result<String, String> {
 	let config = ProviderConfig {
@@ -27,10 +28,12 @@ pub(crate) fn complete_text(
 		skills_catalog: None,
 		prompt_settings: PromptSettings::default(),
 		mode: AgentMode::Chat,
+		extra_headers: extra_headers.to_vec(),
 	};
 	let provider: Box<dyn AgentProvider> = match api {
-		ApiFlavor::ChatCompletions => Box::new(crate::agent::openai::OpenAiProvider::new(config)),
-		ApiFlavor::Responses => Box::new(crate::agent::responses::ResponsesProvider::new(config)),
+		ProviderApi::OpenAICompatible => {
+			Box::new(crate::agent::responses::ResponsesProvider::new(config))
+		}
 	};
 	let messages = vec![ProviderMessage::User {
 		content: prompt.to_string(),

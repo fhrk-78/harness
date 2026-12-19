@@ -283,13 +283,17 @@ test("registers providers and switches models", async () => {
   await app.type("id:provider-base-url-input", "http://127.0.0.1:11434/v1");
   await app.type("id:provider-token-input", "test-token");
   await app.type("id:provider-models-input", "model-a, model-b");
-  await app.press("id:api-responses");
+  await app.waitFor("id:provider-api-trigger");
+  expect(app.texts()).toContain("OpenAI Compatible");
+  await app.press("id:provider-api-trigger");
+  await app.waitFor("role:option[OpenAI Compatible]");
+  await app.press("role:option[OpenAI Compatible]");
   await app.press("id:register-provider");
   await app.waitFor("text:model-a");
   await app.waitUntil(() => !app.shows("id:provider-name-input"));
   expect(app.texts()).toContain("model-b");
   await app.waitUntil(() => app.texts().some((t) => t.includes("Local Test / model-a")));
-  expect(app.texts().some((t) => t.includes("Responses API"))).toBe(true);
+  expect(app.texts().some((t) => t.includes("OpenAI Compatible"))).toBe(true);
 
   // Switch the model.
   await app.press("id:model-1");
@@ -336,11 +340,10 @@ test("registers providers and switches models", async () => {
   await app.waitFor("id:provider-name-input");
   await app.clear("id:provider-name-input");
   await app.type("id:provider-name-input", "Local Edited");
-  await app.press("id:api-chat-completions");
   await app.press("id:register-provider");
   await app.waitUntil(() => !app.shows("id:provider-name-input"));
   await app.waitUntil(() => app.texts().some((t) => t.includes("Local Edited / model-b")));
-  expect(app.texts().some((t) => t.includes("Chat Completions"))).toBe(true);
+  expect(app.texts().some((t) => t.includes("OpenAI Compatible"))).toBe(true);
 
   // Deleting asks for confirmation; cancelling returns to the edit dialog
   // with its fields intact.
@@ -363,6 +366,79 @@ test("registers providers and switches models", async () => {
   expect(app.texts().some((t) => t.includes("Local Edited"))).toBe(false);
   expect(app.texts().some((t) => t.includes("Other"))).toBe(true);
   expect(app.shows("id:provider-name-input")).toBe(false);
+});
+
+test("offers provider presets that fill the name and base URL", async () => {
+  const app = await open(".", WINDOW);
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-providers");
+  await app.waitFor("id:provider-mock");
+  await app.press("id:open-register-dialog");
+  await app.waitFor("id:provider-name-input");
+  await app.waitFor("id:provider-preset-trigger");
+  await app.waitFor("id:provider-api-trigger");
+
+  // Starts as Custom with an empty name and base URL.
+  expect(app.texts()).toContain("カスタム");
+  expect(app.texts()).toContain("OpenAI Compatible");
+  expect(app.value("id:provider-name-input")).toBe("");
+  expect(app.value("id:provider-base-url-input")).toBe("");
+
+  // The dropdown lists every preset.
+  await app.press("id:provider-preset-trigger");
+  for (const label of ["OpenAI", "OpenCode", "OpenCode Go", "Ollama", "カスタム"]) {
+    await app.waitFor(`role:option[${label}]`);
+  }
+  await app.press("role:option[OpenAI]");
+  await app.waitUntil(() => app.value("id:provider-name-input") === "OpenAI");
+  expect(app.value("id:provider-base-url-input")).toBe("https://api.openai.com/v1");
+
+  await app.press("id:provider-preset-trigger");
+  await app.waitFor("role:option[OpenCode]");
+  await app.press("role:option[OpenCode]");
+  await app.waitUntil(() => app.value("id:provider-name-input") === "OpenCode");
+  expect(app.value("id:provider-base-url-input")).toBe(
+    "http://opencode.ai/inference/openai/v1",
+  );
+
+  await app.press("id:provider-preset-trigger");
+  await app.waitFor("role:option[OpenCode Go]");
+  await app.press("role:option[OpenCode Go]");
+  await app.waitUntil(() => app.value("id:provider-name-input") === "OpenCode Go");
+  expect(app.value("id:provider-base-url-input")).toBe(
+    "https://opencode.ai/inference/go/openai/v1",
+  );
+
+  await app.press("id:provider-preset-trigger");
+  await app.waitFor("role:option[Ollama]");
+  await app.press("role:option[Ollama]");
+  await app.waitUntil(() => app.value("id:provider-name-input") === "Ollama");
+  expect(app.value("id:provider-base-url-input")).toBe("http://localhost:11434/v1");
+
+  await app.press("id:provider-preset-trigger");
+  await app.waitFor("role:option[カスタム]");
+  await app.press("role:option[カスタム]");
+  await app.waitUntil(() => app.value("id:provider-name-input") === "");
+  expect(app.value("id:provider-base-url-input")).toBe("");
+
+  // The API dropdown currently offers only OpenAI Compatible.
+  await app.press("id:provider-api-trigger");
+  await app.waitFor("role:option[OpenAI Compatible]");
+  await app.press("role:option[OpenAI Compatible]");
+  expect(app.texts()).toContain("OpenAI Compatible");
+
+  // Registering with a preset keeps it and shows the unified API label.
+  await app.press("id:provider-preset-trigger");
+  await app.waitFor("role:option[OpenCode Go]");
+  await app.press("role:option[OpenCode Go]");
+  await app.type("id:provider-models-input", "glm-5");
+  await app.press("id:register-provider");
+  await app.waitUntil(() => app.texts().some((t) => t.includes("OpenCode Go / glm-5")));
+  expect(
+    app.texts().some((t) => t.includes("https://opencode.ai/inference/go/openai/v1")),
+  ).toBe(true);
+  expect(app.texts().some((t) => t.includes("OpenAI Compatible"))).toBe(true);
 });
 
 test("changes the model below the message input with provider groups", async () => {
