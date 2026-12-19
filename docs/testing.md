@@ -17,13 +17,14 @@ cargo run          # Win32 バックエンドで直接起動
 ## 単体テスト（`cargo test`）
 
 - `workspace.rs`: パス検証・適用・競合・拒否、`AGENTS.md` の読み込み、コマンド実行・終了コード・タイムアウト
-- `context.rs`: 文字数ベースのトークン概算（ASCII / 非 ASCII）、メッセージ・ツール呼び出し・要約メッセージのtoken計算、システムプロンプト + ツール定義の概算（Action / Chat モード別）、割合の切り上げ・クランプ、自動圧縮しきい値（80%）、トークン数の短縮表示
+- `context.rs`: 文字数ベースのトークン概算（ASCII / 非 ASCII）、メッセージ・ツール呼び出し・要約メッセージのtoken計算、システムプロンプト + ツール定義の概算（Action / Chat モード別）、`system_tokens_with_tools` による追加 MCP ツール定義の加算（Action のみ・Chat では不変）、割合の切り上げ・クランプ、自動圧縮しきい値（80%）、トークン数の短縮表示
 - `compact.rs`: 直近4メッセージを残す分割位置（ツール結果・ツール呼び出しの境界を避ける、会話が短いときは圧縮しない）、要約後の `Summary` + 直近メッセージ、トランスクリプトのロール表記と長文切り詰め（1メッセージ4,000文字・全体80,000文字）、genai 経由（テスト用クライアントでローカル OpenAI 互換サーバーに接続）で要約を取得するテスト
 - `skills.rs`: `~/.agents/skills` とワークスペースの `.agents/skills` からの探索、frontmatter 解析、無効スキルのスキップ、ワークスペース優先の上書き、カタログ生成、`without` によるオフのスキル除外（カタログと `read_skill` の両方）、`read_skill` の読み込みとフォルダ外参照の拒否
 - `system_prompt.rs`: 有効なデフォルトセグメント + 有効なユーザーセグメント + `AGENTS.md` + スキルカタログの順序での連結、Chat モード（`CHAT_MODE_SEGMENT` + ユーザーセグメント + `AGENTS.md` のみでスキル・デフォルトセグメントなし）、タイトル・内容・`enabled` と `disabled_defaults` の保存・復元、旧形式（文字列配列）の移行、不正ファイルのフォールバック、空白や必須項目の正規化
-- `agent/genai_provider.rs`: `AdapterKind` キー変換（大文字小文字・旧プリセット別名 `openrouter` / `opencode-go` / `qwen` / `openairesp`）、`build_client` の API キー上書き（`AuthResolver` が上書きキーを返し、未指定なら環境変数の既定 `AuthData` にフォールバック）、`build_chat_request` の genai メッセージ変換（`Summary`・ツール呼び出し・ツール結果・`AGENTS.md`・ユーザーセグメント・Action のみ6ツール・Chat モードでツール/スキルなし）、ローカル互換サーバーからの `all_model_names` 取得（Authorization ヘッダー確認・ソート/重複除去）、SSE ストリーミングでのテキスト差分と `captured_tool_calls` 取得（`GenaiProvider::with_client` でローカルサーバーに向ける）
-- `approval.rs`: 自動判断のリスク判定プロンプト（ファイルパス・変更前後・コマンドを含み長大な内容は切り詰め）、`low` / `medium` / `high` の解析（大文字・JSON・句読点付きを許容）、不明な出力の拒否
-- `settings.rs`: `AppSettings` / `ModelChoice`（`title_model` / `judge_model` / `auto_compact` / `send_key` / `theme_mode` / `provider_api_keys` / `provider_enabled` / `disabled_skills`）の `settings.json` 保存・復元、旧ファイルでの `auto_compact` 既定オン・`send_key` 既定 `enter`・`theme_mode` 既定 `system`・プロバイダー設定と `disabled_skills` の既定空、プロバイダーキー/API キーの小文字化と trim・空値除去、`disabled_skills` の trim・ソート・重複除去、`SendKey` / `ThemeMode` のラベル・キー・旧設定互換、空白の正規化、不正ファイルのデフォルトフォールバック
+- `agent/mcp.rs`: 接続済み・有効なサーバーのツールだけを `mcp__<server>__<tool>` に変換すること（無効・エラーは除外、名前のサニタイズ・衝突時の `_2` 接尾辞）、公開名の 64 文字切り詰め、MCP 結果の整形（複数テキスト・`is_error` の `Error: `・`structuredContent`・20,000 文字切り詰め）、モックモードでの接続状態イベント・`echo` ツール呼び出し・無効化時の `Disconnected` イベント
+- `agent/genai_provider.rs`: `AdapterKind` キー変換（大文字小文字・旧プリセット別名 `openrouter` / `opencode-go` / `qwen` / `openairesp`）、`build_client` の API キー上書き（`AuthResolver` が上書きキーを返し、未指定なら環境変数の既定 `AuthData` にフォールバック）、`build_chat_request` の genai メッセージ変換（`Summary`・ツール呼び出し・ツール結果・`AGENTS.md`・ユーザーセグメント・Action のみ6ツール + `ProviderConfig::mcp_tools` の MCP ツール・Chat モードでツール/スキル/MCP ツールなし）、ローカル互換サーバーからの `all_model_names` 取得（Authorization ヘッダー確認・ソート/重複除去）、SSE ストリーミングでのテキスト差分と `captured_tool_calls` 取得（`GenaiProvider::with_client` でローカルサーバーに向ける）
+- `approval.rs`: 自動判断のリスク判定プロンプト（ファイルパス・変更前後・コマンド・MCP のサーバー/ツール/引数を含み長大な内容は切り詰め）、`low` / `medium` / `high` の解析（大文字・JSON・句読点付きを許容）、不明な出力の拒否
+- `settings.rs`: `AppSettings` / `ModelChoice`（`title_model` / `judge_model` / `auto_compact` / `send_key` / `theme_mode` / `provider_api_keys` / `provider_enabled` / `disabled_skills` / `mcp_servers`）の `settings.json` 保存・復元、旧ファイルでの `auto_compact` 既定オン・`send_key` 既定 `enter`・`theme_mode` 既定 `system`・プロバイダー設定・`disabled_skills`・`mcp_servers` の既定空、プロバイダーキー/API キーの小文字化と trim・空値除去、`disabled_skills` の trim・ソート・重複除去、MCP サーバーの trim・空名/空コマンド/空 URL 除外・大文字小文字を無視した重複名の先勝ち・引数の trim/空要素除去、stdio と HTTP のトランスポート保存、`SendKey` / `ThemeMode` のラベル・キー・旧設定互換、空白の正規化、不正ファイルのデフォルトフォールバック
 - `title.rs`: ミニモデルへのタイトル生成プロンプト、返答の整形（`Title:` 接頭辞・囲み引用符の除去、最初の非空行、空白まとめ、28 文字切り詰め）、genai 経由（テスト用クライアントでローカル OpenAI 互換サーバーに接続、`/v1/chat/completions`・Chat モードでツールなし）からタイトルを取得するテスト
 - `session.rs`: 複数セッションとフォルダ対応（`sessions/index.json`）の保存・復元、`mode`（Action/Chat）と `approval_policy`（Manual/Auto/FullAccess）と `Summary` メッセージの保存・復元、セッションファイルの削除（`delete_one`、存在しないファイルを無視、不正IDの拒否）、旧 `session.json` からの移行（旧ファイルは Action / Manual）、不正ID・破損ファイルの扱い、タイトル生成（`short_title` / `title_from_messages`）
 - `storage.rs`: `home_dir()`（`USERPROFILE` → `HOME`）と `default_data_dir()` が `%USERPROFILE%` / `$HOME` 配下の `.fhrk78-harness` を返す（`nsh.json` の `dataDir` と同じパス）
@@ -34,10 +35,11 @@ cargo run          # Win32 バックエンドで直接起動
 
 - 送信 → ストリーミング表示 → 差分表示 → 承認でファイル反映 / 拒否で未反映
 - コマンドの承認（出力表示）・拒否
-- 設定ダイアログ: サイドバー下部の設定ボタン（レイアウト位置）、「全般」タブ（タイトル生成・承認判定モデル）・「プロバイダー」タブ・「システムプロンプト」タブ・「スキル」タブ・「情報」タブの切替、閉じる。タブが左側に縦並び（同じ x、下のタブほど y が大きい）で、`settings-content` がタブ列の右側に配置されることを `app.layout` で確認する
+- 設定ダイアログ: サイドバー下部の設定ボタン（レイアウト位置）、「全般」タブ（タイトル生成・承認判定モデル）・「プロバイダー」タブ・「MCP」タブ・「システムプロンプト」タブ・「スキル」タブ・「情報」タブの切替、閉じる。タブが左側に縦並び（同じ x、下のタブほど y が大きい）で、`settings-content` がタブ列の右側に配置されることを `app.layout` で確認する
 - 情報タブ: アプリ名 `fhrk-78/harness`・バージョン（`Cargo.toml` の package version 形式）・作者 `春原はぴ`・`https://hapichan.dev`・`https://github.com/fhrk-78/harness` が表示され、ウェブサイトとリポジトリのリンクを押すと `app.openedUrls()` にそれぞれの URL が記録される（タブを切り替えて戻れることも確認）
 - ミニモデル設定: 「全般」タブで有効な genai プロバイダーごとにグループ化されたタイトル生成モデルと承認判定モデルを選択し、設定ダイアログを閉じて開き直しても保持されること、それぞれ「使用しない（先頭のメッセージから生成）」「未設定（手動承認へフォールバック）」に戻せること
 - スキルのオン/オフ: ワークスペースに `.agents/skills/<name>/SKILL.md` を置いて開くと、設定「スキル」タブ（`settings-tab-skills`）にスキル名・説明・スコープが表示され、`toggle-skill-{name}` でオン/オフできる。オフにすると「オフ」表示になり、設定ダイアログを閉じて開き直しても保持される。再度オンに戻せる
+- MCP サーバー: 設定「MCP」タブ（`settings-tab-mcp`）で接続方式を Streamable HTTP に切り替えると `mcp-url-input` に入力でき（`mcp-command-input` は非表示）、stdio に戻すとコマンド・引数欄が出る。stdio サーバー（名前 `mock`・コマンド `node`・引数 `server.js --stdio`）を追加すると、ヘッドレスモック接続で「接続済み（1 ツール）」・`stdio: node server.js --stdio`・モックツール `echo` と説明が表示され、入力欄がクリアされる。`toggle-mcp-server-0` で「オフ」になり、再度オンで再接続する。HTTP サーバーも追加でき、設定ダイアログを閉じて開き直しても両方残る。開いたワークスペースで Mock プロバイダに `MCP` を含むメッセージを送ると、`mcp__mock__echo` の呼び出しが `ProposalKind::McpCall` 提案（`MCP: mock/echo`・サーバー名/ツール名・整形済み引数 JSON・「承認して実行」）になり、承認後に `MCP echo from mock: hello mcp` がツール結果としてモデルへ返り、完了メッセージと履歴「`MCP: mock/echo — 実行済み`」が表示される
 - システムプロンプト: デフォルトセグメントの表示とオン/オフ、タイトル・内容両方必須の追加（空入力・片方だけの入力は無視）、追加セグメントのオン/オフ・削除、タブ切替と設定ダイアログ再オープン後の保持
 - コンテキスト使用量: 右レビューペイン下部に「コンテキスト」・割合・「推定 X / 128k トークン」が表示され、ワークスペース変更後も最下部に固定される
 - コンテキスト圧縮: 2ターン分の会話で `compact-context` を押すと「会話の要約」カードと Mock の要約が表示され、古いメッセージが履歴から消えて直近のメッセージが残る。会話が短いときに押すと「エラー: 圧縮できる会話がありません。」を表示する
@@ -69,6 +71,7 @@ cargo run          # Win32 バックエンドで直接起動
 - ヘッドレスではモデル一覧取得もネットワークを使わず、`mock_provider_models` の決定的な一覧（OpenAI: `gpt-4o-mini` / `gpt-4o` / `o3-mini`、OpenAIResp: `gpt-5-mini` / `gpt-5` など）を使う。実プロバイダーを選択した E2E はモデル選択・表示のみを確認し、送信は行わない
 - ヘッドレスの Mock ではコンテキスト圧縮もネットワークなしで決定的に成功する（`auto_compact` の既定はオン。通常の E2E は使用率が 80% 未満なので自動圧縮は発火しない）
 - 実プロバイダ送信時のみ `~/.agents/skills` とワークスペースの `.agents/skills` が読まれる（Mock はプロンプトやスキルを使わない）。スキル探索は `skills.rs` の単体テストで一時フォルダを使って検証する
+- ヘッドレスでは MCP サーバーもモック接続になり、実プロセス起動・HTTP 接続は行わない。`data_dir()` が `None` のとき `McpManager` は有効な設定サーバーを即座に接続済みにしてモックツール `echo` を1件公開し、`call_tool("echo")` は `MCP echo from {server}: {text}` を返す。設定は `Controller::mcp_servers` のインメモリ状態として保持され、設定ダイアログを閉じて開き直しても残る
 
 ## Mock プロバイダ（決定論的・ヘッドレステスト専用）
 
@@ -76,17 +79,22 @@ cargo run          # Win32 バックエンドで直接起動
 
 - ユーザー発言（「コマンド」を含まない）→ `hello.txt` の作成を提案（`write_file`）
 - ユーザー発言（「コマンド」を含む）→ `echo mock-command-ok` の実行を提案（`run_command`）
+- ユーザー発言（「MCP」を含む）→ `mcp__mock__echo` を `{ "text": "hello mcp" }` で呼ぶ提案（`MockProvider` は Action モード時のみ）
 - コンテキスト圧縮（手動・自動）→ ネットワークを使わず「（Mock の要約）これまでの会話の要約です。」を返す
 - Chat モードのユーザー発言 → ツール呼び出しをせず「了解しました。 Chat モードのためツールは使用しません。」を返して完了
 - ツール結果 → 完了メッセージ
   - `Applied` で始まる → 「変更を適用しました。完了です。」
   - `Command finished` で始まる → 「コマンドを実行しました。完了です。」
+  - `MCP tool finished` で始まる → 「MCP ツールを実行しました。完了です。」
+  - `MCP tool failed` で始まる → 「MCP ツールの実行に失敗しました。」
+  - `Rejected` / `Cancelled` で `MCP` を含む → 「MCP ツールは実行しませんでした。」
   - その他 → 「変更は適用しませんでした。」
 
 ## test_id 一覧（`id:` セレクタ）
 
 - サイドバー: `workspace-input`（パスを直接編集し Enter = `on_submit` で適用。「開く」ボタンは無い）、`pick-folder`（フォルダ選択ダイアログ）、`session-{index}`（セッション一覧、0始まり・新しい順）、`delete-session-{index}`（セッション削除ボタン）、`open-settings-dialog`（サイドバー最下部に固定）
-- 設定ダイアログ: `settings-dialog`, `settings-content`（スクロール領域）, `close-settings-dialog`, タブ `settings-tab-general` / `settings-tab-providers` / `settings-tab-system-prompt` / `settings-tab-skills` / `settings-tab-about`
+- 設定ダイアログ: `settings-dialog`, `settings-content`（スクロール領域）, `close-settings-dialog`, タブ `settings-tab-general` / `settings-tab-providers` / `settings-tab-mcp` / `settings-tab-system-prompt` / `settings-tab-skills` / `settings-tab-about`
+- MCP（「MCP」タブ内）: `mcp-name-input`, `mcp-transport-stdio`, `mcp-transport-http`, `mcp-command-input`, `mcp-args-input`, `mcp-url-input`, `add-mcp-server`, `mcp-server-{index}`（登録順、0始まり）, `toggle-mcp-server-{index}`, `remove-mcp-server-{index}`
 - スキル（「スキル」タブ内）: `toggle-skill-{name}`（認識しているスキルのオン/オフ、`name` はスキル名）
 - 情報（「情報」タブ内）: `about-app-name`, `about-version`, `about-author`, `about-author-url`（`https://hapichan.dev`）, `about-repository-link`（`https://github.com/fhrk-78/harness`）
 - セッションタイトル生成モデル（「全般」タブ内）: `title-model-select`, `title-model-trigger`, 検索欄 `title-model-search`、承認判定モデル: `judge-model-select`, `judge-model-trigger`, 検索欄 `judge-model-search`、テーマ: `theme-select`, `theme-trigger`、送信キー: `send-key-select`, `send-key-trigger`（選択肢の「使用しない（先頭のメッセージから生成）」「未設定（手動承認へフォールバック）」は `role:option[...]` で選べる）、自動圧縮: `toggle-auto-compact`

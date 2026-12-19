@@ -188,7 +188,7 @@ when(
 ```
 
 - 設定モーダルのパネルは `w(px(640.0)).h(px(520.0)).overflow_hidden().flex_col()`。ヘッダーの下は `view().flex_1().min_h_0().w_full().flex_row()` にし、左に縦並びタブのサイドバー（`w(px(184.0)).h_full().flex_col().gap_1().p_2().border_r_1()` に `w_full()` のタブボタン）、右に `view().flex_1().min_w_0().min_h_0().h_full().flex_col().child(scroll().test_id("settings-content").flex_1()...)` を置く
-- 設定モーダルへの項目追加は `src/ui/settings_dialog.rs` のパネル関数へ: 全般タブは `general_panel(ctrl)`、プロバイダータブは `src/ui/providers_panel.rs` の `providers_panel(ctrl)`、システムプロンプトタブは `system_prompt_panel(ctrl)`。各パネルは `impl IntoElement + use<>`（または `AnyElement`）にし、中は `view().flex_col().gap_2()` に設定行を並べる。タブの enum は `controller::SettingsTab`
+- 設定モーダルへの項目追加は `src/ui/settings_dialog.rs` のパネル関数へ: 全般タブは `general_panel(ctrl)`、プロバイダータブは `src/ui/providers_panel.rs` の `providers_panel(ctrl)`、MCP タブは `src/ui/mcp_panel.rs` の `mcp_panel(ctrl)`、システムプロンプトタブは `system_prompt_panel(ctrl)`。各パネルは `impl IntoElement + use<>`（または `AnyElement`）にし、中は `view().flex_col().gap_2()` に設定行を並べる。タブの enum は `controller::SettingsTab`
 - モーダルは `src/ui/mod.rs` の `shell()` に子として追加する。現在の順序は `settings_dialog` → `confirm_delete_session_dialog` で、後ろほど上に重なる
 - 開閉状態は `Controller` の `Signal<bool>`（例: `show_settings`）と `Signal<Option<...>>`（削除確認対象 `session_delete` など）。開くメソッドで状態をセットし、閉じるメソッドで後始末する
 - genai のプロバイダー一覧は独自登録ダイアログを持たない。`providers_panel.rs` の `provider_card` は外側のカードを静的に組み、オン/オフ・取得状態・選択中モデル一覧だけを内側の `dynamic` にする（API キー入力欄を `dynamic` の外に置き、入力のたびにフォーカスが外れないようにする）
@@ -223,6 +223,7 @@ pub(super) enum SettingsTab {
     #[default]
     General,
     Providers,
+    Mcp,
     SystemPrompt,
     Skills,
     About,
@@ -230,7 +231,7 @@ pub(super) enum SettingsTab {
 ```
 
 - タブ列: コンテンツ左の `view().w(px(184.0)).h_full().flex_col().gap_1().p_2().border_r_1()` に `w_full()` のタブボタンを縦に並べる（`settings_dialog.rs` の `tab_button`）
-- 内容: タブ列の右の `view().flex_1().min_w_0().min_h_0().h_full().flex_col().child(scroll().test_id("settings-content").flex_1().w_full().child(view().flex_col().gap_3().p_4().child(when(...General...)).child(when(...Providers...))))`
+- 内容: タブ列の右の `view().flex_1().min_w_0().min_h_0().h_full().flex_col().child(scroll().test_id("settings-content").flex_1().w_full().child(view().flex_col().gap_3().p_4().child(when(...General...)).child(when(...Providers...)).child(when(...Mcp...))...))`
 - `when` の条件は `let ctrl = ctrl.clone(); move || ctrl.settings_tab.get() == SettingsTab::Providers` のように毎回 clone する
 - 開くたびに先頭タブへ戻したいなら `open_settings()` で `self.settings_tab.set(SettingsTab::General)` する
 

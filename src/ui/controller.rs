@@ -12,6 +12,9 @@ use genai::adapter::AdapterKind;
 use nsh_core::prelude::*;
 
 use crate::agent::genai_provider;
+use crate::agent::mcp::{
+	self, McpEvent, McpManager, McpServerState, McpToolSpec,
+};
 use crate::agent::{
 	self, AgentMode, AgentProvider, ApprovalPolicy, ProviderConfig, ProviderEvent, ProviderMessage,
 	ToolCall,
@@ -20,7 +23,9 @@ use crate::approval::{self, RiskLevel};
 use crate::compact;
 use crate::context;
 use crate::session::{self, SessionData, SessionMeta};
-use crate::settings::{self, AppSettings, ModelChoice, SendKey, ThemeMode};
+use crate::settings::{
+	self, AppSettings, McpServerConfig, McpTransport, ModelChoice, SendKey, ThemeMode,
+};
 use crate::skills::SkillCatalog;
 use crate::storage;
 use crate::system_prompt;
@@ -37,12 +42,22 @@ pub(super) enum SettingsTab {
 	General,
 	/// Provider catalog, model switching and on/off / API-key settings.
 	Providers,
+	/// External MCP servers and their connection status.
+	Mcp,
 	/// User-added system prompt segments.
 	SystemPrompt,
 	/// Currently recognized skills with on/off toggles.
 	Skills,
 	/// App version, author and source repository information.
 	About,
+}
+
+/// The transport selected in the MCP tab's add-server form.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum McpDraftTransport {
+	#[default]
+	Stdio,
+	Http,
 }
 
 /// The fetched model list / loading state of one genai provider.
@@ -103,6 +118,20 @@ pub(crate) struct Controller {
 	pub(super) prompt_settings: Signal<system_prompt::PromptSettings>,
 	/// Skill names turned off in the skills settings tab.
 	pub(super) disabled_skills: Signal<Vec<String>>,
+	/// Configured MCP servers (stdio commands and Streamable HTTP URLs).
+	pub(super) mcp_servers: Signal<Vec<McpServerConfig>>,
+	/// Connection state and discovered tools per MCP server name.
+	pub(super) mcp_status: Signal<BTreeMap<String, McpServerState>>,
+	/// Draft name in the MCP tab's add-server form.
+	pub(super) new_mcp_name: Signal<String>,
+	/// Selected transport in the MCP tab's add-server form.
+	pub(super) new_mcp_transport: Signal<McpDraftTransport>,
+	/// Draft command in the MCP tab's stdio add-server form.
+	pub(super) new_mcp_command: Signal<String>,
+	/// Draft arguments (whitespace separated) for a stdio MCP server.
+	pub(super) new_mcp_args: Signal<String>,
+	/// Draft URL in the MCP tab's Streamable HTTP add-server form.
+	pub(super) new_mcp_url: Signal<String>,
 	/// The provider/model used to generate session titles (`None`: derive
 	/// titles from the first user message).
 	pub(super) title_model: Signal<Option<ModelChoice>>,
@@ -127,6 +156,8 @@ pub(crate) struct Controller {
 	/// The App component's owner: tasks spawned under it survive the
 	/// re-rendering of dynamic regions (such as the review pane's buttons).
 	owner: Owner,
+	/// Running MCP client connections and their tool caches.
+	mcp: McpManager,
 	/// Where the session and providers are kept (`None` in headless tests).
 	data_dir: Option<PathBuf>,
 }
@@ -150,6 +181,8 @@ impl Controller {
 		let session_metas: Vec<SessionMeta> =
 			loaded.sessions.iter().map(SessionData::meta).collect();
 		let active_on_disk = loaded.active;
+		let (mcp_events_tx, mcp_events_rx) = tokio::sync::mpsc::unbounded_channel();
+		let mcp = McpManager::new(mcp_events_tx, mock_available);
 		let ctrl = Self {
 			workspace: signal(None),
 			workspace_input: signal(String::new()),
@@ -175,6 +208,13 @@ impl Controller {
 			theme_mode: signal(theme_mode),
 			prompt_settings: signal(prompt_settings),
 			disabled_skills: signal(app_settings.disabled_skills),
+			mcp_servers: signal(app_settings.mcp_servers),
+			mcp_status: signal(BTreeMap::new()),
+			new_mcp_name: signal(String::new()),
+			new_mcp_transport: signal(McpDraftTransport::Stdio),
+			new_mcp_command: signal(String::new()),
+			new_mcp_args: signal(String::new()),
+			new_mcp_url: signal(String::new()),
 			title_model: signal(app_settings.title_model),
 			judge_model: signal(app_settings.judge_model),
 			auto_compact: signal(auto_compact),
@@ -188,10 +228,13 @@ impl Controller {
 			generation: Rc::new(Cell::new(0)),
 			cancel: Rc::new(RefCell::new(None)),
 			owner: Owner::current(),
+			mcp,
 			data_dir: data_dir.clone(),
 		};
 		set_color_scheme(theme_appearance(theme_mode));
 		ctrl.reconcile_model_settings();
+		ctrl.start_mcp_events(mcp_events_rx);
+		ctrl.sync_mcp_servers();
 		// Restore the active session when its workspace still exists.
 		if let Some(active_id) = &active_on_disk {
 			let saved = ctrl
@@ -744,10 +787,139 @@ impl Controller {
 			provider_api_keys: self.provider_api_keys.get_untracked(),
 			provider_enabled: self.provider_enabled.get_untracked(),
 			disabled_skills: self.disabled_skills.get_untracked(),
+			mcp_servers: self.mcp_servers.get_untracked(),
 		};
 		if let Err(error) = settings::save(dir, &settings) {
 			self.error.set(Some(error));
 		}
+	}
+
+	/// Starts the task receiving MCP connection-state events from the manager.
+	fn start_mcp_events(&self, mut rx: tokio::sync::mpsc::UnboundedReceiver<McpEvent>) {
+		let ctrl = self.clone();
+		let owner = self.owner;
+		owner.run(move || {
+			spawn(async move {
+				while let Some(McpEvent::State { server, state }) = rx.recv().await {
+					ctrl.mcp_status.update(|states| {
+						states.insert(server, state);
+					});
+				}
+			});
+		});
+	}
+
+	/// Applies the configured MCP servers to the running manager.
+	fn sync_mcp_servers(&self) {
+		self.mcp.sync_servers(&self.mcp_servers.get_untracked());
+	}
+
+	/// The MCP tool specs currently offered to the model (tracks signals).
+	pub(super) fn mcp_tool_specs(&self) -> Vec<McpToolSpec> {
+		mcp::collect_tool_specs(&self.mcp_servers.get(), &self.mcp_status.get())
+	}
+
+	fn mcp_tool_specs_untracked(&self) -> Vec<McpToolSpec> {
+		mcp::collect_tool_specs(
+			&self.mcp_servers.get_untracked(),
+			&self.mcp_status.get_untracked(),
+		)
+	}
+
+	/// Selects the transport shown in the MCP tab's add-server form.
+	pub(super) fn select_mcp_transport(&self, transport: McpDraftTransport) {
+		self.new_mcp_transport.set(transport);
+	}
+
+	/// Adds a server from the MCP tab's form, saves settings and connects.
+	pub(super) fn add_mcp_server(&self) {
+		let name = self.new_mcp_name.get_untracked().trim().to_string();
+		if name.is_empty() {
+			self.error.set(Some("MCP サーバー名を入力してください。".into()));
+			return;
+		}
+		if self
+			.mcp_servers
+			.get_untracked()
+			.iter()
+			.any(|server| server.name.eq_ignore_ascii_case(&name))
+		{
+			self.error
+				.set(Some(format!("同じ名前の MCP サーバーが既にあります: {name}")));
+			return;
+		}
+		let transport = match self.new_mcp_transport.get_untracked() {
+			McpDraftTransport::Stdio => {
+				let command = self.new_mcp_command.get_untracked().trim().to_string();
+				if command.is_empty() {
+					self.error
+						.set(Some("MCP サーバーのコマンドを入力してください。".into()));
+					return;
+				}
+				let args = self
+					.new_mcp_args
+					.get_untracked()
+					.split_whitespace()
+					.map(str::to_string)
+					.collect();
+				McpTransport::Stdio { command, args }
+			}
+			McpDraftTransport::Http => {
+				let url = self.new_mcp_url.get_untracked().trim().to_string();
+				if url.is_empty() {
+					self.error
+						.set(Some("MCP サーバーの URL を入力してください。".into()));
+					return;
+				}
+				McpTransport::Http { url }
+			}
+		};
+		self.mcp_servers.update(|servers| {
+			servers.push(McpServerConfig {
+				name,
+				enabled: true,
+				transport,
+			});
+		});
+		batch(|| {
+			self.new_mcp_name.set(String::new());
+			self.new_mcp_transport.set(McpDraftTransport::Stdio);
+			self.new_mcp_command.set(String::new());
+			self.new_mcp_args.set(String::new());
+			self.new_mcp_url.set(String::new());
+			self.error.set(None);
+		});
+		self.save_settings();
+		self.sync_mcp_servers();
+	}
+
+	/// Deletes the configured MCP server `name`, saves settings and disconnects.
+	pub(super) fn remove_mcp_server(&self, name: &str) {
+		let before = self.mcp_servers.get_untracked().len();
+		self.mcp_servers
+			.update(|servers| servers.retain(|server| server.name != name));
+		if self.mcp_servers.get_untracked().len() == before {
+			return;
+		}
+		self.save_settings();
+		self.sync_mcp_servers();
+	}
+
+	/// Enables or disables the MCP server `name`, saves settings and
+	/// connects or disconnects accordingly.
+	pub(super) fn toggle_mcp_server(&self, name: &str) {
+		let mut changed = false;
+		self.mcp_servers.update(|servers| {
+			if let Some(server) = servers.iter_mut().find(|server| server.name == name) {
+				server.enabled = !server.enabled;
+				changed = true;
+			}
+		});
+		if !changed {
+			return;
+		}
+		self.save_settings();
+		self.sync_mcp_servers();
 	}
 
 	/// Opens the settings dialog on its first tab (全般).
@@ -756,6 +928,11 @@ impl Controller {
 			self.settings_tab.set(SettingsTab::General);
 			self.show_settings.set(true);
 			self.provider_search.set(String::new());
+			self.new_mcp_name.set(String::new());
+			self.new_mcp_transport.set(McpDraftTransport::Stdio);
+			self.new_mcp_command.set(String::new());
+			self.new_mcp_args.set(String::new());
+			self.new_mcp_url.set(String::new());
 			self.error.set(None);
 		});
 	}
@@ -901,6 +1078,7 @@ impl Controller {
 					skills_catalog,
 					prompt_settings: self.prompt_settings.get_untracked(),
 					mode,
+					mcp_tools: self.mcp_tool_specs_untracked(),
 				};
 				Ok(Box::new(agent::genai_provider::GenaiProvider::new(config)))
 			}
@@ -929,11 +1107,13 @@ impl Controller {
 		)
 		.without(&disabled_skills);
 		let skills_catalog = skills.prompt_section();
-		context::system_tokens(
+		let mcp_tools = agent::mcp_tool_specs(&self.mcp_tool_specs());
+		context::system_tokens_with_tools(
 			settings,
 			agents_md.as_deref(),
 			skills_catalog.as_deref(),
 			mode,
+			&mcp_tools,
 		)
 	}
 
@@ -1394,6 +1574,9 @@ impl Controller {
 							ProposalKind::Command { .. } => {
 								"Cancelled by the user before approval. The command was not run."
 							}
+							ProposalKind::McpCall { .. } => {
+								"Cancelled by the user before approval. The MCP tool was not run."
+							}
 						};
 						messages.push(ProviderMessage::Tool {
 							call_id: proposal.call_id.clone(),
@@ -1672,6 +1855,30 @@ impl Controller {
 						Err(error) => results.push((call.id, format!("Error: {error}"))),
 					}
 				}
+				other if other.starts_with(mcp::TOOL_PREFIX) => {
+					let Some(spec) = self
+						.mcp_tool_specs_untracked()
+						.into_iter()
+						.find(|spec| spec.exposed_name == other)
+					else {
+						results.push((
+							call.id,
+							format!("Error: 利用できない MCP ツールです: {other}"),
+						));
+						continue;
+					};
+					added.push(ChangeProposal {
+						id: next_id,
+						call_id: call.id,
+						kind: ProposalKind::McpCall {
+							server: spec.server,
+							tool: spec.tool,
+							arguments: arguments.clone(),
+						},
+						status: ProposalStatus::Pending,
+					});
+					next_id += 1;
+				}
 				other => results.push((call.id, format!("Error: 未知のツールです: {other}"))),
 			}
 		}
@@ -1870,6 +2077,67 @@ impl Controller {
 							Err(error) => (
 								ProposalStatus::Failed(error.clone()),
 								format!("Command failed: {error}"),
+							),
+						};
+						let still_active = session_id.is_some()
+							&& ctrl.active_session.get_untracked() == session_id;
+						if still_active {
+							batch(|| {
+								ctrl.set_proposal_status(id, status);
+								ctrl.conversation.update(|messages| {
+									messages.push(ProviderMessage::Tool { call_id, content });
+								});
+								ctrl.maybe_continue_turn();
+							});
+							ctrl.save_session();
+						} else if let Some(session_id) = &session_id {
+							ctrl.apply_stored_command_result(
+								session_id, id, status, &call_id, &content,
+							);
+						}
+					});
+				});
+			}
+			ProposalKind::McpCall {
+				server,
+				tool,
+				arguments,
+			} => {
+				if !approve {
+					self.finish_decision(
+						id,
+						proposal.call_id,
+						ProposalStatus::Rejected,
+						"Rejected by the user. The MCP tool was not run.".to_string(),
+					);
+					return;
+				}
+				self.set_proposal_status(id, ProposalStatus::Running);
+				self.save_session();
+				let session_id = self.active_session.get_untracked();
+				let call_id = proposal.call_id;
+				let mcp = self.mcp.clone();
+				let tool_name = tool.clone();
+				let (tx, rx) = tokio::sync::oneshot::channel();
+				std::thread::spawn(move || {
+					let result = mcp.call_tool(&server, &tool, arguments);
+					let _ = tx.send(result);
+				});
+				let ctrl = self.clone();
+				let owner = self.owner;
+				owner.run(move || {
+					spawn(async move {
+						let result = rx.await.unwrap_or_else(|_| {
+							Err("MCP ツールの結果を受け取れませんでした".into())
+						});
+						let (status, content) = match result {
+							Ok(text) => (
+								ProposalStatus::Applied,
+								format!("MCP tool finished ({tool_name}):\n{text}"),
+							),
+							Err(error) => (
+								ProposalStatus::Failed(error.clone()),
+								format!("MCP tool failed: {error}"),
 							),
 						};
 						let still_active = session_id.is_some()

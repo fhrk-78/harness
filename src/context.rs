@@ -6,6 +6,7 @@
 
 use crate::agent::{AgentMode, ProviderMessage};
 use crate::system_prompt::{self, PromptSettings};
+use serde_json::Value;
 
 /// The baseline context window used for the percentage (tokens).
 pub const DEFAULT_CONTEXT_LIMIT_TOKENS: usize = 128_000;
@@ -65,16 +66,34 @@ pub fn messages_tokens(messages: &[ProviderMessage]) -> usize {
 
 /// Estimated tokens of the system prompt (the active segments, `AGENTS.md`,
 /// the skill catalog in Action mode and the tool definitions in Action mode).
+#[cfg(test)]
 pub fn system_tokens(
 	settings: &PromptSettings,
 	agents_md: Option<&str>,
 	skills_catalog: Option<&str>,
 	mode: AgentMode,
 ) -> usize {
+	system_tokens_with_tools(settings, agents_md, skills_catalog, mode, &Value::Null)
+}
+
+/// Like `system_tokens`, also counting `extra_tool_specs` (MCP tools in the
+/// flat tool-spec array shape) when tools are enabled.
+pub fn system_tokens_with_tools(
+	settings: &PromptSettings,
+	agents_md: Option<&str>,
+	skills_catalog: Option<&str>,
+	mode: AgentMode,
+	extra_tool_specs: &Value,
+) -> usize {
 	let prompt = system_prompt::compose(agents_md, skills_catalog, settings, mode);
 	if mode.tools_enabled() {
-		let tools = crate::agent::tool_specs().to_string();
-		estimate_tokens(&prompt) + estimate_tokens(&tools)
+		let mut tools = crate::agent::tool_specs();
+		if let (Some(tools), Some(extra)) =
+			(tools.as_array_mut(), extra_tool_specs.as_array())
+		{
+			tools.extend(extra.iter().cloned());
+		}
+		estimate_tokens(&prompt) + estimate_tokens(&tools.to_string())
 	} else {
 		estimate_tokens(&prompt)
 	}
@@ -205,6 +224,25 @@ mod tests {
 			AgentMode::Chat,
 		);
 		assert!(chat < base);
+	}
+
+	#[test]
+	fn system_tokens_include_extra_mcp_tools_only_in_action_mode() {
+		let settings = PromptSettings::default();
+		let base = system_tokens(&settings, None, None, AgentMode::Action);
+		let extra = serde_json::json!([{
+			"name": "mcp__mock__echo",
+			"description": "Echoes text",
+			"parameters": { "type": "object", "properties": { "text": { "type": "string" } } }
+		}]);
+		let with_mcp =
+			system_tokens_with_tools(&settings, None, None, AgentMode::Action, &extra);
+		assert!(with_mcp > base);
+
+		let chat_base = system_tokens(&settings, None, None, AgentMode::Chat);
+		let chat_with_mcp =
+			system_tokens_with_tools(&settings, None, None, AgentMode::Chat, &extra);
+		assert_eq!(chat_with_mcp, chat_base);
 	}
 
 	#[test]

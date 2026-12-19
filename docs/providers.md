@@ -93,7 +93,7 @@
   - `ProviderMessage::Assistant` → テキストと `ContentPart::ToolCall`（引数 JSON をパースし、失敗時は文字列のまま）
   - `ProviderMessage::Tool` → `ToolResponse::new(call_id, content)` の Tool メッセージ
   - `ProviderMessage::Summary` → `[Summary of the earlier conversation]\n...` を付けた user メッセージ
-  - Action モードのみ `tools` に 6 つのツール（`Tool::new(name).with_description(...).with_schema(...)`）を設定する。Chat モードでは `tools` を付けず、システムプロンプトも Chat 用（スキルカタログ・ツール用デフォルトセグメントなし）
+  - Action モードのみ `tools` に組み込み 6 ツール（`Tool::new(name).with_description(...).with_schema(...)`）に加えて接続済み MCP サーバーのツール（`ProviderConfig::mcp_tools`、`mcp__<server>__<tool>`）を設定する。Chat モードでは `tools` を付けず、システムプロンプトも Chat 用（スキルカタログ・ツール用デフォルトセグメント・MCP ツールなし）
 - ストリーミングは `ChatOptions::default().with_capture_tool_calls(true)`。`ChatStreamEvent::Chunk` を `ProviderEvent::TextDelta` として送り、`ChatStreamEvent::End` の `captured_tool_calls()` から `ToolCall { id, name, arguments }` を取り出して `ProviderEvent::ToolCalls` を送る。ツール呼び出しが無ければ `ProviderEvent::Done`
 - 停止・キャンセルは `cancel` フラグを 100ms ごと（`tokio::select!` でストリーム読み取りとタイマーを競合）確認し、立っていればストリームを破棄して終了する。エラーは `ProviderEvent::Error` として UI に渡す
 - Chat モードでツール呼び出しが返った場合は従来どおり `Controller` が「Chat モードではツールを利用できません。」エラーでターンを止める
@@ -110,7 +110,7 @@
 ## Action / Chat モード
 
 - `AgentMode` はセッションごとの実行モードで、`Action`（既定）と `Chat` がある。`Controller::mode` に保持し、`SessionData::mode` として保存・復元する（旧セッションファイルは `Action` 扱い）
-- **Action**: ツール定義（6ツール）をリクエストに含める。システムプロンプトは有効なデフォルトセグメント + ユーザー追加セグメント + `AGENTS.md` + スキルカタログ。ツール呼び出しは承認フローに従う
+- **Action**: ツール定義（組み込み 6 ツール + 接続済み MCP ツール）をリクエストに含める。システムプロンプトは有効なデフォルトセグメント + ユーザー追加セグメント + `AGENTS.md` + スキルカタログ。ツール呼び出しは承認フローに従う（MCP ツールは全件承認必須、[mcp.md](mcp.md)）
 - **Chat**: ツールを送らず、ツール用のデフォルトセグメントとスキルカタログも使わない。システムプロンプトは `CHAT_MODE_SEGMENT` + ユーザー追加セグメント + `AGENTS.md`
 - 切替 UI: 入力欄・送信ボタンの下の段で承認ポリシー選択の左隣にある `chat-mode-action` / `chat-mode-chat` ボタン（`chat-mode-toggle`）。切替時に `select_mode` がセッションを保存する
 
@@ -141,6 +141,7 @@
 
 - `title_model` / `judge_model` は未設定なら `null`。プロバイダーキーは `AdapterKind::as_lower_str()`、モデルは名前空間なしのモデル名
 - `provider_api_keys` / `provider_enabled` は空でも `{}` として保存される。旧ファイルにこれらが無い場合は空として読み込む
+- `disabled_skills` は設定「スキル」タブのオフにしたスキル名、`mcp_servers` は設定「MCP」タブで登録した MCP サーバー（省略時は空配列、詳細は [mcp.md](mcp.md)）
 - 旧 `providers.json` は読み書きしない
 
 ## 環境変数（初期プロバイダー）
@@ -162,5 +163,5 @@ nsh run
 
 - 設定モーダル（`settings_dialog`）とセッション削除確認モーダル（`sidebar::confirm_delete_session_dialog`）は共通の `modal_frame(label, panel)`（`src/ui/widgets.rs`）を使う
 - プロバイダー登録/編集/削除ダイアログ（`register_dialog.rs`）は genai 移行に伴い削除した
-- プロバイダー一覧は `src/ui/providers_panel.rs` に分離している。各プロバイダーのカードは外側を静的なツリーで組み、オン/オフ・取得状態・選択中カードのモデル一覧だけを内側の `dynamic` にする（API キー入力欄を `dynamic` の外に置くことで、1文字入力するたびに再構築されてフォーカスが外れるのを防ぐ）
+- プロバイダー一覧は `src/ui/providers_panel.rs`、MCP サーバー一覧・追加フォームは `src/ui/mcp_panel.rs` に分離している。各プロバイダーのカードは外側を静的なツリーで組み、オン/オフ・取得状態・選択中カードのモデル一覧だけを内側の `dynamic` にする（API キー入力欄を `dynamic` の外に置くことで、1文字入力するたびに再構築されてフォーカスが外れるのを防ぐ）
 - モデル一覧の絞り込み入力 `provider-model-filter-input` も、絞り込み対象のリストを描画する内側の `dynamic` とは別に置く

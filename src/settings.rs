@@ -94,6 +94,63 @@ impl SendKey {
 	}
 }
 
+/// How the app connects to one MCP server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case")]
+pub enum McpTransport {
+	/// Spawn a local command and talk MCP over stdin/stdout.
+	Stdio {
+		command: String,
+		#[serde(default)]
+		args: Vec<String>,
+	},
+	/// Connect to a Streamable HTTP MCP endpoint.
+	Http { url: String },
+}
+
+/// One configured MCP server in `settings.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpServerConfig {
+	/// Unique display name, also used in the exposed tool prefix.
+	pub name: String,
+	/// Whether the app connects to this server and offers its tools.
+	#[serde(default = "default_enabled")]
+	pub enabled: bool,
+	/// Transport configuration.
+	pub transport: McpTransport,
+}
+
+fn default_enabled() -> bool {
+	true
+}
+
+impl McpServerConfig {
+	/// A stdio server using `command` and `args`.
+	#[cfg(test)]
+	pub fn stdio(name: &str, command: &str, args: Vec<String>) -> Self {
+		Self {
+			name: name.trim().to_string(),
+			enabled: true,
+			transport: McpTransport::Stdio {
+				command: command.trim().to_string(),
+				args,
+			},
+		}
+	}
+
+	/// A Streamable HTTP server at `url`.
+	#[cfg(test)]
+	pub fn http(name: &str, url: &str) -> Self {
+		Self {
+			name: name.trim().to_string(),
+			enabled: true,
+			transport: McpTransport::Http {
+				url: url.trim().to_string(),
+			},
+		}
+	}
+}
+
 /// Settings editable in the settings dialog.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -119,6 +176,10 @@ pub struct AppSettings {
 	/// Skill names turned off in the skills settings tab. Disabled skills are
 	/// omitted from the skill catalog and `read_skill`.
 	pub disabled_skills: Vec<String>,
+	/// Configured external MCP servers (stdio commands and Streamable HTTP
+	/// endpoints). Disabled servers are neither connected nor offered to the
+	/// model.
+	pub mcp_servers: Vec<McpServerConfig>,
 }
 
 impl Default for AppSettings {
@@ -132,6 +193,7 @@ impl Default for AppSettings {
 			provider_api_keys: BTreeMap::new(),
 			provider_enabled: BTreeMap::new(),
 			disabled_skills: Vec::new(),
+			mcp_servers: Vec::new(),
 		}
 	}
 }
@@ -185,6 +247,52 @@ fn normalize_disabled_skills(skills: &[String]) -> Vec<String> {
 	normalized
 }
 
+fn normalize_mcp_servers(servers: &[McpServerConfig]) -> Vec<McpServerConfig> {
+	let mut normalized: Vec<McpServerConfig> = Vec::new();
+	for server in servers {
+		let name = server.name.trim();
+		if name.is_empty()
+			|| normalized
+				.iter()
+				.any(|existing| existing.name.eq_ignore_ascii_case(name))
+		{
+			continue;
+		}
+		let transport = match &server.transport {
+			McpTransport::Stdio { command, args } => {
+				let command = command.trim();
+				if command.is_empty() {
+					continue;
+				}
+				let args: Vec<String> = args
+					.iter()
+					.map(|arg| arg.trim().to_string())
+					.filter(|arg| !arg.is_empty())
+					.collect();
+				McpTransport::Stdio {
+					command: command.to_string(),
+					args,
+				}
+			}
+			McpTransport::Http { url } => {
+				let url = url.trim();
+				if url.is_empty() {
+					continue;
+				}
+				McpTransport::Http {
+					url: url.to_string(),
+				}
+			}
+		};
+		normalized.push(McpServerConfig {
+			name: name.to_string(),
+			enabled: server.enabled,
+			transport,
+		});
+	}
+	normalized
+}
+
 /// The settings file under `data_dir`.
 pub fn path(data_dir: &Path) -> PathBuf {
 	data_dir.join(FILE_NAME)
@@ -202,6 +310,7 @@ pub fn load(data_dir: &Path) -> AppSettings {
 	settings.provider_api_keys = normalize_api_keys(&settings.provider_api_keys);
 	settings.provider_enabled = normalize_enabled(&settings.provider_enabled);
 	settings.disabled_skills = normalize_disabled_skills(&settings.disabled_skills);
+	settings.mcp_servers = normalize_mcp_servers(&settings.mcp_servers);
 	settings
 }
 
@@ -218,6 +327,7 @@ pub fn save(data_dir: &Path, settings: &AppSettings) -> Result<(), String> {
 		provider_api_keys: normalize_api_keys(&settings.provider_api_keys),
 		provider_enabled: normalize_enabled(&settings.provider_enabled),
 		disabled_skills: normalize_disabled_skills(&settings.disabled_skills),
+		mcp_servers: normalize_mcp_servers(&settings.mcp_servers),
 	};
 	let json = serde_json::to_string_pretty(&settings)
 		.map_err(|error| format!("設定を保存できません: {error}"))?;
@@ -269,6 +379,19 @@ mod tests {
 				"alpha".into(),
 				"".into(),
 			],
+			mcp_servers: vec![
+				McpServerConfig::stdio(" files ", " npx ", vec![" -y ".into(), "".into()]),
+				McpServerConfig::http("remote", " https://example.test/mcp "),
+				McpServerConfig {
+					name: "FILES".into(),
+					enabled: false,
+					transport: McpTransport::Http {
+						url: "https://duplicate.test".into(),
+					},
+				},
+				McpServerConfig::stdio("", "npx", Vec::new()),
+				McpServerConfig::stdio("empty-command", "   ", Vec::new()),
+			],
 		};
 		save(&dir, &settings).unwrap();
 		assert!(path(&dir).ends_with("settings.json"));
@@ -293,6 +416,10 @@ mod tests {
 				provider_api_keys: expected_api_keys,
 				provider_enabled: expected_provider_enabled,
 				disabled_skills: vec!["alpha".into(), "hide-skill".into()],
+				mcp_servers: vec![
+					McpServerConfig::stdio("files", "npx", vec!["-y".into()]),
+					McpServerConfig::http("remote", "https://example.test/mcp"),
+				],
 			}
 		);
 
@@ -314,6 +441,7 @@ mod tests {
 		assert!(loaded.provider_api_keys.is_empty());
 		assert!(loaded.provider_enabled.is_empty());
 		assert!(loaded.disabled_skills.is_empty());
+		assert!(loaded.mcp_servers.is_empty());
 
 		assert_eq!(ThemeMode::default(), ThemeMode::System);
 		assert_eq!(ThemeMode::ALL.len(), 3);

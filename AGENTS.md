@@ -7,6 +7,7 @@
 - 技術構成: Rust + [NSH](https://nsh.dev) 0.10.0。UI は Rust 優先（`src/ui/`）。対応はまず **Windows のみ**（MVP）
 - プロバイダー管理: [genai](https://github.com/jeremychone/rust-genai) crate（0.7）の `AdapterKind` をそのまま使う。設定「プロバイダー」タブに genai のプロバイダー一覧を表示し、オン/オフと API キー上書きを `settings.json` の `provider_enabled` / `provider_api_keys` に保存する。API キーは既定で genai 標準の環境変数（`OPENAI_API_KEY` 等）を使い、上書きキーがあれば優先する。独自のプリセット・プロファイル登録・`providers.json`・独自 HTTP 実装は持たない
 - genai 連携: `src/agent/genai_provider.rs` が `AdapterKind` キー変換、API キー上書き用の AuthResolver、モデル一覧（`all_model_names`）、`GenaiProvider` のストリーミングチャット/ツール呼び出し、補助モデル用の `complete_text` を担当する。オフのプロバイダーはモデル選択肢・補助モデル・送信から除外される
+- MCP: [rmcp](https://github.com/modelcontextprotocol/rust-sdk) crate（3.16）の `client` feature で外部 MCP サーバー（stdio 子プロセス / Streamable HTTP）へ接続し、ツール一覧を取得して Action モードで `mcp__<server>__<tool>` としてモデルに公開する。設定の「MCP」タブでサーバーの追加・削除・オン/オフと接続状態・ツール一覧を表示し、`settings.json` の `mcp_servers` に保存する。MCP ツール呼び出しは全ツール承認必須で `ChangeProposal`（`ProposalKind::McpCall`）を通す。詳細は `docs/mcp.md`
 - モデルの絞り込み: チャットのモデル選択・設定のミニモデル選択・選択中プロバイダーカード内のモデル一覧を文字入力で部分一致絞り込みできる。プロバイダー一覧も「プロバイダー」タブの検索欄（`provider-search-input`）で表示名・アダプターキー・環境変数名から絞り込める
 - スキル: `~/.agents/skills` とワークスペースの `.agents/skills` のカタログを毎ターン読み込み、`read_skill` で本文・同梱ファイルを読み込める。設定の「スキル」タブで現在認識しているスキルをオン/オフでき、オフのスキルはカタログと `read_skill` から除外される（`settings.json` の `disabled_skills` に保存）
 - システムプロンプト: 基本セグメント（デフォルトはオン/オフ可）+ 設定の「システムプロンプト」タブで追加したタイトル・内容付きセグメント + `AGENTS.md` + スキルカタログを連結する。設定は `system_prompt.json` に保存
@@ -31,6 +32,7 @@
 | モジュール配置・依存の向き・非同期と owner・セッション・ブランディング | `docs/architecture.md` |
 | プロバイダー管理（genai）、オン/オフ、API キー上書き、モデル取得・切替、セッションタイトル生成モデル、承認ポリシー・判定モデル、システムプロンプトのセグメント、環境変数、ダイアログ実装 | `docs/providers.md` |
 | 編集ポリシー（提案→承認→適用）の詳細、ツール語彙、パス安全性、スキル（`.agents/skills`）、コマンド実行・停止時の挙動 | `docs/tools-and-safety.md` |
+| MCP クライアント（rmcp）、サーバー設定（stdio / Streamable HTTP）、接続管理、MCP ツールの承認フロー、設定「MCP」タブ | `docs/mcp.md` |
 | UI レイアウト、コンポーザー、モーダル、アイコン（`nsh-icon-tabler`） | `docs/ui.md` |
 | テストの追加・変更、Mock プロバイダ、test_id 一覧、テスト環境の注意 | `docs/testing.md` |
 
@@ -42,6 +44,7 @@
 
 - エージェントの変更系ツール（`write_file` / `replace_in_file` / `run_command`）は直接実行しない
 - ハーネスが `ChangeProposal` を作って UI で承認を求め、**承認されたときだけ** `Workspace::apply` / `Workspace::run_command` を実行する
+- MCP ツール呼び出しも例外にしない。全 MCP ツールを `ProposalKind::McpCall` の提案にし、承認されたときだけ `McpManager::call_tool` を実行する（`readOnlyHint` などで自動実行しない）
 - 「拒否」された場合は何も書き込まず/実行せず、結果をモデルに返す
 - `read_file` / `list_files` の読み取り専用ツールは自動実行してよい
 - 詳細な遵守事項は必ず `docs/tools-and-safety.md` を読むこと
@@ -63,6 +66,7 @@ cargo run          # Win32 バックエンドで直接起動
 ## 実装時の重要な注意（要約。詳細は必ず各 docs を参照）
 
 - **UI を変更するときは、リポジトリ内のスキル `.agents/skills/nsh-gui/SKILL.md`（`nsh-gui`）を読み込んで従うこと**（変更の置き場所・デザインの基準・モーダル/アイコンのレシピ・テストと docs 更新の手順）
+- MCP クライアントは `src/agent/mcp.rs`（NSH 非依存）に集約する。設定 UI は `src/ui/mcp_panel.rs`、承認・提案は `ProposalKind::McpCall`、ツール公開は `agent/mcp.rs` の `collect_tool_specs` / `agent/tools.rs` の `mcp_tool_specs` / `agent/genai_provider.rs` の `tool_definitions` を通す
 - `src/ui/controller.rs` は状態とアクションのみを持ち、ビューは `src/ui/*.rs`、共通ヘルパーは `src/ui/widgets.rs` に置く
 - `spawn` は現在の owner に紐づく。`dynamic` 区域内のボタン等から直接呼ばず、`owner.run(|| spawn(...))` で起動する（`docs/architecture.md`）
 - モーダルは `dialog()` の**子**にフルサイズ view を置いて中央寄せする（`docs/providers.md` の「ダイアログ UI の実装メモ」）

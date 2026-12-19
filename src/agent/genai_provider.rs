@@ -18,7 +18,8 @@ use genai::{Client, ModelIden};
 use serde_json::Value;
 use tokio::sync::mpsc::UnboundedSender;
 
-use super::tools::{system_prompt, tool_specs};
+use super::mcp::McpToolSpec;
+use super::tools::{mcp_tool_specs, system_prompt, tool_specs};
 use super::{
 	AgentMode, AgentProvider, ProviderConfig, ProviderEvent, ProviderMessage, ToolCall,
 };
@@ -262,7 +263,7 @@ pub(crate) fn build_chat_request(
 		request = request.append_message(convert_message(message));
 	}
 	if config.mode.tools_enabled() {
-		request = request.with_tools(tool_definitions());
+		request = request.with_tools(tool_definitions(&config.mcp_tools));
 	}
 	request
 }
@@ -299,8 +300,8 @@ fn convert_message(message: &ProviderMessage) -> ChatMessage {
 	}
 }
 
-fn tool_definitions() -> Vec<Tool> {
-	tool_specs()
+fn tool_definitions(mcp_tools: &[McpToolSpec]) -> Vec<Tool> {
+	let mut tools: Vec<Tool> = tool_specs()
 		.as_array()
 		.map(|specs| {
 			specs
@@ -323,7 +324,25 @@ fn tool_definitions() -> Vec<Tool> {
 				})
 				.collect()
 		})
+		.unwrap_or_default();
+	for spec in mcp_tool_specs(mcp_tools)
+		.as_array()
+		.map(Vec::as_slice)
 		.unwrap_or_default()
+	{
+		let Some(name) = spec.get("name").and_then(|value| value.as_str()) else {
+			continue;
+		};
+		let mut tool = Tool::new(name);
+		if let Some(description) = spec.get("description").and_then(|value| value.as_str()) {
+			tool = tool.with_description(description);
+		}
+		if let Some(schema) = spec.get("parameters").cloned() {
+			tool = tool.with_schema(schema);
+		}
+		tools.push(tool);
+	}
+	tools
 }
 
 /// `Tool::new` accepts anything `Into<ToolName>`; this keeps the call site
@@ -428,6 +447,7 @@ mod tests {
 			skills_catalog: None,
 			prompt_settings: Default::default(),
 			mode: AgentMode::Action,
+			mcp_tools: Vec::new(),
 		}
 	}
 
@@ -508,6 +528,39 @@ mod tests {
 		let tools = request.tools.as_ref().unwrap();
 		assert_eq!(tools.len(), 6);
 		assert!(tools.iter().any(|tool| tool.name.as_str() == "read_skill"));
+
+		// MCP tools are appended in Action mode only.
+		config.mcp_tools.push(crate::agent::mcp::McpToolSpec {
+			exposed_name: "mcp__mock__echo".into(),
+			server: "mock".into(),
+			tool: "echo".into(),
+			description: "Echoes text (MCP server: mock)".into(),
+			schema: serde_json::json!({
+				"type": "object",
+				"properties": { "text": { "type": "string" } }
+			}),
+		});
+		let request = build_chat_request(&config, &messages);
+		let tools = request.tools.as_ref().unwrap();
+		assert_eq!(tools.len(), 7);
+		let mcp_tool = tools
+			.iter()
+			.find(|tool| tool.name.as_str() == "mcp__mock__echo")
+			.expect("MCP tool");
+		assert!(
+			mcp_tool
+				.description
+				.as_deref()
+				.is_some_and(|text| text.contains("mock"))
+		);
+		assert_eq!(
+			mcp_tool
+				.schema
+				.as_ref()
+				.and_then(|schema| schema.get("properties"))
+				.and_then(|properties| properties.get("text")),
+			Some(&serde_json::json!({ "type": "string" }))
+		);
 		assert_eq!(request.messages.len(), 4);
 		assert_eq!(request.messages[0].role, ChatRole::User);
 		assert_eq!(request.messages[0].content.first_text(), Some("hi"));

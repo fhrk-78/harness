@@ -54,6 +54,16 @@ pub fn judge_prompt(proposal: &ChangeProposal) -> String {
 		ProposalKind::Command { command } => {
 			format!("Tool: run_command\nCommand: {command}")
 		}
+		ProposalKind::McpCall {
+			server,
+			tool,
+			arguments,
+		} => {
+			format!(
+				"Tool: MCP tool call\nServer: {server}\nTool: {tool}\nArguments:\n{}",
+				truncated(&arguments.to_string(), 3_000)
+			)
+		}
 	};
 	format!(
 		"You are a security reviewer for a coding agent working in a local workspace. \
@@ -129,6 +139,19 @@ mod tests {
 		}
 	}
 
+	fn mcp_proposal() -> ChangeProposal {
+		ChangeProposal {
+			id: 3,
+			call_id: "c3".into(),
+			kind: ProposalKind::McpCall {
+				server: "filesystem".into(),
+				tool: "write_file".into(),
+				arguments: serde_json::json!({ "path": "notes.txt", "content": "hi" }),
+			},
+			status: ProposalStatus::Pending,
+		}
+	}
+
 	#[test]
 	fn parses_risk_levels_from_various_outputs() {
 		assert_eq!(parse_risk("low"), Some(RiskLevel::Low));
@@ -153,6 +176,12 @@ mod tests {
 			prompt.contains("Tool: run_command\nCommand: rm -rf /tmp/example"),
 			"{prompt}"
 		);
+
+		let prompt = judge_prompt(&mcp_proposal());
+		assert!(prompt.contains("Tool: MCP tool call"), "{prompt}");
+		assert!(prompt.contains("Server: filesystem"), "{prompt}");
+		assert!(prompt.contains("Tool: write_file"), "{prompt}");
+		assert!(prompt.contains("notes.txt"), "{prompt}");
 
 		// Long file contents are truncated.
 		let long = "x".repeat(4_000);

@@ -39,6 +39,15 @@ pub enum ProposalKind {
 		/// The command line as the agent wrote it.
 		command: String,
 	},
+	/// Call a tool exposed by a connected MCP server.
+	McpCall {
+		/// Configured MCP server name.
+		server: String,
+		/// Tool name on the MCP server.
+		tool: String,
+		/// JSON arguments passed to the tool.
+		arguments: serde_json::Value,
+	},
 }
 
 /// The state of a [`ChangeProposal`].

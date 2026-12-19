@@ -566,7 +566,9 @@ fn render_message(message: ProviderMessage) -> AnyElement {
 			column.into_element()
 		}
 		ProviderMessage::Tool { content, .. } => {
-			let ok = content.starts_with("Applied") || content.starts_with("Command finished");
+			let ok = content.starts_with("Applied")
+				|| content.starts_with("Command finished")
+				|| content.starts_with("MCP tool finished");
 			let glyph = if ok {
 				Tabler::CircleCheck
 			} else {

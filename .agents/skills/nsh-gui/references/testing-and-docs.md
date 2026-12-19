@@ -119,7 +119,8 @@ if (settingsButton) {
 
 - ワークスペース: `workspace-input`（パス直接入力、Enter = `on_submit` で適用）、`pick-folder`
 - サイドバー: `workspace-input`, `pick-folder`, `session-{index}`（セッション一覧）, `open-settings-dialog`
-- 設定ダイアログ: `settings-dialog`, `settings-content`, `close-settings-dialog`, `settings-tab-general`, `settings-tab-providers`, `settings-tab-system-prompt`, `settings-tab-skills`, `settings-tab-about`
+- 設定ダイアログ: `settings-dialog`, `settings-content`, `close-settings-dialog`, `settings-tab-general`, `settings-tab-providers`, `settings-tab-mcp`, `settings-tab-system-prompt`, `settings-tab-skills`, `settings-tab-about`
+- MCP（「MCP」タブ内）: `mcp-name-input`, `mcp-transport-stdio`, `mcp-transport-http`, `mcp-command-input`, `mcp-args-input`, `mcp-url-input`, `add-mcp-server`, `mcp-server-{index}`, `toggle-mcp-server-{index}`, `remove-mcp-server-{index}`
 - スキル（「スキル」タブ内）: `toggle-skill-{name}`（認識しているスキルのオン/オフ）
 - 情報（「情報」タブ内）: `about-app-name`, `about-version`, `about-author`, `about-author-url`, `about-repository-link`
 - セッションタイトル生成モデル（「全般」タブ内）: `title-model-select`, `title-model-trigger`, `title-model-search`、承認判定モデル: `judge-model-select`, `judge-model-trigger`, `judge-model-search`、テーマ: `theme-select`, `theme-trigger`、送信キー: `send-key-select`, `send-key-trigger`、自動圧縮: `toggle-auto-compact`
@@ -133,10 +134,14 @@ if (settingsButton) {
 
 - ユーザー発言（「コマンド」を含まない）→ `hello.txt` の作成を提案（`write_file`）
 - ユーザー発言（「コマンド」を含む）→ `echo mock-command-ok` の実行を提案（`run_command`）
+- ユーザー発言（「MCP」を含む）→ `mcp__mock__echo` を `{ "text": "hello mcp" }` で呼ぶ提案（Action モードのみ。ヘッドレスでは MCP サーバー `mock` がモック接続され `echo` ツールを公開する）
 - Chat モードのユーザー発言 → ツールを呼ばず「了解しました。 Chat モードのためツールは使用しません。」を返して完了
 - ツール結果 → 完了メッセージ
   - `Applied` で始まる → 「変更を適用しました。完了です。」
   - `Command finished` で始まる → 「コマンドを実行しました。完了です。」
+  - `MCP tool finished` で始まる → 「MCP ツールを実行しました。完了です。」
+  - `MCP tool failed` で始まる → 「MCP ツールの実行に失敗しました。」
+  - `Rejected` / `Cancelled` で `MCP` を含む → 「MCP ツールは実行しませんでした。」
   - その他 → 「変更は適用しませんでした。」
 - Mock 選択中のサマリーは「テスト・デモ用の応答を返します」
 
@@ -148,6 +153,7 @@ if (settingsButton) {
 - スキル（`~/.agents/skills` / ワークスペースの `.agents/skills`）の探索は `src/skills.rs` の `SkillCatalog`。単体テストは一時フォルダを渡して検証し、実ユーザーのホームには依存しない。E2E の Mock はプロンプトを使わないため、テスト環境の実スキルの有無で結果が変わらない
 - システムプロンプトの設定は `src/system_prompt.rs`。`data_dir() == None` のヘッドレスでは `system_prompt.json` に保存されず、`Controller::prompt_settings` のインメモリ状態だけが残る（設定ダイアログ再オープンでは保持、アプリ再起動では消える）
 - ヘッドレステストではプロバイダーの選択状態は既定で未選択（Mock）。環境変数 `OPENAI_API_KEY` があってもヘッドレスでは自動有効化せず、Mock 前提のテストには影響しない。実アプリでは環境変数/上書きキーがあるプロバイダーが既定で有効になる
+- ヘッドレスでは MCP サーバーもモック接続（実プロセス・HTTP なし）。有効な設定サーバーは即座に接続済みになりモックツール `echo` を公開する。設定はインメモリで、ダイアログ再オープンでは保持される
 - ビルドがデバッグだと、チャットの自動スクロール effect により
   `a signal was written in an effect...` の警告がテストログに出ることがある（テスト結果には影響しない）
 - テスト環境では実際の OpenAPI などネットワークに繋がない。genai の待ち受けは単体テスト（`agent::genai_provider` / `title` / `compact` のローカル TCP サーバー）で確認する

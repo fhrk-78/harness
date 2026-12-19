@@ -10,8 +10,9 @@ src/
     mod.rs              # shell（サイドバー + チャット + レビュー + ダイアログ）と main_pane
     controller.rs       # Controller（シグナル状態、セッション/プロバイダ/ツール/承認フロー）
     sidebar.rs          # サイドバー（ワークスペース入力、セッション一覧、エラー表示、下部に固定した設定ボタン）
-    settings_dialog.rs  # 設定モーダル（全般タブ・プロバイダータブの呼び出し・システムプロンプトタブ・スキルタブ・情報タブ）
+    settings_dialog.rs  # 設定モーダル（全般・プロバイダー・MCP・システムプロンプト・スキル・情報タブ）
     providers_panel.rs  # 設定「プロバイダー」タブ（genai プロバイダー一覧、オン/オフ、APIキー上書き、モデル一覧）
+    mcp_panel.rs        # 設定「MCP」タブ（MCP サーバー一覧・接続状態・ツール一覧、追加フォーム）
     chat.rs             # チャット欄（スレッド、メッセージ描画、コンポーザーとモデル選択・Action/Chat 切替、送信/停止の切替）
     review.rs           # レビューペイン（DiffView / コマンド提案、承認・拒否、履歴）
     widgets.rs          # 共通ヘルパー（icon_label, label, field_caption, tool_icon, truncate, modal_frame 等）
@@ -19,10 +20,11 @@ src/
     mod.rs              # プロバイダ非依存の型・AgentMode・ApprovalPolicy・AgentProvider trait・ProviderConfig（NSH 非依存）
     genai_provider.rs   # genai crate 連携（AdapterKind キー変換、AuthResolver による API キー上書き、モデル一覧、GenaiProvider のチャットストリーミング、補助モデル用 complete_text。NSH 非依存）
     complete.rs         # 補助モデル用のワンショット Chat モード呼び出しラッパー（genai_provider::complete_text、NSH 非依存）
-    tools.rs            # システムプロンプト連結とフラットなツール定義（6ツール、NSH 非依存）
+    tools.rs            # システムプロンプト連結とフラットなツール定義（組み込み6ツール + MCP ツール変換、NSH 非依存）
+    mcp.rs              # rmcp client による MCP 接続管理（stdio / Streamable HTTP）、ツール一覧・名前空間付き公開名・呼び出し結果整形（NSH 非依存）
     mock.rs             # 決定論的 MockProvider（ヘッドレス E2E 専用。実アプリの UI には表示しない）
   storage.rs            # 半永続保存ディレクトリ `~/.fhrk78-harness` の解決（main.rs 用、NSH 非依存）
-  settings.rs           # AppSettings / ModelChoice / SendKey / ThemeMode / auto_compact / provider_api_keys / provider_enabled / disabled_skills と settings.json の保存・復元（NSH 非依存）
+  settings.rs           # AppSettings / ModelChoice / SendKey / ThemeMode / auto_compact / provider_api_keys / provider_enabled / disabled_skills / mcp_servers（McpServerConfig・McpTransport）と settings.json の保存・復元（NSH 非依存）
   compact.rs            # コンテキスト圧縮（古い会話の要約、直近メッセージの保持、要約プロンプト、NSH 非依存）
   title.rs              # セッションタイトル生成用ミニモデルの呼び出し（Chat モード・ツールなし）とタイトルの整形（NSH 非依存）
   approval.rs           # 自動判断用のリスク判定プロンプト・リスクレベル解析・判定モデル呼び出し（Chat モード・ツールなし、NSH 非依存）
@@ -38,11 +40,12 @@ AGENTS.md               # エージェント向けの入口（読むべき docs 
 
 ## 依存の向きと可視性
 
-- `agent/`・`approval.rs`・`compact.rs`・`context.rs`・`settings.rs`・`title.rs`・`skills.rs`・`system_prompt.rs`・`storage.rs`・`workspace.rs`・`session.rs` は NSH UI に依存させない（`cargo test` で検証するため）。`agent/genai_provider.rs` は genai crate に依存するが NSH には依存しない
+- `agent/`・`approval.rs`・`compact.rs`・`context.rs`・`settings.rs`・`title.rs`・`skills.rs`・`system_prompt.rs`・`storage.rs`・`workspace.rs`・`session.rs` は NSH UI に依存させない（`cargo test` で検証するため）。`agent/genai_provider.rs` は genai crate に、`agent/mcp.rs` は rmcp crate に依存するが NSH には依存しない
 - `ui/controller.rs` は状態とアクションだけを持ち、NSH のウィジェット（`button` / `input` / `diff_view` など）は描画しない。各 view モジュールは `Controller` のシグナルを読み、`pub(super)` のアクションメソッドを呼ぶ
 - `Controller` のフィールドと UI から使うメソッドは `pub(super)`（`ui` サブツリー内で共有）、`Controller::new` と `ui::shell` は `pub(crate)`（`lib.rs` から利用）
 - UI（`src/ui/`）は `Controller` 経由で状態を更新し、プロバイダ固有の実装（genai の型）をビューに持ち込まない（プロバイダー一覧のラベルや環境変数名は `agent::genai_provider` のヘルパー経由）
 - プロバイダーは genai の `AdapterKind` をそのまま使う。アプリ独自の `ProviderProfile` / プリセット / `providers.json` は廃止し、設定は `settings.json` の `provider_api_keys`（上書きキー）と `provider_enabled`（明示的なオン/オフ）だけを持つ。既定の有効判定は「上書きキーがある → 有効」「環境変数がある → 有効」「それ以外は無効（ヘッドレステストは環境変数を無視）」で、オフのプロバイダーは選択肢・補助モデル・送信から除外する。`Controller` の `toggle_provider` / `set_provider_api_key` / `refresh_provider_models` / `select_provider_model` が状態を更新し、genai による送信・モデル取得・補助モデル呼び出しは `agent/genai_provider.rs` に集約する。別のバックエンドを足す場合は `AgentProvider` trait を実装し、`Controller::active_provider` に追加する
+- MCP サーバーは `settings.json` の `mcp_servers` に保存する。`Controller` は `mcp_servers` と接続状態 `mcp_status` のシグナル、および `McpManager` を持ち、`add_mcp_server` / `remove_mcp_server` / `toggle_mcp_server` と `sync_mcp_servers` が設定変更を接続へ反映する。`McpManager` は専用 tokio ランタイム上で rmcp クライアントを動かし、接続状態の変化を `McpEvent` チャネルで `Controller::start_mcp_events` のタスクへ送る。ツール公開は `collect_tool_specs` → `ProviderConfig::mcp_tools` → `genai_provider::build_chat_request`（Action モードのみ）で、MCP 呼び出しは `ProposalKind::McpCall` の承認フローを通す（[mcp.md](mcp.md)）
 
 ## ブランディング
 
@@ -59,7 +62,7 @@ AGENTS.md               # エージェント向けの入口（読むべき docs 
 UI とコアは `AgentProvider` trait と共通イベント（`TextDelta` / `ToolCalls` / `Done` / `Error`）だけを扱います。新しいバックエンドはアダプタを追加するだけです。
 
 - 会話は `ProviderMessage`（`User` / `Assistant { content, tool_calls }` / `Tool { call_id, content }` / 圧縮後の `Summary { content }`）の列。genai の `ChatMessage` / `ChatRequest` への変換は `agent/genai_provider.rs` 内（`Summary` は要約であることを示す接頭辞付きの user メッセージとして送る）
-- プロバイダのターンは「テキスト差分 → `ToolCalls` か `Done` か `Error`」。ツール呼び出し後は承認/読み取り結果を `Tool` メッセージとして追加し、すべて決着したら次のターンを自動で開始する
+- プロバイダのターンは「テキスト差分 → `ToolCalls` か `Done` か `Error`」。ツール呼び出し後は承認/読み取り結果を `Tool` メッセージとして追加し、すべて決着したら次のターンを自動で開始する。MCP ツールも同じ承認パイプライン（`ProposalKind::McpCall`）を通す
 - 各アダプタは `stream_turn(&self, messages, cancel, tx)` を実装し、専用スレッドで genai の `Client::exec_chat_stream`（現在は `GenaiProvider` のみ）を実行しながら `tokio::sync::mpsc::UnboundedSender<ProviderEvent>` にイベントを送る。genai は tokio ランタイム上で動くため、`genai_provider::block_on` が共有のマルチスレッドランタイムで非同期呼び出しを回す。`ToolCall` は `ChatStreamEvent::End` の `captured_tool_calls()` から作る
 - システムプロンプトは `system_prompt::compose` がセグメント単位で組み立てる。有効なデフォルトセグメント（`DEFAULT_SEGMENTS`、`PromptSettings::disabled_defaults` でオン/オフ）→ 有効なユーザーセグメント（`PromptSegment { title, content, enabled }`、`Controller::prompt_settings` で毎ターン渡す）→ ワークスペースの `AGENTS.md` → スキルカタログの順に空行で区切って連結し、genai の `ChatRequest::with_system`（`instructions` 相当）に渡す（[providers.md](providers.md) 参照）
 - ワークスペース直下の `AGENTS.md` は `Controller::active_provider` が毎ターン読み込み（`Workspace::agents_md`、20,000 文字で切り詰め）、`ProviderConfig::agents_md` として渡す（[providers.md](providers.md) 参照）
@@ -76,6 +79,7 @@ UI とコアは `AgentProvider` trait と共通イベント（`TextDelta` / `Too
 - **重要**: `spawn` は現在の owner に紐づく。`dynamic` 区域内のボタンから直接 `spawn` すると、再描画で owner が破棄されてタスクがキャンセルされる。Controller が App ルートの `Owner` を保持し、`owner.run(|| spawn(...))` で起動すること
 - 動的な子要素は `dynamic(move || ...)`、条件分岐は `when(cond, || ...)`、リストは `each(items, key, row)`
 - 外観: 設定の `theme_mode`（`ThemeMode`: `System` / `Light` / `Dark`）を `Controller::select_theme_mode` が `nsh_core::element::set_color_scheme` に渡して即時反映し、`settings.json` に保存する。`Controller::new` でも保存値を適用する。全画面は `nsh_base::theme()` の `AdaptiveColor` トークンで描画しているため、ライト/ダークの切替に追従する
+- `Controller::start_mcp_events` は `owner.run(|| spawn(async { ... }))` で MCP 状態イベントの受信ループを回す（イベントは `tokio::sync::mpsc::unbounded_channel`）。`McpManager` の接続・呼び出しは UI スレッドではなく std スレッド／専用 tokio ランタイムで行い、結果は `oneshot` と `owner.run(|| spawn(...))` で信号へ反映する
 - チャットの自動スクロールは `element_ref()` + `effect` で `scroll_to_end(false)` を呼ぶ
 
 ## セッションの永続化
@@ -92,7 +96,7 @@ UI とコアは `AgentProvider` trait と共通イベント（`TextDelta` / `Too
 
 ```
 ~/.fhrk78-harness/
-  settings.json               # ミニモデル、テーマ、送信キー、自動圧縮、プロバイダーのオン/オフと API キー上書き、オフにしたスキル（settings.rs）
+  settings.json               # ミニモデル、テーマ、送信キー、自動圧縮、プロバイダーのオン/オフと API キー上書き、オフにしたスキル（disabled_skills）、MCP サーバー設定（mcp_servers）
   system_prompt.json          # デフォルトのオン/オフと、タイトル・内容付き追加セグメント（system_prompt.rs）
   sessions/
     index.json                # active なセッションIDと全セッションの対応表
@@ -117,5 +121,5 @@ UI とコアは `AgentProvider` trait と共通イベント（`TextDelta` / `Too
 - セッション選択（`select_session`）: ワークスペースが存在することを確認してアクティブを切り替え、そのセッションのワークスペース・選択プロバイダー/モデル・Action/Chat モード・会話・提案を復元する。`selected_provider` は genai のアダプターキー（`AdapterKind::as_lower_str()`）で保存し、旧形式の大文字・別名は `parse_adapter_key` で読み替える。プロバイダーが未知または無効なら未選択（ヘッドレステストでは Mock）にフォールバックする
 - タイトルは最初のユーザーメッセージから生成する（空白をまとめ、28文字で切り詰めて `…`）。設定の「全般」タブでタイトル生成用ミニモデル（`AppSettings::title_model`）が指定されていれば、最初のユーザーメッセージ送信時にバックグラウンドでミニモデルを Chat モード（ツールなし）で呼び、返ったタイトル（引用符・`Title:` 接頭辞を除去し 28 文字に切り詰め）で置き換える。失敗時・未設定時は先頭メッセージ由来のタイトルのまま。結果はセッション ID で保存先を探して更新するため、別セッションへ切り替え後でも正しいセッションに反映される。まだ無ければ「新しい会話」のまま
 - 承認ポリシー（`SessionData::approval_policy`、既定 `Manual`）は Action モードの変更系提案の扱いを決める。`Manual` は常に Pending のまま。`Auto` は `Controller::request_risk_judgement` が設定の判定モデル（`AppSettings::judge_model`）で `approval::judge_action` をバックグラウンド実行し、`Low` なら `resolve_proposal(id, true)` で自動承認、`Medium` / `High`・判定失敗・判定モデル未設定・別セッション表示中は Pending のまま手動確認に残す。`FullAccess` は作成した全提案を `resolve_proposal(id, true)` で即時承認する（コマンドは非同期実行、履歴・承認パイプラインは同じ）
-- 保存タイミング: 送信、ターン完了/エラー/ツール呼び出し、承認・拒否、停止、新しい会話、ワークスペースを開く、セッション選択、プロバイダー選択・モデル選択、Action/Chat モード切替、承認ポリシー切替、システムプロンプトのセグメント追加・削除・オン/オフ、タイトル生成モデル・承認判定モデルの選択、タイトル生成結果の反映
+- 保存タイミング: 送信、ターン完了/エラー/ツール呼び出し、承認・拒否、停止、新しい会話、ワークスペースを開く、セッション選択、プロバイダー選択・モデル選択、Action/Chat モード切替、承認ポリシー切替、システムプロンプトのセグメント追加・削除・オン/オフ、タイトル生成モデル・承認判定モデルの選択、タイトル生成結果の反映、MCP サーバーの追加・削除・オン/オフ
 - プロバイダー設定（API キー上書き・オン/オフ上書き）は `settings.json` に保存する。プロバイダーをオフにしたときは選択解除時にセッションも保存し、キー入力やトグルでは `save_settings` を呼ぶ（[providers.md](providers.md) 参照）

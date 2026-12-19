@@ -3,6 +3,7 @@
 use serde_json::{Value, json};
 
 use super::AgentMode;
+use super::mcp::McpToolSpec;
 
 /// The system instructions sent to the model: the enabled built-in
 /// segments, enabled user segments, the workspace's `AGENTS.md` and the
@@ -94,4 +95,20 @@ pub(crate) fn tool_specs() -> Value {
 			}
 		}
 	])
+}
+
+/// MCP tools in the same flat spec shape as [`tool_specs`].
+pub(crate) fn mcp_tool_specs(tools: &[McpToolSpec]) -> Value {
+	Value::Array(
+		tools
+			.iter()
+			.map(|tool| {
+				json!({
+					"name": tool.exposed_name,
+					"description": tool.description,
+					"parameters": tool.schema.clone(),
+				})
+			})
+			.collect(),
+	)
 }

@@ -1,7 +1,7 @@
 //! The settings dialog: tabs for "全般", "プロバイダー" (genai provider
-//! catalog, on/off and API-key overrides), "システムプロンプト" (user-added
-//! prompt segments), "スキル" (recognized skills on/off) and "情報" (app
-//! version, author and repository links).
+//! catalog, on/off and API-key overrides), "MCP" (external MCP servers),
+//! "システムプロンプト" (user-added prompt segments), "スキル" (recognized
+//! skills on/off) and "情報" (app version, author and repository links).
 
 use nsh_base::{SelectEntry, SelectGroup, SelectItem, button, input, link, select, theme};
 use nsh_core::prelude::*;
@@ -129,6 +129,13 @@ pub(super) fn settings_dialog(ctrl: &Controller) -> impl IntoElement {
 									))
 									.child(tab_button(
 										&ctrl,
+										SettingsTab::Mcp,
+										"settings-tab-mcp",
+										Tabler::PlugConnected,
+										"MCP",
+									))
+									.child(tab_button(
+										&ctrl,
 										SettingsTab::SystemPrompt,
 										"settings-tab-system-prompt",
 										Tabler::Message2,
@@ -191,6 +198,23 @@ pub(super) fn settings_dialog(ctrl: &Controller) -> impl IntoElement {
 														let ctrl = ctrl.clone();
 														move || {
 															super::providers_panel::providers_panel(
+																&ctrl,
+															)
+														}
+													},
+												))
+												.child(when(
+													{
+														let ctrl = ctrl.clone();
+														move || {
+															ctrl.settings_tab.get()
+																== SettingsTab::Mcp
+														}
+													},
+													{
+														let ctrl = ctrl.clone();
+														move || {
+															super::mcp_panel::mcp_panel(
 																&ctrl,
 															)
 														}

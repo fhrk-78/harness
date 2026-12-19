@@ -38,6 +38,9 @@ pub(super) fn icon_label<T: IntoReactive<AdaptiveColor> + 'static>(
 
 /// A tool call's icon, by its name.
 pub(super) fn tool_icon(name: &str) -> Icon {
+	if name.starts_with(crate::agent::mcp::TOOL_PREFIX) {
+		return Tabler::PlugConnected;
+	}
 	match name {
 		"write_file" | "replace_in_file" => Tabler::FilePlus,
 		"run_command" => Tabler::Terminal,
@@ -52,12 +55,15 @@ pub(super) fn proposal_title(kind: &ProposalKind) -> String {
 	match kind {
 		ProposalKind::File { path, .. } => path.clone(),
 		ProposalKind::Command { command } => format!("$ {command}"),
+		ProposalKind::McpCall { server, tool, .. } => format!("MCP: {server}/{tool}"),
 	}
 }
 
 pub(super) fn decided_status_text(kind: &ProposalKind, status: &ProposalStatus) -> String {
 	match (kind, status) {
-		(ProposalKind::Command { .. }, ProposalStatus::Applied) => "実行済み".into(),
+		(ProposalKind::Command { .. } | ProposalKind::McpCall { .. }, ProposalStatus::Applied) => {
+			"実行済み".into()
+		}
 		(ProposalKind::File { .. }, ProposalStatus::Applied) => "適用済み".into(),
 		(_, ProposalStatus::Rejected) => "拒否".into(),
 		(_, ProposalStatus::Failed(error)) => format!("失敗: {error}"),

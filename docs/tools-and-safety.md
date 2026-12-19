@@ -4,13 +4,15 @@
 
 エージェントによるファイル変更・コマンド実行は必ず **提案 → 承認 → 適用** の順を踏む。
 
-1. エージェントの変更系ツール（`write_file` / `replace_in_file` / `run_command`）は直接実行しない
+1. エージェントの変更系ツール（`write_file` / `replace_in_file` / `run_command`）と MCP ツール（`mcp__<server>__<tool>`）は直接実行しない
 2. ハーネスが `ChangeProposal { id, call_id, kind, status }` を作り、UI のレビューペインに表示する
    - `ProposalKind::File { path, before, after }` は差分（`DiffView`）で表示
    - `ProposalKind::Command { command }` は実行するコマンド行を表示
-3. ユーザーが「承認して適用」（コマンドは「承認して実行」）を押したときだけ実行する
+   - `ProposalKind::McpCall { server, tool, arguments }` は MCP サーバー名・ツール名・整形した引数 JSON を表示（全 MCP ツールが対象で、`readOnlyHint` などを根拠に自動実行しない）
+3. ユーザーが「承認して適用」（コマンド・MCP は「承認して実行」）を押したときだけ実行する
    - ファイル: `Workspace::apply` が書き込む（`before` とディスク内容の一致を確認し、競合なら `Failed`）
    - コマンド: `Workspace::run_command` がバックグラウンドスレッドで実行する（`cmd /C`、タイムアウト 120 秒、出力は上限付きでモデルに返す）。実行中は `ProposalStatus::Running`
+   - MCP: `McpManager::call_tool` が接続済み rmcp クライアントの `call_tool` を実行する（タイムアウト 120 秒、結果は 20,000 文字上限）。実行中は `ProposalStatus::Running`、成功で `Applied`、失敗で `Failed`（[mcp.md](mcp.md)）
 4. 「拒否」した場合は何も書き込まず/実行せず、その結果をツール結果としてモデルに返す
 5. `read_file` / `list_files` のような読み取り専用ツールは自動実行してよい
 6. すべての提案が決着し、実行中のコマンドがなくなったら次のターンを自動で開始する。`停止` は保留中の提案を拒否扱いにしてツール結果を返す（実行中のコマンドは完了を待つ）
@@ -19,9 +21,9 @@
 
 設定の「システムプロンプト」タブでユーザーが追加・オン/オフするセグメントはモデルへの指示文を増減するだけで、承認フロー自体はこのハーネスのコードが強制する（セグメントの設定によって承認を省略できるようにはならない）。
 
-**Action / Chat モード**: Action モードではツールカタログ（`list_files` / `read_file` / `read_skill` / `write_file` / `replace_in_file` / `run_command`）がモデルに渡され、変更系ツールは上記の承認フローに従う。Chat モードではツール定義・`tools` / `tool_choice`・スキルカタログを送らず、ツール用のデフォルトプロンプトセグメントも使わない。万一 Chat モードでプロバイダがツール呼び出しを返しても、ハーネスは実行せず「Chat モードではツールを利用できません。」エラーでターンを止める。Chat モードでも承認フローのコード上の強制は維持される。
+**Action / Chat モード**: Action モードではツールカタログ（`list_files` / `read_file` / `read_skill` / `write_file` / `replace_in_file` / `run_command` + 接続済み MCP サーバーの `mcp__<server>__<tool>`）がモデルに渡され、変更系ツールと MCP ツールは上記の承認フローに従う。Chat モードではツール定義・`tools` / `tool_choice`・スキルカタログ・MCP ツールを送らず、ツール用のデフォルトプロンプトセグメントも使わない。万一 Chat モードでプロバイダがツール呼び出しを返しても、ハーネスは実行せず「Chat モードではツールを利用できません。」エラーでターンを止める。Chat モードでも承認フローのコード上の強制は維持される。
 
-**承認ポリシー（Action モード）**: `SessionData::approval_policy` で `Manual`（手動承認、既定）・`Auto`（自動判断）・`FullAccess`（フルアクセス）を切り替える。どのポリシーでも変更系ツールは必ず `ChangeProposal` を作り、`resolve_proposal` のパイプラインを通して適用・実行する（直接実行はしない）。`Manual` は常にユーザー操作を待つ。`Auto` は設定の承認判定モデル（`settings.json` の `judge_model`）を Chat モード（ツールなし）で呼び、リスクを `low` / `medium` / `high` で分類する。`low` のみ `resolve_proposal(id, true)` で自動承認し、`medium` / `high`・判定モデル未設定・API エラー・解析不能・結果到着時に別セッション表示中・提案が既に処理済みの場合は自動承認せず `Pending` のまま手動確認に残す。`FullAccess` は全提案を `resolve_proposal(id, true)` で即時承認する（ファイルは即時適用、コマンドは非同期実行され、履歴は残る）。Chat モードではツール自体を渡さないため承認ポリシーは作用しない。
+**承認ポリシー（Action モード）**: `SessionData::approval_policy` で `Manual`（手動承認、既定）・`Auto`（自動判断）・`FullAccess`（フルアクセス）を切り替える。どのポリシーでも変更系ツール・MCP ツールは必ず `ChangeProposal` を作り、`resolve_proposal` のパイプラインを通して適用・実行する（直接実行はしない）。`Manual` は常にユーザー操作を待つ。`Auto` は設定の承認判定モデル（`settings.json` の `judge_model`）を Chat モード（ツールなし）で呼び、リスクを `low` / `medium` / `high` で分類する（MCP はサーバー名・ツール名・引数 JSON を含める）。`low` のみ `resolve_proposal(id, true)` で自動承認し、`medium` / `high`・判定モデル未設定・API エラー・解析不能・結果到着時に別セッション表示中・提案が既に処理済みの場合は自動承認せず `Pending` のまま手動確認に残す。`FullAccess` は全提案を `resolve_proposal(id, true)` で即時承認する（ファイルは即時適用、コマンドと MCP は非同期実行され、履歴は残る）。Chat モードではツール自体を渡さないため承認ポリシーは作用しない。
 
 `ProposalStatus` は `Pending` / `Running` / `Applied` / `Rejected` / `Failed(String)`。
 
@@ -35,8 +37,9 @@
 | `write_file` | `path`, `content` | 提案を作成（要承認） |
 | `replace_in_file` | `path`, `old_text`, `new_text` | 提案を作成（要承認）。`old_text` は一意に一致すること |
 | `run_command` | `command` | 提案を作成（要承認）。ワークスペースルートで `cmd /C`（非 Windows は `sh -c`）、120 秒タイムアウト、stdout/stderr は各 8,000 文字で切り詰め |
+| `mcp__<server>__<tool>` | MCP ツールの `inputSchema` に従う引数 | 提案を作成（要承認）。承認後に接続中の rmcp クライアントで `call_tool`、120 秒タイムアウト、結果は 20,000 文字上限。接続済み・有効なサーバーのツールだけ Action モードで公開する |
 
-ツール定義は `agent::openai::tool_specs()` に集約している。新しいツールを追加したら `tool_specs()`、`Controller::handle_tool_calls`、`src/ui/widgets.rs` の `tool_icon` を更新する。
+ツール定義は `agent::tools::tool_specs()`（組み込み6ツール）と `agent::tools::mcp_tool_specs()`（接続済み MCP ツール）に集約している。新しいツールを追加したら `tool_specs()` / `mcp_tool_specs()`、`Controller::handle_tool_calls`、`src/ui/widgets.rs` の `tool_icon` を更新する。MCP ツールの公開名・接続管理・結果整形は `src/agent/mcp.rs`（[mcp.md](mcp.md) 参照）。
 
 ## スキル（`.agents/skills`）
 
@@ -44,6 +47,7 @@
 - 有効なスキルは frontmatter の `name`（小文字英数字とハイフン、64 文字以内、フォルダ名と一致）と `description` を持つものだけ。同名はワークスペース側を優先する
 - エージェントは読み取り専用ツール `read_skill` で `SKILL.md` や同梱ファイルを読む。`path` はスキルフォルダ内に正規化後も収まることを確認する（ワークスペース外のユーザースキルも読めるが、スキルフォルダ外へは出られない）
 - `read_skill` は読み取り専用なので承認なしで自動実行してよい
+- MCP ツールは読み取り専用と申告されていても自動実行しない（すべて `ProposalKind::McpCall` の承認フローを通す）
 
 ## パス安全性
 
@@ -54,7 +58,8 @@
 - `resolve_proposal(id, approve)` が `Pending` の提案を処理する
   - File: 承認なら `Workspace::open(root).apply(path, before, after)`、失敗は `Failed(error)`。拒否は `Rejected`
   - Command: 拒否なら即 `Rejected`。承認なら `Running` にして別スレッドで実行し、`oneshot` で結果を受けて `Applied`（成功）または `Failed`、出力をツール結果文字列にしてモデルへ返す
-- `finish_decision(id, call_id, status, content)` が提案ステータス更新 + Tool メッセージ追加 + `maybe_continue_turn()` + セッション保存を行う
+  - McpCall: 拒否なら即 `Rejected`（`Rejected by the user. The MCP tool was not run.`）。承認なら `Running` にして別スレッドで `McpManager::call_tool(server, tool, arguments)` を実行し、結果を受けて `Applied`（`MCP tool finished (tool):\n...`）または `Failed`（`MCP tool failed: ...`）にし、結果をツール結果文字列としてモデルへ返す
+- `finish_decision(id, call_id, status, content)` が提案ステータス更新 + Tool メッセージ追加 + `maybe_continue_turn()` + セッション保存を行う（コマンド/MCP の非同期完了は `apply_stored_command_result` で別セッションの保存データにも反映する）
 - `maybe_continue_turn()` は `busy` かつ `Pending` / `Running` の提案が無いときだけ次のプロバイダターンを開始する
-- `停止`（`stop()`）は実行中ワーカーをキャンセルし、`Pending` の提案を `Rejected` にしてキャンセル結果を Tool メッセージとして追加する（会話の整合性を保つため）。`Running` のコマンドがあれば `busy` は true のまま完了を待つ
-- コマンド結果の整形は `command_result`（終了コード / タイムアウト / stdout / stderr の切り詰め）
+- `停止`（`stop()`）は実行中ワーカーをキャンセルし、`Pending` の提案を `Rejected` にしてキャンセル結果を Tool メッセージとして追加する（会話の整合性を保つため。MCP は `Cancelled by the user before approval. The MCP tool was not run.`）。`Running` のコマンド・MCP 呼び出しがあれば `busy` は true のまま完了を待つ
+- コマンド結果の整形は `command_result`（終了コード / タイムアウト / stdout / stderr の切り詰め）、MCP 結果の整形は `agent/mcp.rs` の `format_call_result`（ContentBlock のテキスト化・画像/音声/リソースのプレースホルダ・`is_error` の `Error: ` 付与・20,000 文字切り詰め）

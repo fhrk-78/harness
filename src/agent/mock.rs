@@ -65,6 +65,21 @@ impl AgentProvider for MockProvider {
 						arguments,
 					}]));
 				}
+				Some(ProviderMessage::User { content }) if content.contains("MCP") => {
+					for chunk in ["了解しました。", " MCP ツールの実行を提案します。"]
+					{
+						if !sleep(&cancel) || !send(ProviderEvent::TextDelta(chunk.into())) {
+							return;
+						}
+					}
+					let arguments =
+						serde_json::json!({ "text": "hello mcp" }).to_string();
+					let _ = send(ProviderEvent::ToolCalls(vec![ToolCall {
+						id: "mock-mcp-1".into(),
+						name: "mcp__mock__echo".into(),
+						arguments,
+					}]));
+				}
 				Some(ProviderMessage::User { .. }) => {
 					for chunk in ["了解しました。", " `hello.txt` を作成する提案をします。"]
 					{
@@ -89,8 +104,16 @@ impl AgentProvider for MockProvider {
 					}
 					let reply = if content.starts_with("Command finished") {
 						"コマンドを実行しました。完了です。"
+					} else if content.starts_with("MCP tool finished") {
+						"MCP ツールを実行しました。完了です。"
+					} else if content.starts_with("MCP tool") && content.contains("failed") {
+						"MCP ツールの実行に失敗しました。"
 					} else if content.starts_with("Applied") {
 						"変更を適用しました。完了です。"
+					} else if content.starts_with("Rejected") && content.contains("MCP") {
+						"MCP ツールは実行しませんでした。"
+					} else if content.starts_with("Cancelled") && content.contains("MCP") {
+						"MCP ツールは実行しませんでした。"
 					} else {
 						"変更は適用しませんでした。"
 					};

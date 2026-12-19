@@ -1,5 +1,6 @@
 # 26.alpha-3
 
+- Enhance: MCP Clientを追加しました
 - Enhance: 設定からスキルを管理できるようにしました
 - Enhance: 高頻度でメンテされている`genai`crateを採用し、多数のプロバイダーに対応しました
 - Feat: テーマ変更ができるようになりました

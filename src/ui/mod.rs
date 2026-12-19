@@ -4,6 +4,7 @@
 
 mod chat;
 pub(crate) mod controller;
+mod mcp_panel;
 mod providers_panel;
 mod review;
 mod settings_dialog;

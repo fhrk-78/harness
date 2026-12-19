@@ -3,13 +3,14 @@
 //! Nothing here depends on NSH: the UI talks only in these types and events.
 
 pub mod genai_provider;
+pub mod mcp;
 pub mod mock;
 mod tools;
 
 mod complete;
 
 pub(crate) use complete::complete_text;
-pub(crate) use tools::tool_specs;
+pub(crate) use tools::{mcp_tool_specs, tool_specs};
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -170,4 +171,6 @@ pub struct ProviderConfig {
 	pub prompt_settings: PromptSettings,
 	/// Whether this turn runs with tools (Action) or plain chat (Chat).
 	pub mode: AgentMode,
+	/// Tools discovered from connected MCP servers (Action mode only).
+	pub mcp_tools: Vec<mcp::McpToolSpec>,
 }

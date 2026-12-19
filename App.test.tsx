@@ -1294,6 +1294,96 @@ test("new conversation clears the thread and proposals", async () => {
   }
 });
 
+test("configures MCP servers and approves discovered MCP tool calls", async () => {
+  const dir = makeWorkspace("mcp");
+  await mkdir(dir, { recursive: true });
+  try {
+    const app = await open(".", WINDOW);
+    await app.press("id:open-settings-dialog");
+    await app.waitFor("id:settings-dialog");
+    await app.press("id:settings-tab-mcp");
+    await app.waitFor("id:mcp-name-input");
+    expect(app.texts()).toContain("MCP サーバーは登録されていません。");
+
+    // Switching the transport shows the matching form fields.
+    await app.press("id:mcp-transport-http");
+    await app.waitFor("id:mcp-url-input");
+    expect(app.shows("id:mcp-command-input")).toBe(false);
+    await app.type("id:mcp-url-input", "https://example.test/mcp");
+    expect(app.value("id:mcp-url-input")).toBe("https://example.test/mcp");
+    await app.press("id:mcp-transport-stdio");
+    await app.waitFor("id:mcp-command-input");
+    expect(app.shows("id:mcp-url-input")).toBe(false);
+
+    // Add a stdio server; headless runs a deterministic mock connection.
+    await app.type("id:mcp-name-input", "mock");
+    await app.type("id:mcp-command-input", "node");
+    await app.type("id:mcp-args-input", "server.js --stdio");
+    expect(app.value("id:mcp-name-input")).toBe("mock");
+    await app.press("id:add-mcp-server");
+    await app.waitFor("id:remove-mcp-server-0");
+    await app.waitFor("text:接続済み（1 ツール）");
+    expect(app.texts()).toContain("stdio: node server.js --stdio");
+    expect(app.texts()).toContain("echo");
+    expect(app.texts()).toContain("Echoes text back (headless mock MCP tool).");
+    expect(app.value("id:mcp-name-input")).toBe("");
+    expect(app.value("id:mcp-command-input")).toBe("");
+
+    // Disabling disconnects; re-enabling reconnects.
+    await app.press("id:toggle-mcp-server-0");
+    await app.waitUntil(() => app.texts().includes("オフ"));
+    expect(app.shows("text:接続済み（1 ツール）")).toBe(false);
+    await app.press("id:toggle-mcp-server-0");
+    await app.waitFor("text:接続済み（1 ツール）");
+
+    // Add a Streamable HTTP server too.
+    await app.press("id:mcp-transport-http");
+    await app.waitFor("id:mcp-url-input");
+    await app.type("id:mcp-name-input", "remote");
+    await app.type("id:mcp-url-input", "https://example.test/mcp");
+    await app.press("id:add-mcp-server");
+    await app.waitFor("id:remove-mcp-server-1");
+    expect(
+      app.texts().some((t) => t === "Streamable HTTP: https://example.test/mcp"),
+    ).toBe(true);
+
+    // Configuration survives closing and reopening settings.
+    await app.press("id:close-settings-dialog");
+    await app.waitUntil(() => !app.shows("id:settings-dialog"));
+    await app.press("id:open-settings-dialog");
+    await app.waitFor("id:settings-dialog");
+    await app.press("id:settings-tab-mcp");
+    await app.waitFor("id:remove-mcp-server-0");
+    await app.waitFor("id:remove-mcp-server-1");
+    expect(app.texts()).toContain("stdio: node server.js --stdio");
+    await app.press("id:close-settings-dialog");
+    await app.waitUntil(() => !app.shows("id:settings-dialog"));
+
+    // The Mock provider asks for the connected server's echo tool.
+    await app.type("id:workspace-input", dir);
+    await app.submit("id:workspace-input");
+    await app.type("id:message-input", "MCP ツールを実行して");
+    await app.press("id:send");
+    await app.waitFor("id:approve");
+    expect(app.texts().some((t) => t.includes("MCP: mock/echo"))).toBe(true);
+    expect(
+      app.texts().some((t) => t.includes("MCP サーバー: mock") && t.includes("ツール: echo")),
+    ).toBe(true);
+    expect(app.texts().some((t) => t.includes('"text": "hello mcp"'))).toBe(true);
+    expect(app.texts()).toContain("承認して実行");
+
+    // Nothing runs before approval; approving calls the tool and returns its
+    // result to the model.
+    await app.press("id:approve");
+    await app.waitFor("text:MCP ツールを実行しました。完了です。");
+    expect(app.texts().some((t) => t.includes("MCP echo from mock: hello mcp"))).toBe(true);
+    expect(app.texts().some((t) => t.includes("MCP: mock/echo — 実行済み"))).toBe(true);
+    await app.waitFor("id:send");
+  } finally {
+    await removeWorkspace(dir);
+  }
+});
+
 
 
 

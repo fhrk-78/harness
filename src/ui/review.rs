@@ -9,7 +9,7 @@ use crate::context;
 use crate::workspace::{ChangeProposal, ProposalKind, ProposalStatus};
 
 use super::controller::Controller;
-use super::widgets::{decided_status_text, icon_label, label, proposal_title};
+use super::widgets::{decided_status_text, icon_label, label, proposal_title, truncate};
 
 /// The right review pane: the first pending proposal's diff with approve and
 /// reject buttons, and the history of decided proposals.
@@ -74,6 +74,11 @@ pub(super) fn review_pane(ctrl: &Controller) -> impl IntoElement {
 					ProposalKind::Command { .. } => {
 						("コマンド".to_string(), "実行の承認", "承認して実行")
 					}
+					ProposalKind::McpCall { server, tool, .. } => (
+						format!("MCP: {server}/{tool}"),
+						"外部ツール実行の承認",
+						"承認して実行",
+					),
 				};
 				let body: AnyElement = match &proposal.kind {
 					ProposalKind::File { before, after, .. } => {
@@ -109,10 +114,50 @@ pub(super) fn review_pane(ctrl: &Controller) -> impl IntoElement {
 						.child(icon(Tabler::Terminal).size(px(16.0)))
 						.child(text(format!("$ {command}")).font_weight(FontWeight::SEMIBOLD))
 						.into_element(),
+					ProposalKind::McpCall {
+						server,
+						tool,
+						arguments,
+					} => {
+						let details = format!(
+							"MCP サーバー: {server}\nツール: {tool}\n引数:\n{}",
+							serde_json::to_string_pretty(arguments)
+								.unwrap_or_else(|_| arguments.to_string())
+						);
+						let details = truncate(&details, 4_000);
+						view()
+							.flex_1()
+							.min_h_0()
+							.flex_col()
+							.gap_2()
+							.rounded_md()
+							.border_1()
+							.border_color(move || theme().border)
+							.p_3()
+							.text_color(move || theme().card_foreground)
+							.child(
+								view()
+									.flex_row()
+									.items_center()
+									.gap_2()
+									.child(icon(Tabler::PlugConnected).size(px(16.0)))
+									.child(
+										text(format!("{server} / {tool}"))
+											.font_weight(FontWeight::SEMIBOLD),
+									),
+							)
+							.child(
+								text(details)
+									.text_size(px(12.0))
+									.text_color(move || theme().card_foreground),
+							)
+							.into_element()
+					}
 				};
 				let proposal_icon = match &proposal.kind {
 					ProposalKind::File { .. } => Tabler::FileDiff,
 					ProposalKind::Command { .. } => Tabler::Terminal,
+					ProposalKind::McpCall { .. } => Tabler::PlugConnected,
 				};
 				let approve_ctrl = ctrl.clone();
 				let reject_ctrl = ctrl.clone();
