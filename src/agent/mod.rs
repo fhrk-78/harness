@@ -2,19 +2,24 @@
 //!
 //! Nothing here depends on NSH: the UI talks only in these types and events.
 
+pub mod genai_provider;
 pub mod mock;
-pub mod openai;
-pub mod responses;
+mod tools;
 
 mod complete;
 
 pub(crate) use complete::complete_text;
+pub(crate) use tools::tool_specs;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
+use genai::adapter::AdapterKind;
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::UnboundedSender;
+
+use crate::system_prompt::PromptSettings;
 
 /// One message of the conversation, in the provider-independent form.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -115,7 +120,7 @@ pub enum ApprovalPolicy {
 }
 
 impl ApprovalPolicy {
-	/// Label shown in the composer's approval-policy selector.
+	/// Label shown in the chat composer's approval-policy selector.
 	pub fn label(self) -> &'static str {
 		match self {
 			ApprovalPolicy::Manual => "手動承認",
@@ -144,14 +149,17 @@ impl ApprovalPolicy {
 	}
 }
 
-/// Settings of one OpenAI-compatible endpoint, resolved from the selected
-/// provider profile and its selected model.
+/// Settings of one model turn, resolved from the selected genai provider
+/// and model and the app's API-key overrides.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProviderConfig {
-	pub base_url: String,
-	/// The Bearer token; empty when the endpoint needs none.
-	pub api_key: String,
+	/// The genai adapter/provider kind.
+	pub kind: AdapterKind,
+	/// The model name passed to the adapter (without a namespace).
 	pub model: String,
+	/// Stored API key overrides per adapter key (environment variables are
+	/// genai's default when an adapter has no override).
+	pub api_keys: BTreeMap<String, String>,
 	/// The workspace's `AGENTS.md` instructions, appended to the system
 	/// prompt (`None` when the workspace has no `AGENTS.md`).
 	pub agents_md: Option<String>,
@@ -159,10 +167,7 @@ pub struct ProviderConfig {
 	/// the system prompt (`None` when no skills are available).
 	pub skills_catalog: Option<String>,
 	/// User system prompt settings (added segments and default on/off).
-	pub prompt_settings: crate::system_prompt::PromptSettings,
+	pub prompt_settings: PromptSettings,
 	/// Whether this turn runs with tools (Action) or plain chat (Chat).
 	pub mode: AgentMode,
-	/// Extra HTTP headers sent with the request (e.g. OpenCode Go's
-	/// `x-opencode-session`).
-	pub extra_headers: Vec<(String, String)>,
 }

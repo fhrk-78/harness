@@ -3,8 +3,12 @@
 //!
 //! Nothing here depends on NSH.
 
+use std::collections::BTreeMap;
+
+#[cfg(test)]
+use genai::adapter::AdapterKind;
+
 use crate::agent::{ProviderMessage, complete_text};
-use crate::providers::ProviderApi;
 
 /// How many messages at the end of the conversation are kept verbatim.
 pub const KEEP_RECENT_MESSAGES: usize = 4;
@@ -142,11 +146,9 @@ Conversation:\n{transcript}"
 /// Summarizes the messages before [`split_point`] with `model` in Chat mode
 /// (no tools), returning only the trimmed summary text.
 pub fn summarize(
-	api: ProviderApi,
-	base_url: &str,
-	api_key: &str,
+	provider_key: &str,
 	model: &str,
-	extra_headers: &[(String, String)],
+	api_keys: &BTreeMap<String, String>,
 	messages: &[ProviderMessage],
 ) -> Result<String, String> {
 	let Some(split) = split_point(messages) else {
@@ -154,11 +156,35 @@ pub fn summarize(
 	};
 	let transcript = transcript(&messages[..split]);
 	let raw = complete_text(
-		api,
-		base_url,
-		api_key,
+		provider_key,
 		model,
-		extra_headers,
+		api_keys,
+		&summary_prompt(&transcript),
+	)?;
+	let summary = raw.trim();
+	if summary.is_empty() {
+		return Err("要約を生成できませんでした。".into());
+	}
+	Ok(summary.to_string())
+}
+
+/// Like [`summarize`] but with an already-configured genai client (used by
+/// tests pointing the OpenAI adapter at a local server).
+#[cfg(test)]
+pub(crate) fn summarize_with_client(
+	client: &genai::Client,
+	kind: AdapterKind,
+	model: &str,
+	messages: &[ProviderMessage],
+) -> Result<String, String> {
+	let Some(split) = split_point(messages) else {
+		return Err("圧縮できる会話がありません。".into());
+	};
+	let transcript = transcript(&messages[..split]);
+	let raw = crate::agent::genai_provider::complete_text_with_client(
+		client,
+		kind,
+		model,
 		&summary_prompt(&transcript),
 	)?;
 	let summary = raw.trim();
@@ -326,20 +352,17 @@ mod tests {
 			}
 			let body = String::from_utf8_lossy(&request).into_owned();
 			assert!(
-				body.starts_with("POST /v1/responses HTTP/1.1"),
+				body.starts_with("POST /v1/chat/completions HTTP/1.1"),
 				"{body}"
 			);
+			assert!(body.contains("Bearer test-key"), "{body}");
 			assert!(body.contains("\"model\":\"summary-model\""), "{body}");
 			assert!(!body.contains("\"tools\""), "{body}");
 			assert!(body.contains("hello from user"), "{body}");
-			let response_body = concat!(
-				"data: {\"type\":\"response.output_text.delta\",\"delta\":\"要約\"}\n\n",
-				"data: {\"type\":\"response.output_text.delta\",\"delta\":\"テキスト\"}\n\n",
-				"data: {\"type\":\"response.completed\",\"response\":{}}\n\n",
-			);
+			let response_body = r#"{"id":"chatcmpl-test","object":"chat.completion","created":0,"model":"summary-model","choices":[{"index":0,"message":{"role":"assistant","content":"要約テキスト"},"finish_reason":"stop"}]}"#;
 			write!(
 				stream,
-				"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+				"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
 				response_body.len(),
 				response_body
 			)
@@ -354,28 +377,25 @@ mod tests {
 			user("recent"),
 			assistant("recent answer"),
 		];
-		let summary = summarize(
-			ProviderApi::OpenAICompatible,
-			&format!("http://{addr}/v1"),
-			"test-key",
-			"summary-model",
-			&[],
-			&messages,
-		)
-		.unwrap();
+		let kind = AdapterKind::OpenAI;
+		let client = genai::Client::builder()
+			.append_provider_config(
+				kind,
+				(
+					genai::resolver::Endpoint::from_owned(format!("http://{addr}/v1/")),
+					genai::resolver::AuthData::from_single("test-key"),
+				),
+			)
+			.build()
+			.unwrap();
+		let summary =
+			summarize_with_client(&client, kind, "summary-model", &messages).unwrap();
 		server.join().unwrap();
 		assert_eq!(summary, "要約テキスト");
 
 		let short = vec![user("only"), assistant("two")];
 		assert_eq!(
-			summarize(
-				ProviderApi::OpenAICompatible,
-				"http://127.0.0.1:1",
-				"",
-				"m",
-				&[],
-				&short
-			),
+			summarize("openai", "m", &BTreeMap::new(), &short),
 			Err("圧縮できる会話がありません。".into())
 		);
 	}

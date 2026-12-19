@@ -2,16 +2,15 @@
 //!
 //! This crate root keeps the NSH entry points (`App` and the native
 //! module). The UI lives in [`ui`]: `controller` holds all state and
-//! actions, and `sidebar` / `chat` / `review` / `register_dialog` draw each
-//! region. The agent layer (`agent`), provider profiles (`providers`),
-//! session storage (`session`), skills (`skills`), the system prompt
+//! actions, and `sidebar` / `chat` / `review` / `settings_dialog` draw each
+//! region. The agent layer (`agent`, backed by the genai crate), session
+//! storage (`session`), skills (`skills`), the system prompt
 //! (`system_prompt`) and workspace (`workspace`) do not depend on NSH.
 
 mod agent;
 mod approval;
 mod compact;
 mod context;
-mod providers;
 mod session;
 mod settings;
 mod skills;

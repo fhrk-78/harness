@@ -1,7 +1,7 @@
 {
   "name": "fhrk78-harness",
   "id": "dev.hapichan.harness",
-  "version": "1.0.0",
+  "version": "26.0.3",
   "build": 1,
   "rust": ".",
   "root": "App",

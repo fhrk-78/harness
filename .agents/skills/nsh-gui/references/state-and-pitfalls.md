@@ -59,8 +59,8 @@ impl Controller {
 
 ```rust
 when(
-    { let ctrl = ctrl.clone(); move || ctrl.show_register.get() },
-    move || modal_frame("プロバイダを登録", panel(&ctrl)),
+    { let ctrl = ctrl.clone(); move || ctrl.show_settings.get() },
+    move || modal_frame("設定", settings_panel(&ctrl)),
 )
 ```
 
@@ -100,17 +100,15 @@ owner.run(move || {
 
 - ダイアログの開閉・`allow` などの単純なメニュー操作なら、`Controller` 側のアクション内で `self.owner.run(|| spawn(...))` を使う
 - UI スレッドの外（`std::thread`）から直接シグナルを触らない。必ずチャネル経由で UI スレッドに戻す
-- 既存例: `Controller::fetch_models`（`src/ui/controller.rs`）。`std::thread` + `oneshot` + `owner.run(spawn(...))`、キャンセル不要の単発取得
+- 既存例: `Controller::refresh_provider_models`（`src/ui/controller.rs`）。`std::thread` + `oneshot` + `owner.run(spawn(...))`、キャンセル不要の単発取得
 - プロバイダのストリーミングは `tokio::sync::mpsc::unbounded_channel` でイベントを送り、`owner.run(spawn(...))` 内の受信ループでシグナルに反映する
 
 ## ダイアログの状態遷移
 
 複数モーダルが重なる場合の状態は `Controller` のシグナルで管理する。
 
-- 設定ダイアログ: `show_settings: bool`, `settings_tab: SettingsTab`（`General` / `Providers` / `SystemPrompt`）、システムプロンプトの `prompt_settings: Signal<PromptSettings>`、追加フォームの `new_prompt_segment_title: Signal<String>` と `new_prompt_segment_content: Signal<String>`、タイトル生成モデルの `title_model: Signal<Option<ModelChoice>>` と承認判定モデルの `judge_model: Signal<Option<ModelChoice>>`、プロバイダー一覧のモデル絞り込み `provider_model_filter: Signal<String>`。プロバイダのオン/オフは `profiles` 内の各 `ProviderProfile::enabled` を `Controller::toggle_provider` が反転する（オフのプロバイダは `profiles.clone()` を使う選択肢側で除外し、選択中ならオフ時に未選択へ戻す）
-- 登録/編集モーダル: `show_register: bool`, `editing_provider: Option<String>`, フォーム値各種, `fetching_models: bool`
-- 削除確認: `confirm_delete: Option<String>`
-- 例: 編集ダイアログの「削除」→ `show_register = false; confirm_delete = Some(name)`。確認のキャンセル → `confirm_delete = None; show_register = true`（フォームは保持）。確定 → `confirm_delete = None; editing_provider = None; show_register = false` でフォームをクリア
+- 設定ダイアログ: `show_settings: bool`, `settings_tab: SettingsTab`（`General` / `Providers` / `SystemPrompt`）、システムプロンプトの `prompt_settings: Signal<PromptSettings>`、追加フォームの `new_prompt_segment_title: Signal<String>` と `new_prompt_segment_content: Signal<String>`、タイトル生成モデルの `title_model: Signal<Option<ModelChoice>>` と承認判定モデルの `judge_model: Signal<Option<ModelChoice>>`、プロバイダー設定の `provider_api_keys: Signal<BTreeMap<String, String>>`・`provider_enabled: Signal<BTreeMap<String, bool>>`・`provider_models: Signal<BTreeMap<String, ProviderModelState>>`・`provider_model_filter: Signal<String>`。genai のプロバイダーは `AdapterKind` をキー（`as_lower_str()`）として扱い、`Controller::toggle_provider` / `set_provider_api_key` / `refresh_provider_models` / `select_provider_model` が更新する。独自のプロバイダープロファイル登録/編集/削除ダイアログや `providers.json` はない
+- セッション削除確認: `session_delete: Option<SessionMeta>`
 - エラーは `error: Signal<Option<String>>` に置き、モーダル内に `when(ctrl.error.get().is_some(), ...)` で表示。ダイアログを開くときに `error` をクリアする
 - モーダルの表示順は `src/ui/mod.rs` の `shell()` の子の順序。後ろほど上に重なり、前面のモーダルが背面の操作をブロックする。テストではモーダル表示中に背面の UI を操作しない
 
@@ -139,12 +137,12 @@ fn providers_panel(ctrl: &Controller) -> impl IntoElement + use<> { ... }
 - システムプロンプトは `src/system_prompt.rs` で、デフォルトセグメント（`DEFAULT_SEGMENTS`、`PromptSettings::disabled_defaults` でオン/オフ）とタイトル・内容・`enabled` を持つユーザーセグメント（`Controller::prompt_settings`、設定タブで追加・削除・オン/オフ、`data_dir/system_prompt.json` に保存）を有効な順に連結し、その後ろに `AGENTS.md` とスキルカタログを付ける。`Controller::active_provider` が毎ターン `ProviderConfig` に載せる
 - 右レビューペイン下部のコンテキスト使用量は `src/context.rs` の文字数ベース概算（128k 基準）。`Controller::system_prompt_tokens` はワークスペース・プロンプト設定・Action/Chat モードが変わったときだけ外側の `dynamic` で再計算し、会話分は内側の `dynamic` で `Ctrl.conversation` を追って足す（毎チャンクのファイル再読を避ける）。提案が無いときも履歴とフッターが最下部に来るよう、提案領域は `flex_1` で伸ばす
 - `AgentMode`（`Action` / `Chat`）は `Controller::mode` に保持し、`SessionData::mode` としてセッションごとに保存する（旧ファイルは `Action`）。Action は `tools` / `tool_choice`・スキルカタログ・デフォルトセグメントを送り、Chat はそれらを送らず `CHAT_MODE_SEGMENT` + ユーザーセグメント + `AGENTS.md` だけを使う。Chat モードで `ProviderEvent::ToolCalls` が来ても実行せずエラーで止める。UI はコンポーザー下段の `chat-mode-toggle`（上段の入力欄・送信ボタンの下、モデル選択の左隣）
-- セッションタイトル生成モデルは `src/settings.rs` の `AppSettings::title_model` / `ModelChoice` として、承認判定モデルは `AppSettings::judge_model` として `data_dir/settings.json` に保存し、`Controller::title_model` / `judge_model` に保持する。`Controller::send` の最初のユーザーメッセージで `request_session_title` が `src/title.rs::generate_title` をバックグラウンド実行（`AgentMode::Chat`・ツールなし・選択プロバイダの API 種別を使用）し、結果を `apply_generated_title` がセッション ID で保存先を探してサイドバーとセッションファイルへ反映する。未設定・失敗時は `session::title_from_messages` のフォールバックのまま。プロバイダ編集・削除で参照が消えたら `reconcile_model_settings` が両方の未設定に戻す
+- セッションタイトル生成モデルは `src/settings.rs` の `AppSettings::title_model` / `ModelChoice` として、承認判定モデルは `AppSettings::judge_model` として `data_dir/settings.json` に保存し、`Controller::title_model` / `judge_model` に保持する。`ModelChoice.provider` は genai の `AdapterKind` キー。`Controller::send` の最初のユーザーメッセージで `request_session_title` が `src/title.rs::generate_title` をバックグラウンド実行（genai の `exec_chat`、Chat モード・ツールなし）し、結果を `apply_generated_title` がセッション ID で保存先を探してサイドバーとセッションファイルへ反映する。未設定・失敗時は `session::title_from_messages` のフォールバックのまま。プロバイダーキーが未知なら `reconcile_model_settings` が両方の未設定に戻す。プロバイダーがオフの間は保存値を残したまま `effective_model_choice` が `None` を返す
 - 承認ポリシーは `ApprovalPolicy`（`Manual` / `Auto` / `FullAccess`）として `Controller::approval_policy` と `SessionData::approval_policy` に保持する。変更系提案はどのポリシーでも `ChangeProposal` を作り `resolve_proposal` を通す。`FullAccess` は作成直後に全提案を `resolve_proposal(id, true)` で即時承認する。`Auto` は `src/approval.rs::judge_action`（`judge_model` を Chat モード・ツールなしで呼ぶ）でリスクを判定し、`Low` のときだけ結果到着時にアクティブセッション・提案が Pending であることを確認して自動承認する。`Medium` / `High`・失敗・未設定・別セッション表示中は Pending のまま手動確認に残す。UI はコンポーザー下段の `approval-policy-select`（`chat-mode-toggle` と `chat-model-select` の間）
-- ワークスペース直下の `AGENTS.md` は `Controller::active_provider` が毎ターン読み（`Workspace::agents_md`、20,000 文字で切り詰め）、`ProviderConfig::agents_md` として Chat Completions の system メッセージ / Responses API の `instructions` に `# AGENTS.md` セクションとして追記する
+- ワークスペース直下の `AGENTS.md` は `Controller::active_provider` が毎ターン読み（`Workspace::agents_md`、20,000 文字で切り詰め）、`ProviderConfig::agents_md` として genai の `ChatRequest::with_system` に `# AGENTS.md` セクションとして追記する
 - スキルは `src/skills.rs` の `SkillCatalog::discover(home, workspace)` が `~/.agents/skills` とワークスペースの `.agents/skills` を毎ターン探索する（`storage::home_dir()` は `USERPROFILE` → `HOME`）。frontmatter の `name` / `description` が有効なものだけを名前順で採用し、同名はワークスペース側を優先する。`# Skills` セクションは `ProviderConfig::skills_catalog` として `AGENTS.md` の後に追記し、本文は読み取り専用ツール `read_skill(name, path?)` が `SkillCatalog::read` で読む（`path` はスキルフォルダ外に出られず、20,000 文字上限）
 - 画面の一時状態（開いているタブ、モーダルの開閉、フォーム下書き、取得中フラグ、エラー）は保存しない
-- `data_dir()` はヘッドレステストでは `None`。`save_session()` / `save_profiles()` は何もしないのでテスト環境に漏れない（ヘッドレスでもセッションのインメモリ切替は動く）
+- `data_dir()` はヘッドレステストでは `None`。`save_session()` / `save_settings()` は何もしないのでテスト環境に漏れない（ヘッドレスでもセッションのインメモリ切替は動く）。ヘッドレスでは環境変数によるプロバイダー自動有効化を無視し、API キー上書き入力時のみ有効にする。モデル一覧もモック（`mock_provider_models`）を使う
 - セッションを切り替えるときは必ず `cancel_active()` と現在セッションの `save_session()` を先に行い、`show_session` 後に再度 `save_session()` する。実行中コマンドの完了はアクティブセッションかどうかを確認し、別セッションなら `apply_stored_command_result` でストアだけ更新する
 
 ## 禁止・非推奨

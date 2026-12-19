@@ -73,7 +73,7 @@ pub fn system_tokens(
 ) -> usize {
 	let prompt = system_prompt::compose(agents_md, skills_catalog, settings, mode);
 	if mode.tools_enabled() {
-		let tools = crate::agent::openai::tool_specs().to_string();
+		let tools = crate::agent::tool_specs().to_string();
 		estimate_tokens(&prompt) + estimate_tokens(&tools)
 	} else {
 		estimate_tokens(&prompt)

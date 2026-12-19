@@ -6,7 +6,7 @@ use nsh_base::{SelectEntry, SelectGroup, SelectItem, button, input, select, them
 use nsh_core::prelude::*;
 use nsh_icon_tabler::{Icon, Tabler, icon, labeled_icon};
 
-use crate::providers;
+use crate::agent::genai_provider;
 use crate::settings::{ModelChoice, SendKey, ThemeMode};
 use crate::system_prompt;
 
@@ -127,7 +127,11 @@ pub(super) fn settings_dialog(ctrl: &Controller) -> impl IntoElement {
 					// Tab content
 					.child(
 						view().flex_1().min_h_0().w_full().child(
-							scroll().flex_1().w_full().child(
+							scroll()
+								.test_id("settings-content")
+								.flex_1()
+								.w_full()
+								.child(
 								view()
 									.flex_col()
 									.gap_3()
@@ -151,7 +155,7 @@ pub(super) fn settings_dialog(ctrl: &Controller) -> impl IntoElement {
 										},
 										{
 											let ctrl = ctrl.clone();
-											move || providers_panel(&ctrl)
+											move || super::providers_panel::providers_panel(&ctrl)
 										},
 									))
 									.child(when(
@@ -436,23 +440,20 @@ fn helper_model_key(provider: &str, model: &str) -> String {
 }
 
 fn helper_model_select(ctrl: &Controller, kind: HelperModelKind) -> AnyElement {
-	let profiles = ctrl.profiles.get();
+	let providers = ctrl.enabled_provider_models();
 	let selected = kind.selected(ctrl).filter(|choice| {
-		profiles.iter().any(|profile| {
-			profile.enabled
-				&& profile.name == choice.provider
-				&& profile.models.iter().any(|model| model == &choice.model)
+		providers.iter().any(|(adapter, models)| {
+			adapter.as_lower_str() == choice.provider
+				&& models.iter().any(|model| model == &choice.model)
 		})
 	});
 	let mut items = vec![SelectItem::new("", kind.unset_label())];
-	for profile in &profiles {
-		if !profile.enabled {
-			continue;
-		}
-		for model in &profile.models {
+	for (adapter, models) in &providers {
+		let key = adapter.as_lower_str();
+		let group = adapter.as_str().to_string();
+		for model in models {
 			items.push(
-				SelectItem::new(helper_model_key(&profile.name, model), model.clone())
-					.group(profile.name.clone()),
+				SelectItem::new(helper_model_key(key, model), model.clone()).group(group.clone()),
 			);
 		}
 	}
@@ -462,7 +463,13 @@ fn helper_model_select(ctrl: &Controller, kind: HelperModelKind) -> AnyElement {
 		.unwrap_or_else(|| SharedString::from(""));
 	let label = selected
 		.as_ref()
-		.map(|choice| format!("{} / {}", choice.provider, choice.model))
+		.map(|choice| {
+			format!(
+				"{} / {}",
+				genai_provider::adapter_label_from_key(&choice.provider),
+				choice.model
+			)
+		})
 		.unwrap_or_else(|| kind.unset_label().to_string());
 	let change_ctrl = ctrl.clone();
 	let prefix = kind.test_prefix();
@@ -537,8 +544,8 @@ fn helper_model_select(ctrl: &Controller, kind: HelperModelKind) -> AnyElement {
 		.into_element()
 }
 
-/// An on/off button for a system prompt segment.
-fn segment_toggle_button<T: Fn() + 'static>(
+/// An on/off button for a system prompt segment or provider.
+pub(super) fn segment_toggle_button<T: Fn() + 'static>(
 	test_id: &str,
 	enabled: bool,
 	on_press: T,
@@ -818,279 +825,6 @@ fn system_prompt_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 					);
 				}
 				column
-			}
-		}))
-}
-
-/// The "プロバイダー" tab: provider profiles, the selected provider's
-/// summary and models, and the register button.
-fn providers_panel(ctrl: &Controller) -> impl IntoElement + use<> {
-	let ctrl = ctrl.clone();
-	view()
-		.flex_col()
-		.gap_3()
-		.child(
-			view()
-				.flex_col()
-				.gap_2()
-				.child(label(Tabler::Plug, "プロバイダ"))
-				.child(dynamic({
-					let ctrl = ctrl.clone();
-					move || {
-						let profiles = ctrl.profiles.get();
-						let mut column = view().flex_col().gap_2();
-						// The Mock provider exists only in headless tests.
-						if ctrl.mock_available {
-							column = column.child(provider_button(
-								&ctrl,
-								None,
-								providers::MOCK_NAME,
-								"provider-mock",
-								true,
-							));
-						}
-						for (index, profile) in profiles.iter().enumerate() {
-							let edit_ctrl = ctrl.clone();
-							let edit_name = profile.name.clone();
-							let toggle_ctrl = ctrl.clone();
-							let toggle_name = profile.name.clone();
-							let enabled = profile.enabled;
-							column = column.child(
-								view()
-									.flex_row()
-									.items_center()
-									.gap_2()
-									.child(view().flex_1().child(provider_button(
-										&ctrl,
-										Some(profile.name.clone()),
-										&profile.name,
-										&format!("provider-profile-{index}"),
-										enabled,
-									)))
-									.child(segment_toggle_button(
-										&format!("toggle-provider-{index}"),
-										enabled,
-										move || toggle_ctrl.toggle_provider(&toggle_name),
-									))
-									.child(
-										button()
-											.test_id(&format!("edit-provider-{index}"))
-											.px_2()
-											.py_2()
-											.rounded_md()
-											.border_1()
-											.border_color(move || theme().border)
-											.bg(move || theme().card)
-											.on_press(move || edit_ctrl.open_edit(&edit_name))
-											.child(
-												labeled_icon(Tabler::Pencil, "編集")
-													.size(px(14.0))
-													.text_color(move || theme().muted_foreground),
-											),
-									),
-							);
-						}
-						column
-					}
-				}))
-				.child(dynamic({
-					let ctrl = ctrl.clone();
-					move || {
-						let profile = ctrl.selected_provider.get().and_then(|name| {
-							ctrl.profiles.get().into_iter().find(|p| p.name == name)
-						});
-						let summary = match profile {
-							Some(profile) => format!(
-								"{} / {}\n{} · {}",
-								profile.name,
-								ctrl.selected_model.get(),
-								profile.base_url,
-								profile.api.label()
-							),
-							None if ctrl.mock_available => {
-								"テスト・デモ用の応答を返します".to_string()
-							}
-							None => "プロバイダが選択されていません。「プロバイダを登録」から追加してください。"
-								.to_string(),
-						};
-						text(summary)
-							.text_size(px(12.0))
-							.text_color(move || theme().muted_foreground)
-					}
-				}))
-				.child(dynamic({
-					let ctrl = ctrl.clone();
-					move || {
-						let models = ctrl
-							.selected_provider
-							.get()
-							.and_then(|name| {
-								ctrl.profiles.get().into_iter().find(|p| p.name == name)
-							})
-							.map(|p| p.models)
-							.unwrap_or_default();
-						let mut column = view().flex_col().gap_2();
-						if models.is_empty() {
-							return column;
-						}
-						column = column.child(label(Tabler::Cpu, "モデル"));
-						column = column.child(
-							input()
-								.test_id("provider-model-filter-input")
-								.w_full()
-								.placeholder("モデル名で絞り込み…")
-								.value({
-									let ctrl = ctrl.clone();
-									move || ctrl.provider_model_filter.get()
-								})
-								.on_change({
-									let ctrl = ctrl.clone();
-									move |value: &str| {
-										ctrl.provider_model_filter.set(value.to_string())
-									}
-								}),
-						);
-						column = column.child(dynamic({
-							let ctrl = ctrl.clone();
-							move || {
-								let models = ctrl
-									.selected_provider
-									.get()
-									.and_then(|name| {
-										ctrl.profiles
-											.get()
-											.into_iter()
-											.find(|p| p.name == name)
-									})
-									.map(|p| p.models)
-									.unwrap_or_default();
-								let selected_model = ctrl.selected_model.get();
-								let filter =
-									ctrl.provider_model_filter.get().trim().to_lowercase();
-								let mut list = view().flex_col().gap_2();
-								let mut shown = 0usize;
-								for (index, model) in models.into_iter().enumerate() {
-									if !filter.is_empty()
-										&& !model.to_lowercase().contains(&filter)
-									{
-										continue;
-									}
-									shown += 1;
-									let active = model == selected_model;
-									let model_ctrl = ctrl.clone();
-									let pressed_model = model.clone();
-									list = list.child(
-										button()
-											.test_id(&format!("model-{index}"))
-											.w_full()
-											.flex_row()
-											.items_center()
-											.gap_2()
-											.px_3()
-											.py_2()
-											.rounded_md()
-											.border_1()
-											.border_color(move || theme().border)
-											.bg(move || {
-												if active {
-													theme().primary
-												} else {
-													theme().card
-												}
-											})
-											.on_press(move || {
-												model_ctrl.select_model(pressed_model.clone())
-											})
-											.child(text(model).text_size(px(12.0)).text_color(
-												move || {
-													if active {
-														theme().primary_foreground
-													} else {
-														theme().foreground
-													}
-												},
-											)),
-									);
-								}
-								if shown == 0 {
-									list = list.child(
-										text("一致するモデルがありません")
-											.text_size(px(12.0))
-											.text_color(move || theme().muted_foreground),
-									);
-								}
-								list
-							}
-						}));
-						column
-					}
-				})),
-		)
-		.child(
-			button()
-				.test_id("open-register-dialog")
-				.w_full()
-				.px_3()
-				.py_2()
-				.rounded_md()
-				.border_1()
-				.border_color(move || theme().border)
-				.bg(move || theme().card)
-				.on_press({
-					let ctrl = ctrl.clone();
-					move || ctrl.open_register()
-				})
-				.child(icon_label(
-					Tabler::Plus,
-					"プロバイダを登録",
-					move || theme().foreground,
-				)),
-		)
-}
-
-fn provider_button(
-	ctrl: &Controller,
-	name: Option<String>,
-	label: &str,
-	test_id: &str,
-	enabled: bool,
-) -> impl IntoElement {
-	let ctrl = ctrl.clone();
-	let selection_for_bg = name.clone();
-	let selection_for_color = name.clone();
-	let glyph = if name.is_some() {
-		Tabler::Api
-	} else {
-		Tabler::Flask
-	};
-	button()
-		.test_id(test_id)
-		.w_full()
-		.px_3()
-		.py_2()
-		.rounded_md()
-		.border_1()
-		.border_color(move || theme().border)
-		.bg(move || {
-			if ctrl.selected_provider.get() == selection_for_bg {
-				theme().primary
-			} else if enabled {
-				theme().card
-			} else {
-				theme().muted
-			}
-		})
-		.on_press({
-			let ctrl = ctrl.clone();
-			move || ctrl.select_provider(name.clone())
-		})
-		.child(icon_label(glyph, label, move || {
-			if ctrl.selected_provider.get() == selection_for_color {
-				theme().primary_foreground
-			} else if enabled {
-				theme().foreground
-			} else {
-				theme().muted_foreground
 			}
 		}))
 }

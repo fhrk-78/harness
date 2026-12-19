@@ -1,14 +1,17 @@
 //! The controller: all state of one app instance and the actions that change it.
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use genai::adapter::AdapterKind;
 use nsh_core::prelude::*;
 
+use crate::agent::genai_provider;
 use crate::agent::{
 	self, AgentMode, AgentProvider, ApprovalPolicy, ProviderConfig, ProviderEvent, ProviderMessage,
 	ToolCall,
@@ -16,7 +19,6 @@ use crate::agent::{
 use crate::approval::{self, RiskLevel};
 use crate::compact;
 use crate::context;
-use crate::providers::{self, ProviderApi, ProviderPreset, ProviderProfile};
 use crate::session::{self, SessionData, SessionMeta};
 use crate::settings::{self, AppSettings, ModelChoice, SendKey, ThemeMode};
 use crate::skills::SkillCatalog;
@@ -33,10 +35,18 @@ pub(super) enum SettingsTab {
 	/// General settings (empty for now).
 	#[default]
 	General,
-	/// Provider profiles, model switching and registration.
+	/// Provider catalog, model switching and on/off / API-key settings.
 	Providers,
 	/// User-added system prompt segments.
 	SystemPrompt,
+}
+
+/// The fetched model list / loading state of one genai provider.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(super) struct ProviderModelState {
+	pub loading: bool,
+	pub models: Vec<String>,
+	pub error: Option<String>,
 }
 
 /// The controller: all state of one app instance and the actions that change it.
@@ -54,11 +64,16 @@ pub(crate) struct Controller {
 	/// Whether the settings dialog is open and which tab it shows.
 	pub(super) show_settings: Signal<bool>,
 	pub(super) settings_tab: Signal<SettingsTab>,
-	/// Registered OpenAI-compatible providers.
-	pub(super) profiles: Signal<Vec<ProviderProfile>>,
-	/// The selected profile's name (`None`: the built-in Mock provider).
+	/// API key overrides per genai provider key (empty/missing uses env).
+	pub(super) provider_api_keys: Signal<BTreeMap<String, String>>,
+	/// Explicit provider on/off overrides per genai provider key.
+	pub(super) provider_enabled: Signal<BTreeMap<String, bool>>,
+	/// Fetched models (and loading/error state) per genai provider key.
+	pub(super) provider_models: Signal<BTreeMap<String, ProviderModelState>>,
+	/// The selected genai provider key (`None`: built-in Mock in headless
+	/// tests, otherwise no provider selected).
 	pub(super) selected_provider: Signal<Option<String>>,
-	/// The selected model of the selected profile.
+	/// The selected model name in the selected provider.
 	pub(super) selected_model: Signal<String>,
 	/// The model-name filter typed in the providers settings tab.
 	pub(super) provider_model_filter: Signal<String>,
@@ -69,22 +84,8 @@ pub(crate) struct Controller {
 	/// Whether the built-in Mock provider is available (headless tests only:
 	/// `data_dir()` is `None`; real runs never show or use Mock).
 	pub(super) mock_available: bool,
-	/// The registration form's fields and whether its dialog is open.
-	pub(super) show_register: Signal<bool>,
-	/// Whether the form is fetching the endpoint's model list.
-	pub(super) fetching_models: Signal<bool>,
-	/// The provider profile being edited (`None`: registering a new one).
-	pub(super) editing_provider: Signal<Option<String>>,
-	/// The provider profile awaiting delete confirmation.
-	pub(super) confirm_delete: Signal<Option<String>>,
 	/// The session awaiting delete confirmation.
 	pub(super) session_delete: Signal<Option<SessionMeta>>,
-	pub(super) new_api: Signal<ProviderApi>,
-	pub(super) new_preset: Signal<ProviderPreset>,
-	pub(super) new_name: Signal<String>,
-	pub(super) new_base_url: Signal<String>,
-	pub(super) new_token: Signal<String>,
-	pub(super) new_models: Signal<String>,
 	pub(super) input_text: Signal<String>,
 	/// Whether the message input has the keyboard focus (Ctrl+Enter send).
 	pub(super) composer_focused: Signal<bool>,
@@ -126,27 +127,11 @@ impl Controller {
 	pub(crate) fn new() -> Self {
 		let data_dir = data_dir();
 		let mock_available = data_dir.is_none();
-		let saved_profiles = data_dir.as_deref().map(providers::load).unwrap_or_default();
-		let profiles = if saved_profiles.is_empty() {
-			providers::seed_from_env()
-		} else {
-			saved_profiles
-		};
 		let prompt_settings = data_dir
 			.as_deref()
 			.map(system_prompt::load)
 			.unwrap_or_default();
 		let app_settings = data_dir.as_deref().map(settings::load).unwrap_or_default();
-		let valid_model = |selection: Option<ModelChoice>| {
-			selection.filter(|choice| {
-				profiles.iter().any(|profile| {
-					profile.name == choice.provider
-						&& profile.models.iter().any(|model| model == &choice.model)
-				})
-			})
-		};
-		let title_model = valid_model(app_settings.title_model);
-		let judge_model = valid_model(app_settings.judge_model);
 		let auto_compact = app_settings.auto_compact;
 		let send_key = app_settings.send_key;
 		let theme_mode = app_settings.theme_mode;
@@ -165,31 +150,23 @@ impl Controller {
 			store: Rc::new(RefCell::new(loaded.sessions)),
 			show_settings: signal(false),
 			settings_tab: signal(SettingsTab::General),
-			profiles: signal(profiles),
+			provider_api_keys: signal(app_settings.provider_api_keys),
+			provider_enabled: signal(app_settings.provider_enabled),
+			provider_models: signal(BTreeMap::new()),
 			selected_provider: signal(None),
 			selected_model: signal(String::new()),
 			provider_model_filter: signal(String::new()),
 			mode: signal(AgentMode::Action),
 			approval_policy: signal(ApprovalPolicy::Manual),
 			mock_available,
-			show_register: signal(false),
-			fetching_models: signal(false),
-			editing_provider: signal(None),
-			confirm_delete: signal(None),
 			session_delete: signal(None),
-			new_api: signal(ProviderApi::OpenAICompatible),
-			new_preset: signal(ProviderPreset::Custom),
-			new_name: signal(String::new()),
-			new_base_url: signal(String::new()),
-			new_token: signal(String::new()),
-			new_models: signal(String::new()),
 			input_text: signal(String::new()),
 			composer_focused: signal(false),
 			send_key: signal(send_key),
 			theme_mode: signal(theme_mode),
 			prompt_settings: signal(prompt_settings),
-			title_model: signal(title_model),
-			judge_model: signal(judge_model),
+			title_model: signal(app_settings.title_model),
+			judge_model: signal(app_settings.judge_model),
 			auto_compact: signal(auto_compact),
 			new_prompt_segment_title: signal(String::new()),
 			new_prompt_segment_content: signal(String::new()),
@@ -204,6 +181,7 @@ impl Controller {
 			data_dir: data_dir.clone(),
 		};
 		set_color_scheme(theme_appearance(theme_mode));
+		ctrl.reconcile_model_settings();
 		// Restore the active session when its workspace still exists.
 		if let Some(active_id) = &active_on_disk {
 			let saved = ctrl
@@ -223,28 +201,25 @@ impl Controller {
 				}
 			}
 		}
+		ctrl.refresh_enabled_provider_models();
 		ctrl
 	}
 
-	/// Resolves the provider and model saved in a session against the
-	/// registered profiles; a missing profile falls back to the Mock.
+	/// Resolves the provider key and model saved in a session against the
+	/// genai providers; an unknown or disabled provider falls back to none.
 	fn resolve_provider_selection(
 		&self,
 		provider: Option<&str>,
 		model: &str,
 	) -> (Option<String>, String) {
 		match provider {
-			Some(name) => {
-				let profiles = self.profiles.get_untracked();
-				if let Some(profile) = profiles
-					.iter()
-					.find(|p| p.name == name && p.enabled)
-				{
-					(Some(name.to_string()), profile.resolve_model(model))
-				} else {
-					(None, String::new())
-				}
-			}
+			Some(key) => match genai_provider::parse_adapter_key(key) {
+				Some(kind) if self.provider_enabled_untracked(kind) => (
+					Some(genai_provider::adapter_key(kind)),
+					model.to_string(),
+				),
+				_ => (None, String::new()),
+			},
 			None => (None, model.to_string()),
 		}
 	}
@@ -349,84 +324,259 @@ impl Controller {
 			.position(|session| predicate(session))
 	}
 
-	/// Saves the registered provider profiles into the app's data directory.
-	fn save_profiles(&self) {
-		let Some(dir) = &self.data_dir else {
-			return;
-		};
-		if let Err(error) = providers::save(dir, &self.profiles.get_untracked()) {
-			self.error.set(Some(error));
+	fn provider_enabled_from(
+		overrides: &BTreeMap<String, bool>,
+		keys: &BTreeMap<String, String>,
+		mock_available: bool,
+		kind: AdapterKind,
+	) -> bool {
+		let key = kind.as_lower_str();
+		if let Some(enabled) = overrides.get(key) {
+			return *enabled;
 		}
+		if keys.get(key).is_some_and(|value| !value.trim().is_empty()) {
+			return true;
+		}
+		if mock_available {
+			return false;
+		}
+		genai_provider::env_api_key_present(kind)
 	}
 
-	/// Selects a provider profile (`None`: the built-in Mock), choosing a
-	/// model the profile offers. Disabled providers cannot be selected.
-	pub(super) fn select_provider(&self, name: Option<String>) {
-		match &name {
-			Some(name) => {
-				let profiles = self.profiles.get_untracked();
-				let Some(profile) = profiles.iter().find(|p| p.name == *name && p.enabled) else {
-					return;
-				};
-				let model = profile.resolve_model(&self.selected_model.get_untracked());
-				batch(|| {
-					self.selected_provider.set(Some(name.clone()));
-					self.selected_model.set(model);
-				});
+	/// Whether the genai provider `kind` is enabled (tracks settings signals).
+	pub(super) fn provider_enabled(&self, kind: AdapterKind) -> bool {
+		let overrides = self.provider_enabled.get();
+		let keys = self.provider_api_keys.get();
+		Self::provider_enabled_from(&overrides, &keys, self.mock_available, kind)
+	}
+
+	fn provider_enabled_untracked(&self, kind: AdapterKind) -> bool {
+		let overrides = self.provider_enabled.get_untracked();
+		let keys = self.provider_api_keys.get_untracked();
+		Self::provider_enabled_from(&overrides, &keys, self.mock_available, kind)
+	}
+
+	/// The stored API-key override for `kind` (empty when unset).
+	pub(super) fn provider_api_key(&self, kind: AdapterKind) -> String {
+		self.provider_api_keys
+			.get()
+			.get(kind.as_lower_str())
+			.cloned()
+			.unwrap_or_default()
+	}
+
+	/// The fetched model state for `kind` (tracks signals).
+	pub(super) fn provider_model_state(&self, kind: AdapterKind) -> ProviderModelState {
+		self.provider_models
+			.get()
+			.get(kind.as_lower_str())
+			.cloned()
+			.unwrap_or_default()
+	}
+
+	/// Enabled providers with their loaded models, for the model selectors.
+	pub(super) fn enabled_provider_models(&self) -> Vec<(AdapterKind, Vec<String>)> {
+		let states = self.provider_models.get();
+		let overrides = self.provider_enabled.get();
+		let keys = self.provider_api_keys.get();
+		let mut providers = Vec::new();
+		for &kind in genai_provider::all_adapters() {
+			if !Self::provider_enabled_from(&overrides, &keys, self.mock_available, kind) {
+				continue;
 			}
-			None => self.selected_provider.set(None),
+			let models = states
+				.get(kind.as_lower_str())
+				.map(|state| state.models.clone())
+				.unwrap_or_default();
+			if !models.is_empty() {
+				providers.push((kind, models));
+			}
 		}
-		self.provider_model_filter.set(String::new());
-		self.save_session();
+		providers
 	}
 
-	/// Selects the model of the current profile.
+	/// Stores an API-key override for `kind` and saves settings.
+	pub(super) fn set_provider_api_key(&self, kind: AdapterKind, value: String) {
+		let key = kind.as_lower_str().to_string();
+		let mut keys = self.provider_api_keys.get_untracked();
+		if value.trim().is_empty() {
+			if keys.remove(&key).is_none() {
+				return;
+			}
+		} else {
+			keys.insert(key, value);
+		}
+		self.provider_api_keys.set(keys);
+		self.save_settings();
+	}
+
+	/// Turns a genai provider on/off. Disabling the selected provider clears
+	/// the selection; enabling it fetches its models.
+	pub(super) fn toggle_provider(&self, kind: AdapterKind) {
+		let key = kind.as_lower_str().to_string();
+		let next = !self.provider_enabled_untracked(kind);
+		let was_selected =
+			self.selected_provider.get_untracked().as_deref() == Some(key.as_str());
+		batch(|| {
+			self.provider_enabled.update(|overrides| {
+				overrides.insert(key.clone(), next);
+			});
+			if !next && was_selected {
+				self.selected_provider.set(None);
+				self.selected_model.set(String::new());
+				self.provider_model_filter.set(String::new());
+			}
+		});
+		self.save_settings();
+		if !next && was_selected {
+			self.save_session();
+		}
+		if next {
+			self.refresh_provider_models(kind);
+		}
+	}
+
+	/// Selects an enabled provider (and its first loaded model if needed).
+	pub(super) fn select_provider(&self, kind: AdapterKind) {
+		if !self.provider_enabled_untracked(kind) {
+			return;
+		}
+		let key = kind.as_lower_str().to_string();
+		let current_model = self.selected_model.get_untracked();
+		let keep_model = self.selected_provider.get_untracked().as_deref() == Some(key.as_str())
+			&& !current_model.trim().is_empty();
+		let model = if keep_model {
+			current_model
+		} else {
+			self.provider_models
+				.get_untracked()
+				.get(key.as_str())
+				.and_then(|state| state.models.first().cloned())
+				.unwrap_or_default()
+		};
+		batch(|| {
+			self.selected_provider.set(Some(key));
+			self.selected_model.set(model);
+			self.provider_model_filter.set(String::new());
+		});
+		self.save_session();
+		if !self
+			.provider_models
+			.get_untracked()
+			.contains_key(kind.as_lower_str())
+		{
+			self.refresh_provider_models(kind);
+		}
+	}
+
+	/// Selects the model of the current provider.
 	pub(super) fn select_model(&self, model: String) {
 		self.selected_model.set(model);
 		self.save_session();
 	}
 
-	/// Selects a provider profile and one of its models in one step (used by
-	/// the chat composer's grouped model selector). Disabled providers are
-	/// ignored.
-	pub(super) fn select_provider_model(&self, provider: String, model: String) {
-		let profiles = self.profiles.get_untracked();
-		let Some(profile) = profiles
-			.iter()
-			.find(|profile| profile.name == provider && profile.enabled)
-		else {
+	/// Selects a provider key and one of its models in one step (used by the
+	/// chat composer's grouped model selector). Disabled or unknown providers
+	/// are ignored.
+	pub(super) fn select_provider_model(&self, provider: &str, model: String) {
+		let Some(kind) = genai_provider::parse_adapter_key(provider) else {
 			return;
 		};
-		let model = profile.resolve_model(&model);
+		if !self.provider_enabled_untracked(kind) {
+			return;
+		}
+		let model = model.trim().to_string();
+		if model.is_empty() {
+			return;
+		}
 		batch(|| {
-			self.selected_provider.set(Some(profile.name.clone()));
+			self.selected_provider
+				.set(Some(genai_provider::adapter_key(kind)));
 			self.selected_model.set(model);
 			self.provider_model_filter.set(String::new());
 		});
 		self.save_session();
 	}
 
-	/// Turns a registered provider on/off and saves the profiles. Disabling
-	/// the selected provider clears the selection (headless tests fall back
-	/// to Mock); re-enabling makes it selectable again.
-	pub(super) fn toggle_provider(&self, name: &str) {
-		let mut list = self.profiles.get_untracked();
-		let Some(profile) = list.iter_mut().find(|p| p.name == name) else {
+	/// Fetches models for every enabled provider (no-op in headless tests
+	/// unless an override enabled a provider).
+	fn refresh_enabled_provider_models(&self) {
+		for &kind in genai_provider::all_adapters() {
+			if self.provider_enabled_untracked(kind) {
+				self.refresh_provider_models(kind);
+			}
+		}
+	}
+
+	/// Loads the model list of `kind` when it is enabled. Headless tests get a
+	/// deterministic catalog; real runs ask genai's `all_model_names`.
+	pub(super) fn refresh_provider_models(&self, kind: AdapterKind) {
+		if !self.provider_enabled_untracked(kind) {
 			return;
-		};
-		profile.enabled = !profile.enabled;
-		let enabled = profile.enabled;
-		let was_selected = self.selected_provider.get_untracked().as_deref() == Some(name);
-		batch(|| {
-			self.profiles.set(list);
-			if !enabled && was_selected {
-				self.selected_provider.set(None);
-				self.selected_model.set(String::new());
-				self.provider_model_filter.set(String::new());
+		}
+		let key = kind.as_lower_str().to_string();
+		if self.mock_available {
+			self.provider_models.update(|states| {
+				states.insert(
+					key,
+					ProviderModelState {
+						loading: false,
+						models: mock_provider_models(kind),
+						error: None,
+					},
+				);
+			});
+			return;
+		}
+		self.provider_models.update(|states| {
+			let state = states.entry(key.clone()).or_default();
+			state.loading = true;
+			state.error = None;
+		});
+		let api_keys = self.provider_api_keys.get_untracked();
+		let (tx, rx) = tokio::sync::oneshot::channel();
+		std::thread::spawn(move || {
+			let result = genai_provider::list_models(kind, &api_keys);
+			let _ = tx.send(result);
+		});
+		let ctrl = self.clone();
+		let owner = self.owner;
+		owner.run(move || {
+			spawn(async move {
+				let result = rx
+					.await
+					.unwrap_or_else(|_| Err("モデル一覧の取得結果を受け取れませんでした".into()));
+				ctrl.apply_provider_models(&key, result);
+			});
+		});
+	}
+
+	fn apply_provider_models(&self, key: &str, result: Result<Vec<String>, String>) {
+		self.provider_models.update(|states| {
+			let state = states.entry(key.to_string()).or_default();
+			state.loading = false;
+			match result {
+				Ok(models) => {
+					state.models = models;
+					state.error = None;
+				}
+				Err(error) => {
+					state.models.clear();
+					state.error = Some(error);
+				}
 			}
 		});
-		self.save_profiles();
-		if !enabled && was_selected {
+		// If the provider was selected before its models arrived, pick its
+		// first model now so the chat selector has a usable selection.
+		if self.selected_provider.get_untracked().as_deref() == Some(key)
+			&& self.selected_model.get_untracked().trim().is_empty()
+			&& let Some(first) = self
+				.provider_models
+				.get_untracked()
+				.get(key)
+				.and_then(|state| state.models.first().cloned())
+		{
+			self.selected_model.set(first);
 			self.save_session();
 		}
 	}
@@ -449,26 +599,28 @@ impl Controller {
 		self.save_session();
 	}
 
-	/// Validates a model selection against the registered profiles.
+	/// Normalizes a helper model selection to a known genai provider key and
+	/// trimmed model name.
 	fn valid_model_choice(&self, selection: Option<ModelChoice>) -> Option<ModelChoice> {
-		selection.filter(|choice| {
-			self.profiles.get_untracked().iter().any(|profile| {
-				profile.name == choice.provider
-					&& profile.models.iter().any(|model| model == &choice.model)
+		let selection = selection?;
+		let kind = genai_provider::parse_adapter_key(&selection.provider)?;
+		let model = selection.model.trim();
+		if model.is_empty() {
+			None
+		} else {
+			Some(ModelChoice {
+				provider: genai_provider::adapter_key(kind),
+				model: model.to_string(),
 			})
-		})
+		}
 	}
 
 	/// Validates a model selection that can be chosen now: its provider
 	/// must exist and be enabled.
 	fn selectable_model_choice(&self, selection: Option<ModelChoice>) -> Option<ModelChoice> {
-		selection.filter(|choice| {
-			self.profiles.get_untracked().iter().any(|profile| {
-				profile.enabled
-					&& profile.name == choice.provider
-					&& profile.models.iter().any(|model| model == &choice.model)
-			})
-		})
+		let choice = self.valid_model_choice(selection)?;
+		let kind = genai_provider::parse_adapter_key(&choice.provider)?;
+		self.provider_enabled_untracked(kind).then_some(choice)
 	}
 
 	/// Selects the mini model used for session titles (`None`: derive from
@@ -516,19 +668,11 @@ impl Controller {
 		self.save_settings();
 	}
 
-	/// The configured model when its provider is enabled and the model
-	/// still exists.
+	/// The configured model when its provider is enabled.
 	fn effective_model_choice(&self, signal: Signal<Option<ModelChoice>>) -> Option<ModelChoice> {
-		let selection = signal.get_untracked()?;
-		let profiles = self.profiles.get_untracked();
-		let profile = profiles
-			.iter()
-			.find(|profile| profile.name == selection.provider && profile.enabled)?;
-		if profile.models.iter().any(|model| model == &selection.model) {
-			Some(selection)
-		} else {
-			None
-		}
+		let selection = self.valid_model_choice(signal.get_untracked())?;
+		let kind = genai_provider::parse_adapter_key(&selection.provider)?;
+		self.provider_enabled_untracked(kind).then_some(selection)
 	}
 
 	fn effective_title_model(&self) -> Option<ModelChoice> {
@@ -539,8 +683,7 @@ impl Controller {
 		self.effective_model_choice(self.judge_model)
 	}
 
-	/// Clears configured helper models whose provider/model was removed or
-	/// renamed by a provider edit.
+	/// Normalizes configured helper models, clearing unknown provider keys.
 	fn reconcile_model_settings(&self) {
 		let title = self.valid_model_choice(self.title_model.get_untracked());
 		if title != self.title_model.get_untracked() {
@@ -565,31 +708,12 @@ impl Controller {
 			auto_compact: self.auto_compact.get_untracked(),
 			send_key: self.send_key.get_untracked(),
 			theme_mode: self.theme_mode.get_untracked(),
+			provider_api_keys: self.provider_api_keys.get_untracked(),
+			provider_enabled: self.provider_enabled.get_untracked(),
 		};
 		if let Err(error) = settings::save(dir, &settings) {
 			self.error.set(Some(error));
 		}
-	}
-
-	/// Clears the provider registration form to a default new profile.
-	fn clear_provider_form(&self) {
-		self.new_preset.set(ProviderPreset::Custom);
-		self.new_name.set(String::new());
-		self.new_base_url.set(String::new());
-		self.new_token.set(String::new());
-		self.new_models.set(String::new());
-		self.new_api.set(ProviderApi::OpenAICompatible);
-	}
-
-	/// Applies a provider preset to the registration form: fills the name
-	/// and base URL (Custom leaves them blank) and remembers the preset.
-	pub(super) fn select_provider_preset(&self, preset: ProviderPreset) {
-		batch(|| {
-			self.new_preset.set(preset);
-			self.new_name.set(preset.name().to_string());
-			self.new_base_url.set(preset.base_url().to_string());
-			self.error.set(None);
-		});
 	}
 
 	/// Opens the settings dialog on its first tab (全般).
@@ -664,278 +788,31 @@ impl Controller {
 		}
 	}
 
-	/// Opens the provider registration dialog for a new profile with an
-	/// empty form and a clean error state.
-	pub(super) fn open_register(&self) {
-		batch(|| {
-			self.editing_provider.set(None);
-			self.confirm_delete.set(None);
-			self.clear_provider_form();
-			self.error.set(None);
-		});
-		self.show_register.set(true);
-	}
-
-	/// Opens the registration dialog in edit mode, filled with the profile
-	/// named `name`.
-	pub(super) fn open_edit(&self, name: &str) {
-		let profiles = self.profiles.get_untracked();
-		let Some(profile) = profiles.iter().find(|p| p.name == name) else {
-			return;
-		};
-		batch(|| {
-			self.editing_provider.set(Some(profile.name.clone()));
-			self.confirm_delete.set(None);
-			self.new_name.set(profile.name.clone());
-			self.new_base_url.set(profile.base_url.clone());
-			self.new_token.set(profile.token.clone());
-			self.new_models.set(profile.models.join(", "));
-			self.new_api.set(profile.api);
-			self.new_preset.set(profile.preset);
-			self.error.set(None);
-		});
-		self.show_register.set(true);
-	}
-
-	/// Asks to delete the profile being edited: closes the edit dialog and
-	/// opens the confirmation dialog.
-	pub(super) fn ask_delete_provider(&self) {
-		let Some(name) = self.editing_provider.get_untracked() else {
-			return;
-		};
-		batch(|| {
-			self.confirm_delete.set(Some(name));
-			self.error.set(None);
-		});
-		self.show_register.set(false);
-	}
-
-	/// Cancels the delete confirmation and returns to the edit dialog with
-	/// the form as it was.
-	pub(super) fn cancel_delete_provider(&self) {
-		batch(|| {
-			self.confirm_delete.set(None);
-			self.error.set(None);
-		});
-		if self.editing_provider.get_untracked().is_some() {
-			self.show_register.set(true);
-		}
-	}
-
-	/// Confirms deleting the profile, falling back to Mock if it was
-	/// selected, and closes both dialogs.
-	pub(super) fn confirm_delete_provider(&self) {
-		let Some(name) = self.confirm_delete.get_untracked() else {
-			return;
-		};
-		let mut list = self.profiles.get_untracked();
-		let removed = providers::remove(&mut list, &name);
-		let was_selected = self.selected_provider.get_untracked().as_deref() == Some(name.as_str());
-		batch(|| {
-			if removed {
-				self.profiles.set(list);
-				if was_selected {
-					self.selected_provider.set(None);
-					self.selected_model.set(String::new());
-				}
-				self.provider_model_filter.set(String::new());
-			}
-			self.confirm_delete.set(None);
-			self.editing_provider.set(None);
-			self.show_register.set(false);
-			self.clear_provider_form();
-			self.error.set(None);
-		});
-		if removed {
-			self.save_profiles();
-			self.save_session();
-			self.reconcile_model_settings();
-		}
-	}
-
-	/// Fetches the model ids from the form's base URL and token
-	/// (`GET {base_url}/models`) in a worker thread and fills the models
-	/// field with them.
-	pub(super) fn fetch_models(&self) {
-		if self.fetching_models.get_untracked() {
-			return;
-		}
-		let base_url = self.new_base_url.get_untracked().trim().to_string();
-		if base_url.is_empty() {
-			self.error.set(Some("ベースURLを入力してください".into()));
-			return;
-		}
-		if !(base_url.starts_with("http://") || base_url.starts_with("https://")) {
-			self.error.set(Some(
-				"ベースURLは http:// または https:// で始まる必要があります".into(),
-			));
-			return;
-		}
-		let token = self.new_token.get_untracked();
-		let session = self.active_session.get_untracked();
-		let headers = providers::preset_headers(self.new_preset.get_untracked(), session.as_deref());
-		self.fetching_models.set(true);
-		self.error.set(None);
-		let (tx, rx) = tokio::sync::oneshot::channel();
-		std::thread::spawn(move || {
-			let result = agent::openai::fetch_models(&base_url, &token, &headers);
-			let _ = tx.send(result);
-		});
-		let ctrl = self.clone();
-		let owner = self.owner;
-		owner.run(move || {
-			spawn(async move {
-				let result = rx
-					.await
-					.unwrap_or_else(|_| Err("モデル一覧の取得結果を受け取れませんでした".into()));
-				ctrl.fetching_models.set(false);
-				match result {
-					Ok(models) if models.is_empty() => {
-						if ctrl.show_register.get_untracked() {
-							ctrl.error.set(Some("モデルが見つかりませんでした".into()));
-						}
-					}
-					Ok(models) => {
-						ctrl.new_models.set(models.join(", "));
-						ctrl.error.set(None);
-					}
-					Err(error) => {
-						if ctrl.show_register.get_untracked() {
-							ctrl.error.set(Some(error));
-						}
-					}
-				}
-			});
-		});
-	}
-
-	/// Closes the provider registration dialog, discarding the form.
-	pub(super) fn close_register(&self) {
-		batch(|| {
-			self.show_register.set(false);
-			self.editing_provider.set(None);
-			self.confirm_delete.set(None);
-			self.clear_provider_form();
-			self.error.set(None);
-		});
-	}
-
-	/// Registers a new provider profile (or saves the edited one) from the
-	/// form, updates the selection and saves the profiles. Closes the dialog
-	/// on success.
-	pub(super) fn register_provider(&self) {
-		let name = self.new_name.get_untracked();
-		let base_url = self.new_base_url.get_untracked();
-		let token = self.new_token.get_untracked();
-		let models = self.new_models.get_untracked();
-		let api = self.new_api.get_untracked();
-		let preset = self.new_preset.get_untracked();
-		match providers::profile_from_form(&name, &base_url, &token, &models, api, preset) {
-			Ok(mut profile) => {
-				let editing = self.editing_provider.get_untracked();
-				let mut list = self.profiles.get_untracked();
-				// Editing keeps the provider's on/off state.
-				if let Some(old_name) = &editing
-					&& let Some(existing) =
-						list.iter().find(|p| p.name.eq_ignore_ascii_case(old_name))
-				{
-					profile.enabled = existing.enabled;
-				}
-				if let Some(old_name) = &editing {
-					let renamed = !old_name.eq_ignore_ascii_case(&profile.name);
-					if renamed
-						&& list
-							.iter()
-							.any(|p| p.name.eq_ignore_ascii_case(&profile.name))
-					{
-						self.error.set(Some(format!(
-							"「{}」は既に登録されています",
-							profile.name.trim()
-						)));
-						return;
-					}
-					// Replace in place so renaming keeps the provider's position.
-					if let Some(index) = list
-						.iter()
-						.position(|p| p.name.eq_ignore_ascii_case(old_name))
-					{
-						list[index] = profile.clone();
-					} else {
-						providers::upsert(&mut list, profile.clone());
-					}
-				} else {
-					providers::upsert(&mut list, profile.clone());
-				}
-				let selected = self.selected_provider.get_untracked();
-				let editing_selected = editing
-					.as_deref()
-					.is_some_and(|old_name| selected.as_deref() == Some(old_name));
-				batch(|| {
-					self.profiles.set(list);
-					if editing_selected {
-						self.selected_provider.set(Some(profile.name.clone()));
-						let model = profile.resolve_model(&self.selected_model.get_untracked());
-						self.selected_model.set(model);
-						self.provider_model_filter.set(String::new());
-					} else if editing.is_none() {
-						// A newly registered provider is selected with its first model.
-						self.selected_provider.set(Some(profile.name.clone()));
-						self.selected_model
-							.set(profile.models.first().cloned().unwrap_or_default());
-						self.provider_model_filter.set(String::new());
-					}
-					self.show_register.set(false);
-					self.editing_provider.set(None);
-					self.confirm_delete.set(None);
-					self.clear_provider_form();
-					self.error.set(None);
-				});
-				self.save_profiles();
-				self.save_session();
-				self.reconcile_model_settings();
-			}
-			Err(error) => self.error.set(Some(error)),
-		}
-	}
-
-	/// The API kind, endpoint, token, model and extra headers of the selected
-	/// provider for a one-shot helper request (`None`: the headless-test Mock).
-	fn active_helper_endpoint(
+	/// The selected provider/model and stored API-key overrides for a one-shot
+	/// helper request (`None`: the headless-test Mock).
+	fn active_helper_target(
 		&self,
-	) -> Result<
-		Option<(
-			ProviderApi,
-			String,
-			String,
-			String,
-			Vec<(String, String)>,
-		)>,
-		String,
-	> {
+	) -> Result<Option<(String, String, BTreeMap<String, String>)>, String> {
 		match self.selected_provider.get_untracked() {
 			None if self.mock_available => Ok(None),
 			None => Err(
-				"プロバイダが選択されていません。設定の「プロバイダー」タブで登録・選択してください。"
+				"プロバイダが選択されていません。設定の「プロバイダー」タブでプロバイダをオンにして API キーを設定するか、環境変数を設定してください。"
 					.into(),
 			),
-			Some(name) => {
-				let profiles = self.profiles.get_untracked();
-				let profile = profiles
-					.iter()
-					.find(|p| p.name == name)
-					.ok_or_else(|| format!("プロバイダが見つかりません: {name}"))?;
-				if !profile.enabled {
-					return Err(format!("プロバイダはオフになっています: {name}"));
+			Some(key) => {
+				let kind = genai_provider::parse_adapter_key(&key)
+					.ok_or_else(|| format!("プロバイダが見つかりません: {key}"))?;
+				if !self.provider_enabled_untracked(kind) {
+					return Err(format!("プロバイダはオフになっています: {}", kind.as_str()));
 				}
-				let model = profile.resolve_model(&self.selected_model.get_untracked());
-				let session = self.active_session.get_untracked();
-				let headers = providers::request_headers(profile, session.as_deref());
+				let model = self.selected_model.get_untracked().trim().to_string();
+				if model.is_empty() {
+					return Err("モデルが選択されていません。".into());
+				}
 				Ok(Some((
-					profile.api,
-					profile.base_url.clone(),
-					profile.token.clone(),
+					genai_provider::adapter_key(kind),
 					model,
-					headers,
+					self.provider_api_keys.get_untracked(),
 				)))
 			}
 		}
@@ -952,19 +829,19 @@ impl Controller {
 				Ok(Box::new(agent::mock::MockProvider::new(mode)))
 			}
 			None => Err(
-				"プロバイダが選択されていません。設定の「プロバイダー」タブで登録・選択してください。"
+				"プロバイダが選択されていません。設定の「プロバイダー」タブでプロバイダをオンにして API キーを設定するか、環境変数を設定してください。"
 					.into(),
 			),
-			Some(name) => {
-				let profiles = self.profiles.get_untracked();
-				let profile = profiles
-					.iter()
-					.find(|p| p.name == name)
-					.ok_or_else(|| format!("プロバイダが見つかりません: {name}"))?;
-				if !profile.enabled {
-					return Err(format!("プロバイダはオフになっています: {name}"));
+			Some(key) => {
+				let kind = genai_provider::parse_adapter_key(&key)
+					.ok_or_else(|| format!("プロバイダが見つかりません: {key}"))?;
+				if !self.provider_enabled_untracked(kind) {
+					return Err(format!("プロバイダはオフになっています: {}", kind.as_str()));
 				}
-				let model = profile.resolve_model(&self.selected_model.get_untracked());
+				let model = self.selected_model.get_untracked().trim().to_string();
+				if model.is_empty() {
+					return Err("モデルが選択されていません。".into());
+				}
 				let workspace = self
 					.workspace
 					.get_untracked()
@@ -979,24 +856,16 @@ impl Controller {
 					workspace.as_ref().map(Workspace::root),
 				);
 				let skills_catalog = skills.prompt_section();
-				let session = self.active_session.get_untracked();
-				let extra_headers = providers::request_headers(profile, session.as_deref());
 				let config = ProviderConfig {
-					base_url: profile.base_url.clone(),
-					api_key: profile.token.clone(),
+					kind,
 					model,
+					api_keys: self.provider_api_keys.get_untracked(),
 					agents_md,
 					skills_catalog,
 					prompt_settings: self.prompt_settings.get_untracked(),
 					mode,
-					extra_headers,
 				};
-				let provider: Box<dyn AgentProvider> = match profile.api {
-					ProviderApi::OpenAICompatible => {
-						Box::new(agent::responses::ResponsesProvider::new(config))
-					}
-				};
-				Ok(provider)
+				Ok(Box::new(agent::genai_provider::GenaiProvider::new(config)))
 			}
 		}
 	}
@@ -1079,7 +948,7 @@ impl Controller {
 		if !compact::can_compress(&self.conversation.get_untracked()) {
 			return Err("圧縮できる会話がありません。".into());
 		}
-		let endpoint = self.active_helper_endpoint()?;
+		let target = self.active_helper_target()?;
 		let messages = self.conversation.get_untracked();
 		let generation = self.generation.get() + 1;
 		self.generation.set(generation);
@@ -1093,10 +962,10 @@ impl Controller {
 		});
 		let (tx, rx) = tokio::sync::oneshot::channel();
 		std::thread::spawn(move || {
-			let result = match endpoint {
+			let result = match target {
 				None => Ok(compact::MOCK_SUMMARY.to_string()),
-				Some((api, base_url, api_key, model, headers)) => {
-					compact::summarize(api, &base_url, &api_key, &model, &headers, &messages)
+				Some((provider, model, api_keys)) => {
+					compact::summarize(&provider, &model, &api_keys, &messages)
 				}
 			};
 			let _ = tx.send(result);
@@ -1406,28 +1275,12 @@ impl Controller {
 		let Some(session_id) = self.active_session.get_untracked() else {
 			return;
 		};
-		let profiles = self.profiles.get_untracked();
-		let Some(profile) = profiles
-			.iter()
-			.find(|profile| profile.name == selection.provider && profile.enabled)
-		else {
-			return;
-		};
-		let api = profile.api;
-		let base_url = profile.base_url.clone();
-		let api_key = profile.token.clone();
-		let extra_headers = providers::request_headers(profile, Some(session_id.as_str()));
+		let provider = selection.provider;
 		let model = selection.model;
+		let api_keys = self.provider_api_keys.get_untracked();
 		let (tx, rx) = tokio::sync::oneshot::channel();
 		std::thread::spawn(move || {
-			let result = title::generate_title(
-				api,
-				&base_url,
-				&api_key,
-				&model,
-				&extra_headers,
-				&user_text,
-			);
+			let result = title::generate_title(&provider, &model, &api_keys, &user_text);
 			let _ = tx.send(result);
 		});
 		let ctrl = self.clone();
@@ -1822,28 +1675,17 @@ impl Controller {
 		let Some(session_id) = self.active_session.get_untracked() else {
 			return;
 		};
-		let profiles = self.profiles.get_untracked();
-		let Some(profile) = profiles
-			.iter()
-			.find(|profile| profile.name == selection.provider && profile.enabled)
-		else {
-			return;
-		};
-		let api = profile.api;
-		let base_url = profile.base_url.clone();
-		let api_key = profile.token.clone();
-		let extra_headers = providers::request_headers(profile, Some(session_id.as_str()));
+		let provider = selection.provider;
 		let model = selection.model;
+		let api_keys = self.provider_api_keys.get_untracked();
 		let proposal_id = proposal.id;
 		let proposal_for_judge = proposal.clone();
 		let (tx, rx) = tokio::sync::oneshot::channel();
 		std::thread::spawn(move || {
 			let result = approval::judge_action(
-				api,
-				&base_url,
-				&api_key,
+				&provider,
 				&model,
-				&extra_headers,
+				&api_keys,
 				&proposal_for_judge,
 			);
 			let _ = tx.send(result);
@@ -2007,6 +1849,31 @@ impl Controller {
 					});
 				});
 			}
+		}
+	}
+}
+
+/// Deterministic model catalogs for headless E2E tests (no network calls).
+fn mock_provider_models(kind: AdapterKind) -> Vec<String> {
+	match kind {
+		AdapterKind::OpenAI => vec![
+			"gpt-4o-mini".to_string(),
+			"gpt-4o".to_string(),
+			"o3-mini".to_string(),
+		],
+		AdapterKind::OpenAIResp => vec!["gpt-5-mini".to_string(), "gpt-5".to_string()],
+		AdapterKind::Anthropic => vec![
+			"claude-sonnet-4-5".to_string(),
+			"claude-haiku-4-5".to_string(),
+		],
+		AdapterKind::Groq => vec![
+			"llama-3.3-70b-versatile".to_string(),
+			"openai/gpt-oss-20b".to_string(),
+		],
+		AdapterKind::Ollama => vec!["llama3.2".to_string(), "qwen2.5-coder".to_string()],
+		other => {
+			let key = other.as_lower_str();
+			vec![format!("{key}-model-a"), format!("{key}-model-b")]
 		}
 	}
 }

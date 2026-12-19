@@ -3,7 +3,7 @@
 use nsh_base::{button, input, theme};
 use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
-use nsh_icon_tabler::{Tabler, icon, labeled_icon};
+use nsh_icon_tabler::{Tabler, labeled_icon};
 
 use super::controller::Controller;
 use super::widgets::{display_path, icon_label, label, modal_frame};
