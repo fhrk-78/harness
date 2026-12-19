@@ -34,6 +34,42 @@ use crate::workspace::{ChangeProposal, CommandOutput, ProposalKind, ProposalStat
 
 use super::widgets::{display_path, truncate};
 
+/// A slash command offered as a candidate in the chat composer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct SlashCommand {
+	/// The command text, including the leading `/`.
+	pub(super) name: &'static str,
+	/// One-line explanation shown beside the command.
+	pub(super) description: &'static str,
+}
+
+/// Slash commands the composer handles locally, in candidate order.
+pub(super) const SLASH_COMMANDS: &[SlashCommand] = &[
+	SlashCommand {
+		name: "/compact",
+		description: "古い会話を要約してコンテキストを圧縮",
+	},
+	SlashCommand {
+		name: "/exit",
+		description: "アプリを終了",
+	},
+];
+
+/// Slash command candidates matching the composer input: shown while the
+/// input is a partial `/...` command on one line, hidden once it exactly
+/// matches a command or is not a slash command.
+pub(super) fn matching_slash_commands(input: &str) -> Vec<SlashCommand> {
+	let prefix = input.trim();
+	if !prefix.starts_with('/') || prefix.contains('\n') {
+		return Vec::new();
+	}
+	SLASH_COMMANDS
+		.iter()
+		.copied()
+		.filter(|command| command.name.starts_with(prefix) && command.name != prefix)
+		.collect()
+}
+
 /// The settings dialog's tabs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(super) enum SettingsTab {
@@ -106,6 +142,8 @@ pub(crate) struct Controller {
 	/// The session awaiting delete confirmation.
 	pub(super) session_delete: Signal<Option<SessionMeta>>,
 	pub(super) input_text: Signal<String>,
+	/// Highlighted candidate in the composer's slash command candidate panel.
+	pub(super) slash_candidate_index: Signal<usize>,
 	/// Whether the message input has the keyboard focus (Ctrl+Enter send).
 	pub(super) composer_focused: Signal<bool>,
 	/// Which key sends a chat message (Enter or Ctrl+Enter).
@@ -208,6 +246,7 @@ impl Controller {
 			mock_available,
 			session_delete: signal(None),
 			input_text: signal(String::new()),
+			slash_candidate_index: signal(0),
 			composer_focused: signal(false),
 			send_key: signal(send_key),
 			theme_mode: signal(theme_mode),
@@ -778,6 +817,47 @@ impl Controller {
 		}
 		self.disabled_skills.set(disabled);
 		self.save_settings();
+	}
+
+	/// Updates the composer text and resets the slash command highlight to
+	/// the first matching candidate.
+	pub(super) fn set_input_text(&self, value: &str) {
+		self.input_text.set(value.to_string());
+		self.slash_candidate_index.set(0);
+	}
+
+	/// Fills the composer with a slash command chosen from the candidate list.
+	pub(super) fn select_slash_command(&self, command: &str) {
+		self.input_text.set(command.to_string());
+		self.slash_candidate_index.set(0);
+	}
+
+	/// Moves the slash command candidate highlight by `delta`, wrapping
+	/// around the matching candidates. Does nothing when none match.
+	pub(super) fn move_slash_candidate(&self, delta: isize) {
+		let commands = matching_slash_commands(&self.input_text.get_untracked());
+		if commands.is_empty() {
+			return;
+		}
+		let current = self
+			.slash_candidate_index
+			.get_untracked()
+			.min(commands.len() - 1) as isize;
+		let next = (current + delta).rem_euclid(commands.len() as isize) as usize;
+		self.slash_candidate_index.set(next);
+	}
+
+	/// Completes the composer with the highlighted slash command candidate.
+	/// Returns false when no candidates match.
+	pub(super) fn accept_slash_candidate(&self) -> bool {
+		let commands = matching_slash_commands(&self.input_text.get_untracked());
+		let Some(index) = (!commands.is_empty())
+			.then_some(self.slash_candidate_index.get_untracked().min(commands.len() - 1))
+		else {
+			return false;
+		};
+		self.select_slash_command(commands[index].name);
+		true
 	}
 
 	/// Copies one user or assistant message at `index` to the clipboard.

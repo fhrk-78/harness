@@ -1076,6 +1076,87 @@ test("/compact reports when there is nothing to compress and clears the input", 
   expect(app.value("id:message-input")).toBe("");
 });
 
+test("shows slash command candidates in the composer", async () => {
+  const app = await open(".", WINDOW);
+  expect(app.shows("id:slash-command-candidates")).toBe(false);
+
+  // Typing `/` lists both commands; typing more filters them.
+  await app.type("id:message-input", "/");
+  await app.waitFor("id:slash-command-candidates");
+  expect(app.texts()).toContain("スラッシュコマンド");
+  expect(app.texts()).toContain("↑↓ 選択 / Enter・Tab 決定");
+  expect(app.texts()).toContain("/compact");
+  expect(app.texts()).toContain("古い会話を要約してコンテキストを圧縮");
+  expect(app.texts()).toContain("/exit");
+  expect(app.texts()).toContain("アプリを終了");
+  expect(app.shows("id:slash-candidate-compact")).toBe(true);
+  expect(app.shows("id:slash-candidate-exit")).toBe(true);
+
+  await app.type("id:message-input", "c");
+  await app.waitUntil(
+    () => app.shows("id:slash-candidate-compact") && !app.shows("id:slash-candidate-exit"),
+  );
+  await app.press("id:slash-candidate-compact");
+  expect(app.value("id:message-input")).toBe("/compact");
+  expect(app.shows("id:slash-command-candidates")).toBe(false);
+
+  await app.clear("id:message-input");
+  await app.type("id:message-input", "/e");
+  await app.waitFor("id:slash-candidate-exit");
+  expect(app.shows("id:slash-candidate-compact")).toBe(false);
+  await app.press("id:slash-candidate-exit");
+  expect(app.value("id:message-input")).toBe("/exit");
+  expect(app.shows("id:slash-command-candidates")).toBe(false);
+
+  // Normal text and unknown commands show no candidates.
+  await app.clear("id:message-input");
+  await app.type("id:message-input", "hello");
+  expect(app.shows("id:slash-command-candidates")).toBe(false);
+  await app.clear("id:message-input");
+  await app.type("id:message-input", "/unknown");
+  expect(app.shows("id:slash-command-candidates")).toBe(false);
+});
+
+test("selects slash command candidates with arrow keys and Enter or Tab", async () => {
+  const app = await open(".", WINDOW);
+
+  // Down highlights /exit, then Enter completes the composer without sending.
+  await app.type("id:message-input", "/");
+  await app.waitFor("id:slash-command-candidates");
+  await app.keyboard.press("down");
+  await app.keyboard.press("enter");
+  expect(app.value("id:message-input")).toBe("/exit");
+  expect(app.shows("id:slash-command-candidates")).toBe(false);
+  expect(app.texts().some((t) => t.includes("先にワークスペースを開いてください"))).toBe(false);
+
+  // Tab accepts the highlighted candidate (/compact is first).
+  await app.clear("id:message-input");
+  await app.type("id:message-input", "/");
+  await app.waitFor("id:slash-command-candidates");
+  await app.keyboard.press("tab");
+  expect(app.value("id:message-input")).toBe("/compact");
+  expect(app.shows("id:slash-command-candidates")).toBe(false);
+
+  // Up wraps from the first candidate to the last (/exit).
+  await app.clear("id:message-input");
+  await app.type("id:message-input", "/");
+  await app.waitFor("id:slash-command-candidates");
+  await app.keyboard.press("up");
+  await app.keyboard.press("tab");
+  expect(app.value("id:message-input")).toBe("/exit");
+
+  // Narrowing the candidates resets the highlight to the first match.
+  await app.clear("id:message-input");
+  await app.type("id:message-input", "/");
+  await app.waitFor("id:slash-command-candidates");
+  await app.keyboard.press("down");
+  await app.type("id:message-input", "c");
+  await app.waitFor("id:slash-candidate-compact");
+  await app.keyboard.press("enter");
+  expect(app.value("id:message-input")).toBe("/compact");
+  expect(app.shows("id:slash-command-candidates")).toBe(false);
+});
+
 test("compresses context with the /compact slash command", async () => {
   const dir = makeWorkspace("compact-slash");
   await mkdir(dir, { recursive: true });
@@ -1102,7 +1183,10 @@ test("compresses context with the /compact slash command", async () => {
     await app.waitFor("text:変更は適用しませんでした。");
     await app.waitFor("id:send");
 
-    await app.type("id:message-input", "/compact");
+    await app.type("id:message-input", "/");
+    await app.waitFor("id:slash-candidate-compact");
+    await app.press("id:slash-candidate-compact");
+    expect(app.value("id:message-input")).toBe("/compact");
     await app.press("id:send");
     await app.waitFor("text:会話の要約");
     await app.waitFor("text:（Mock の要約）これまでの会話の要約です。");

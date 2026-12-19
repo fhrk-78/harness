@@ -128,7 +128,7 @@ if (settingsButton) {
 - システムプロンプト（「システムプロンプト」タブ内）: `toggle-default-segment-{id}`（`role` / `edit-approval` / `read-before-edit` / `command-approval`）, `system-prompt-title-input`, `system-prompt-content-input`, `add-system-prompt-segment`, `toggle-system-prompt-segment-{index}`, `remove-system-prompt-segment-{index}`（追加済みセグメント、0始まり）
 - プロバイダー（「プロバイダー」タブ内）: `provider-search-input`（一覧の絞り込み）, `provider-{key}`（genai `AdapterKind::as_lower_str()` のキー。例: `provider-openai`, `provider-openai_resp`）, `toggle-provider-{key}`（オン/オフ）, `provider-key-input-{key}`（API キー上書き）, 選択中カード内のモデルドロップダウン `provider-model-select`（トリガー `provider-model-trigger`、検索欄 `provider-model-search`）
 - 削除確認ダイアログ（セッション）: `confirm-delete-session-dialog`, `close-confirm-delete-session`, `cancel-delete-session`, `confirm-delete-session`
-- チャット/レビュー: `message-input`, `send`, `stop`, `new-conversation`, `approve`, `reject`、メッセージ本文 `chat-message-{index}`、メッセージコピー `copy-message-{index}`（ユーザー/AI 本文のあるメッセージのみ、メッセージの下）、ツール呼び出し折りたたみ `toggle-tool-calls-{index}`、ツール結果折りたたみ `toggle-tool-result-{index}`、モデル選択 `chat-model-select`（トリガー `chat-model-trigger`、検索欄 `chat-model-search`）、Action/Chat 切替 `chat-mode-toggle` / `chat-mode-action` / `chat-mode-chat`、承認ポリシー `approval-policy-select`（トリガー `approval-policy-trigger`）、コンテキスト使用量フッター `context-usage`、`compact-context`
+- チャット/レビュー: `message-input`, `send`, `stop`, `new-conversation`, `approve`, `reject`、スラッシュコマンド候補パネル `slash-command-candidates` と候補ボタン `slash-candidate-compact` / `slash-candidate-exit`、メッセージ本文 `chat-message-{index}`、メッセージコピー `copy-message-{index}`（ユーザー/AI 本文のあるメッセージのみ、メッセージの下）、ツール呼び出し折りたたみ `toggle-tool-calls-{index}`、ツール結果折りたたみ `toggle-tool-result-{index}`、モデル選択 `chat-model-select`（トリガー `chat-model-trigger`、検索欄 `chat-model-search`）、Action/Chat 切替 `chat-mode-toggle` / `chat-mode-action` / `chat-mode-chat`、承認ポリシー `approval-policy-select`（トリガー `approval-policy-trigger`）、コンテキスト使用量フッター `context-usage`、`compact-context`
 - レイアウト検証用: `open-settings-dialog`（下端付近）
 
 ## Mock プロバイダの決定的応答（ヘッドレステスト専用）
@@ -161,7 +161,7 @@ if (settingsButton) {
 - テスト環境では実際の OpenAPI などネットワークに繋がない。genai の待ち受けは単体テスト（`agent::genai_provider` / `title` / `compact` のローカル TCP サーバー）で確認する
 - スキル探索・カタログ注入・`read_skill` は `src/skills.rs` と `agent::genai_provider` の単体テストで確認する。E2E は Mock のためスキル本文を消費しない
 - 正規表現検索 `search_files` は `src/workspace.rs` の単体テスト（単一ファイル・フォルダ再帰・`include`・除外・上限・エラー）と、Mock に「検索」を含む発言を送る E2E（承認なしの自動実行と折りたたみ/展開の確認）で検証する
-- スラッシュコマンドは E2E で検証する: `/compact` は会話が短いときエラー、2ターン分の会話では要約カード、入力欄クリア、会話に追加されないこと。`/exit` は `nsh.json` の `application: true` が必要で、`app.quit()` を確認するため `open(".", { ...WINDOW, platform: "windows" })` とデスクトップウィンドウ付きで開く（既定の `open(".", WINDOW)` は iOS 扱いで `app.quit()` が常に false）
+- スラッシュコマンドは E2E で検証する: 入力欄に `/` を入力すると `slash-command-candidates` に `/compact` と `/exit` の候補と「↑↓ 選択 / Enter・Tab 決定」が表示され、文字入力で前方一致絞り込み、候補押下で入力欄にコマンドが入る（候補は消える）。`/` の状態で ↓ → Enter は `/exit`、Tab は `/compact`、↑ → Tab は `/exit` を補完し、送信はしない。文字を足すとハイライトが先頭へ戻る。`/compact` は会話が短いときエラー、2ターン分の会話では要約カード、入力欄クリア、会話に追加されないこと。`/exit` は `nsh.json` の `application: true` が必要で、`app.quit()` を確認するため `open(".", { ...WINDOW, platform: "windows" })` とデスクトップウィンドウ付きで開く（既定の `open(".", WINDOW)` は iOS 扱いで `app.quit()` が常に false）
 
 ## 典型的なテスト失敗と対処
 

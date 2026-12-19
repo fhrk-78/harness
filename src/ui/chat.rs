@@ -10,13 +10,14 @@ use crate::agent::{AgentMode, ApprovalPolicy, ProviderMessage};
 use crate::settings::SendKey;
 use crate::workspace::ProposalStatus;
 
-use super::controller::Controller;
+use super::controller::{Controller, matching_slash_commands};
 use super::widgets::{icon_label, tool_icon, truncate};
 
 /// The chat column: thread, composer and controls.
 pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 	let ctrl = ctrl.clone();
 	let thread_ref = element_ref();
+	let input_ref = element_ref();
 	{
 		let ctrl = ctrl.clone();
 		effect(move || {
@@ -48,6 +49,38 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 					}
 				},
 			);
+		});
+	}
+	// Up/Down move the slash command candidate highlight, and Enter/Tab
+	// accept the highlighted candidate, only while candidates are visible
+	// and the composer has the focus.
+	{
+		let ctrl = ctrl.clone();
+		effect(move || {
+			if ctrl.show_settings.get() || !ctrl.composer_focused.get() {
+				return;
+			}
+			if matching_slash_commands(&ctrl.input_text.get()).is_empty() {
+				return;
+			}
+			let options = |repeat: bool| KeyOptions {
+				when: nsh_core::keymap::When::Always,
+				repeat,
+				for_focus: true,
+				..Default::default()
+			};
+			for (keys, delta) in [("up", -1isize), ("down", 1isize)] {
+				let move_ctrl = ctrl.clone();
+				on_key_with(keys, options(true), move |_| {
+					move_ctrl.move_slash_candidate(delta)
+				});
+			}
+			for keys in ["enter", "tab"] {
+				let accept_ctrl = ctrl.clone();
+				on_key_with(keys, options(false), move |_| {
+					let _ = accept_ctrl.accept_slash_candidate();
+				});
+			}
 		});
 	}
 	view()
@@ -152,78 +185,88 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 				.child(
 					view()
 						.w_full()
-						.flex_row()
-						.items_center()
-						.gap_2()
-						.child(
-							input()
-								.test_id("message-input")
-								.flex_1()
-								.multiline(true)
-								.value(move || ctrl.input_text.get())
-								.placeholder("エージェントに依頼する…")
-								.submit_behavior({
-									let ctrl = ctrl.clone();
-									move || match ctrl.send_key.get() {
-										SendKey::Enter => SubmitBehavior::Submit,
-										SendKey::CtrlEnter => SubmitBehavior::Newline,
-									}
-								})
-								.on_change({
-									let ctrl = ctrl.clone();
-									move |value: &str| ctrl.input_text.set(value.to_string())
-								})
-								.on_submit({
-									let ctrl = ctrl.clone();
-									move |_: &str| ctrl.send()
-								})
-								.on_focus({
-									let ctrl = ctrl.clone();
-									move || ctrl.composer_focused.set(true)
-								})
-								.on_blur({
-									let ctrl = ctrl.clone();
-									move || ctrl.composer_focused.set(false)
-								}),
-						)
+						.flex_col()
 						.child(dynamic({
 							let ctrl = ctrl.clone();
-							move || {
-								if ctrl.busy.get() {
-									button()
-										.test_id("stop")
-										.px_4()
-										.py_2()
-										.rounded_md()
-										.border_1()
-										.border_color(move || theme().border)
-										.bg(move || theme().card)
-										.on_press({
+							move || slash_command_candidates(&ctrl, input_ref)
+						}))
+						.child(
+							view()
+								.w_full()
+								.flex_row()
+								.items_center()
+								.gap_2()
+								.child(
+									input()
+										.element_ref(&input_ref)
+										.test_id("message-input")
+										.flex_1()
+										.multiline(true)
+										.value(move || ctrl.input_text.get())
+										.placeholder("エージェントに依頼する…")
+										.submit_behavior({
 											let ctrl = ctrl.clone();
-											move || ctrl.stop()
+											move || match ctrl.send_key.get() {
+												SendKey::Enter => SubmitBehavior::Submit,
+												SendKey::CtrlEnter => SubmitBehavior::Newline,
+											}
 										})
-										.child(icon_label(
-											Tabler::PlayerStop,
-											"停止",
-											move || theme().foreground,
-										))
-								} else {
-									button()
-										.test_id("send")
-										.px_4()
-										.py_2()
-										.rounded_md()
-										.bg(move || theme().primary)
-										.on_press({
+										.on_change({
 											let ctrl = ctrl.clone();
-											move || ctrl.send()
+											move |value: &str| ctrl.set_input_text(value)
 										})
-										.child(icon_label(Tabler::Send, "送信", move || {
-											theme().primary_foreground
-										}))
-								}
-							}
-						})),
+										.on_submit({
+											let ctrl = ctrl.clone();
+											move |_: &str| ctrl.send()
+										})
+										.on_focus({
+											let ctrl = ctrl.clone();
+											move || ctrl.composer_focused.set(true)
+										})
+										.on_blur({
+											let ctrl = ctrl.clone();
+											move || ctrl.composer_focused.set(false)
+										}),
+								)
+								.child(dynamic({
+									let ctrl = ctrl.clone();
+									move || {
+										if ctrl.busy.get() {
+											button()
+												.test_id("stop")
+												.px_4()
+												.py_2()
+												.rounded_md()
+												.border_1()
+												.border_color(move || theme().border)
+												.bg(move || theme().card)
+												.on_press({
+													let ctrl = ctrl.clone();
+													move || ctrl.stop()
+												})
+												.child(icon_label(
+													Tabler::PlayerStop,
+													"停止",
+													move || theme().foreground,
+												))
+										} else {
+											button()
+												.test_id("send")
+												.px_4()
+												.py_2()
+												.rounded_md()
+												.bg(move || theme().primary)
+												.on_press({
+													let ctrl = ctrl.clone();
+													move || ctrl.send()
+												})
+												.child(icon_label(Tabler::Send, "送信", move || {
+													theme().primary_foreground
+												}))
+										}
+									}
+								})),
+						),
 				)
 				.child(
 					view()
@@ -245,6 +288,109 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 						})),
 				),
 		)
+}
+
+/// Candidate slash commands shown above the composer while the input is a
+/// partial `/...` command. Pressing one fills the input and returns focus.
+fn slash_command_candidates(ctrl: &Controller, input_ref: ElementRef) -> AnyElement {
+	let commands = matching_slash_commands(&ctrl.input_text.get());
+	if commands.is_empty() {
+		return view().into_element();
+	}
+	let selected = ctrl
+		.slash_candidate_index
+		.get()
+		.min(commands.len().saturating_sub(1));
+	let mut panel = view()
+		.test_id("slash-command-candidates")
+		.w_full()
+		.flex_col()
+		.gap_1()
+		.p_2()
+		.rounded_md()
+		.border_1()
+		.border_color(move || theme().border)
+		.bg(move || theme().card)
+		.child(
+			view()
+				.flex_row()
+				.items_center()
+				.justify_between()
+				.gap_2()
+				.child(
+					view()
+						.flex_row()
+						.items_center()
+						.gap_1()
+						.child(
+							icon(Tabler::Command)
+								.size(px(12.0))
+								.text_color(move || theme().muted_foreground),
+						)
+						.child(
+							text("スラッシュコマンド")
+								.text_size(px(11.0))
+								.text_color(move || theme().muted_foreground),
+						),
+				)
+				.child(
+					text("↑↓ 選択 / Enter・Tab 決定")
+						.text_size(px(10.0))
+						.text_color(move || theme().muted_foreground),
+				),
+		);
+	for (index, command) in commands.into_iter().enumerate() {
+		let highlighted = index == selected;
+		let press_ctrl = ctrl.clone();
+		let name = command.name;
+		panel = panel.child(
+			button()
+				.test_id(&format!("slash-candidate-{}", &name[1..]))
+				.w_full()
+				.flex_row()
+				.items_center()
+				.justify_between()
+				.gap_3()
+				.px_2()
+				.py_1()
+				.rounded_md()
+				.bg(move || {
+					if highlighted {
+						theme().primary
+					} else {
+						theme().muted
+					}
+				})
+				.on_press(move || {
+					press_ctrl.select_slash_command(name);
+					input_ref.focus();
+				})
+				.child(
+					text(name)
+						.text_size(px(12.0))
+						.font_weight(FontWeight::SEMIBOLD)
+						.text_color(move || {
+							if highlighted {
+								theme().primary_foreground
+							} else {
+								theme().foreground
+							}
+						}),
+				)
+				.child(
+					text(command.description)
+						.text_size(px(11.0))
+						.text_color(move || {
+							if highlighted {
+								theme().primary_foreground
+							} else {
+								theme().muted_foreground
+							}
+						}),
+				),
+		);
+	}
+	view().w_full().pb_2().child(panel).into_element()
 }
 
 /// The Action/Chat mode switch next to the model selector in the composer.
