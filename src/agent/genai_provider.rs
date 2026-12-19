@@ -14,7 +14,7 @@ use genai::chat::{
 	ToolCall as GenaiToolCall, ToolResponse,
 };
 use genai::resolver::AuthData;
-use genai::{Client, ModelIden};
+use genai::{Client, Headers, ModelIden};
 use serde_json::Value;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -181,11 +181,39 @@ pub(crate) fn complete_text_with_client(
 	let system = system_prompt(None, None, &Default::default(), AgentMode::Chat);
 	let request = ChatRequest::from_user(prompt).with_system(system);
 	let model = ModelIden::new(kind, model.to_string());
-	let response = block_on(client.exec_chat(model, request, None))
+	let options = with_opencode_go_session(kind, ChatOptions::default());
+	let response = block_on(client.exec_chat(model, request, Some(&options)))
 		.map_err(|error| format!("API エラー: {error}"))?;
 	response
 		.into_first_text()
 		.ok_or_else(|| "モデルから応答がありませんでした".into())
+}
+
+const OPENCODE_GO_SESSION_HEADER: &str = "x-opencode-session";
+
+/// OpenCode Go rejects chat requests without `x-opencode-session` with HTTP
+/// 400 `MissingSessionID`. genai 0.7.7 predates the upstream fix (PR #421,
+/// included in later releases), so add its process-wide fallback session id
+/// through the supported per-request `extra_headers` option.
+fn opencode_go_session_id() -> &'static str {
+	static SESSION_ID: OnceLock<String> = OnceLock::new();
+	SESSION_ID.get_or_init(|| {
+		let nanos = std::time::SystemTime::now()
+			.duration_since(std::time::UNIX_EPOCH)
+			.map(|duration| duration.as_nanos())
+			.unwrap_or_default();
+		format!("ses_{:x}_{:x}", std::process::id(), nanos)
+	})
+}
+
+fn with_opencode_go_session(kind: AdapterKind, options: ChatOptions) -> ChatOptions {
+	if kind != AdapterKind::OpenCodeGo {
+		return options;
+	}
+	options.with_extra_headers(Headers::from((
+		OPENCODE_GO_SESSION_HEADER.to_string(),
+		opencode_go_session_id().to_string(),
+	)))
 }
 
 /// The streaming chat provider backed by genai.
@@ -355,7 +383,10 @@ fn stream_turn_with_client(
 	tx: &UnboundedSender<ProviderEvent>,
 ) -> Result<(), String> {
 	let request = build_chat_request(config, messages);
-	let options = ChatOptions::default().with_capture_tool_calls(true);
+	let options = with_opencode_go_session(
+		config.kind,
+		ChatOptions::default().with_capture_tool_calls(true),
+	);
 	let model = ModelIden::new(config.kind, config.model.clone());
 	let stream_turn = async {
 		if cancel.load(Ordering::SeqCst) {
@@ -588,6 +619,90 @@ mod tests {
 		assert!(system.starts_with(crate::system_prompt::CHAT_MODE_SEGMENT));
 		assert!(!system.contains("# Skills"));
 		assert!(system.contains("Don't ask too much"));
+	}
+
+	#[test]
+	fn adds_opencode_go_session_header_and_sends_it_on_chat_requests() {
+		let options = with_opencode_go_session(
+			AdapterKind::OpenCodeGo,
+			ChatOptions::default().with_capture_tool_calls(true),
+		);
+		let session = options
+			.extra_headers
+			.as_ref()
+			.and_then(|headers| {
+				headers
+					.iter()
+					.find(|(name, _)| name.as_str() == "x-opencode-session")
+					.map(|(_, value)| value.clone())
+			})
+			.expect("x-opencode-session header");
+		assert!(session.starts_with("ses_"));
+		let again = with_opencode_go_session(AdapterKind::OpenCodeGo, ChatOptions::default());
+		assert!(
+			again
+				.extra_headers
+				.as_ref()
+				.is_some_and(|headers| headers.iter().any(|(name, value)| {
+					name.as_str() == "x-opencode-session" && value == &session
+				}))
+		);
+		let openai = with_opencode_go_session(AdapterKind::OpenAI, ChatOptions::default());
+		assert!(openai.extra_headers.is_none());
+
+		// Verify the real HTTP request carries the header through genai.
+		let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+		let addr = listener.local_addr().unwrap();
+		let server = std::thread::spawn(move || {
+			let (mut stream, _) = listener.accept().unwrap();
+			let mut request = Vec::new();
+			let mut buffer = [0u8; 4096];
+			loop {
+				let n = stream.read(&mut buffer).unwrap();
+				if n == 0 {
+					break;
+				}
+				request.extend_from_slice(&buffer[..n]);
+				let text = String::from_utf8_lossy(&request);
+				if let Some(head) = text.find("\r\n\r\n") {
+					let length = text[..head]
+						.lines()
+						.find_map(|line| {
+							line.to_ascii_lowercase()
+								.strip_prefix("content-length:")
+								.and_then(|v| v.trim().parse::<usize>().ok())
+						})
+						.unwrap_or(0);
+					if request.len() >= head + 4 + length {
+						break;
+					}
+				}
+			}
+			let raw = String::from_utf8_lossy(&request).into_owned();
+			assert!(
+				raw.starts_with("POST /v1/chat/completions HTTP/1.1"),
+				"{raw}"
+			);
+			assert!(
+				raw.to_ascii_lowercase()
+					.contains("x-opencode-session: ses_"),
+				"{raw}"
+			);
+			let response_body = r#"{"id":"chatcmpl-test","object":"chat.completion","created":0,"model":"glm-5","choices":[{"index":0,"message":{"role":"assistant","content":"Hi"},"finish_reason":"stop"}]}"#;
+			write!(
+				stream,
+				"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+				response_body.len(),
+				response_body
+			)
+			.unwrap();
+		});
+		let client = test_client(AdapterKind::OpenCodeGo, addr);
+		let answer =
+			complete_text_with_client(&client, AdapterKind::OpenCodeGo, "glm-5", "hello")
+				.unwrap();
+		server.join().unwrap();
+		assert_eq!(answer, "Hi");
 	}
 
 	#[test]
