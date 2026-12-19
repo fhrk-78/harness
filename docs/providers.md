@@ -12,6 +12,7 @@
 ## プロバイダー一覧と設定画面
 
 - 設定ダイアログの「プロバイダー」タブ（`settings-tab-providers`）に、`AdapterKind::all()` のプロバイダーをカード（`provider-{key}`）で並べる。`key` は `AdapterKind::as_lower_str()`（例: `openai`, `openai_resp`, `anthropic`, `groq`, `xai`, `open_router`, `ollama`, `opencode_go`, `qwen_cloud`）
+- カード一覧の上に検索欄 `provider-search-input`（placeholder「プロバイダーを検索…」）があり、入力した文字列でプロバイダーを絞り込む。プロバイダー表示名（`AdapterKind::as_str()`）・アダプターキー（`AdapterKind::as_lower_str()`）・既定の環境変数名のいずれかを大文字小文字を無視して部分一致で照合し、一致なしのときは「一致するプロバイダーがありません」を表示する。検索文字列は `Controller::provider_search` に保持し、設定ダイアログを開くたびに空へ戻す
 - 各カードの内容:
   - プロバイダーボタン `provider-{key}`: アイコンとラベル（`AdapterKind::as_str()`）、環境変数名のヒント（例: `環境変数: OPENAI_API_KEY`、キー不要のアダプタは `APIキー不要（ローカル）`）。押すとそのプロバイダーを選択する
   - オン/オフボタン `toggle-provider-{key}`（`Check`/`X` と「オン」「オフ」）

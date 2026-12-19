@@ -162,6 +162,34 @@ test("settings dialog opens from the bottom of the sidebar with tabs", async () 
   await app.waitUntil(() => !app.shows("id:settings-dialog"));
 });
 
+test("shows app info and opens author and repository links", async () => {
+  const app = await open(".", WINDOW);
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-about");
+  await app.waitFor("id:about-version");
+  expect(app.texts()).toContain("アプリ情報");
+  expect(app.texts()).toContain("fhrk-78/harness");
+  // The version is the Cargo package version.
+  expect(app.texts().some((t) => /^\d+\.\d+\.\d+$/.test(t))).toBe(true);
+  expect(app.texts()).toContain("春原はぴ");
+  expect(app.texts()).toContain("https://hapichan.dev");
+  expect(app.texts()).toContain("https://github.com/fhrk-78/harness");
+  expect(app.shows("id:title-model-select")).toBe(false);
+
+  await app.press("id:about-author-url");
+  await app.press("id:about-repository-link");
+  const opened = app.openedUrls();
+  expect(opened).toContain("https://hapichan.dev");
+  expect(opened).toContain("https://github.com/fhrk-78/harness");
+
+  // The about tab can be left and reopened.
+  await app.press("id:settings-tab-general");
+  await app.waitFor("id:title-model-select");
+  await app.press("id:settings-tab-about");
+  await app.waitFor("id:about-version");
+});
+
 test("manages titled system prompt segments and default toggles", async () => {
   const app = await open(".", WINDOW);
   await app.press("id:open-settings-dialog");
@@ -305,6 +333,55 @@ test("lists genai providers with environment hints", async () => {
   // Custom registration and presets are gone.
   expect(app.shows("id:open-register-dialog")).toBe(false);
   expect(app.shows("id:provider-preset-trigger")).toBe(false);
+});
+
+test("filters the provider list by text", async () => {
+  const app = await open(".", WINDOW);
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-providers");
+  await app.waitFor("id:provider-openai");
+  await app.waitFor("id:provider-search-input");
+
+  // Filter by provider name (case-insensitive); the search field keeps the
+  // whole query.
+  await app.type("id:provider-search-input", "groq");
+  expect(app.value("id:provider-search-input")).toBe("groq");
+  await app.waitFor("id:provider-groq");
+  await app.waitUntil(() => !app.shows("id:provider-openai"));
+  expect(app.shows("id:provider-groq")).toBe(true);
+  expect(app.shows("id:provider-gemini")).toBe(false);
+
+  // Also matches the adapter key and environment variable name.
+  await app.clear("id:provider-search-input");
+  await app.type("id:provider-search-input", "OPENCODE");
+  await app.waitFor("id:provider-opencode_go");
+  await app.waitUntil(() => !app.shows("id:provider-groq"));
+  await app.clear("id:provider-search-input");
+  await app.type("id:provider-search-input", "openai_api_key");
+  await app.waitFor("id:provider-openai");
+  expect(app.shows("id:provider-openai_resp")).toBe(true);
+  await app.waitUntil(() => !app.shows("id:provider-groq"));
+
+  // No match shows an empty message; clearing restores the full list.
+  await app.clear("id:provider-search-input");
+  await app.type("id:provider-search-input", "zzz");
+  await app.waitFor("text:一致するプロバイダーがありません");
+  expect(app.shows("id:provider-openai")).toBe(false);
+  await app.clear("id:provider-search-input");
+  await app.waitFor("id:provider-openai");
+  await app.waitFor("id:provider-groq");
+
+  // The search is cleared when the settings dialog is reopened.
+  await app.type("id:provider-search-input", "groq");
+  await app.waitUntil(() => !app.shows("id:provider-openai"));
+  await app.press("id:close-settings-dialog");
+  await app.waitUntil(() => !app.shows("id:settings-dialog"));
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-providers");
+  await app.waitFor("id:provider-openai");
+  expect(app.value("id:provider-search-input")).toBe("");
 });
 
 test("changes the model below the message input with provider groups", async () => {

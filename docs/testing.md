@@ -34,7 +34,8 @@ cargo run          # Win32 バックエンドで直接起動
 
 - 送信 → ストリーミング表示 → 差分表示 → 承認でファイル反映 / 拒否で未反映
 - コマンドの承認（出力表示）・拒否
-- 設定ダイアログ: サイドバー下部の設定ボタン（レイアウト位置）、「全般」タブ（タイトル生成・承認判定モデル）・「プロバイダー」タブ・「システムプロンプト」タブの切替、閉じる
+- 設定ダイアログ: サイドバー下部の設定ボタン（レイアウト位置）、「全般」タブ（タイトル生成・承認判定モデル）・「プロバイダー」タブ・「システムプロンプト」タブ・「情報」タブの切替、閉じる
+- 情報タブ: アプリ名 `fhrk-78/harness`・バージョン（`Cargo.toml` の package version 形式）・作者 `春原はぴ`・`https://hapichan.dev`・`https://github.com/fhrk-78/harness` が表示され、ウェブサイトとリポジトリのリンクを押すと `app.openedUrls()` にそれぞれの URL が記録される（タブを切り替えて戻れることも確認）
 - ミニモデル設定: 「全般」タブで有効な genai プロバイダーごとにグループ化されたタイトル生成モデルと承認判定モデルを選択し、設定ダイアログを閉じて開き直しても保持されること、それぞれ「使用しない（先頭のメッセージから生成）」「未設定（手動承認へフォールバック）」に戻せること
 - システムプロンプト: デフォルトセグメントの表示とオン/オフ、タイトル・内容両方必須の追加（空入力・片方だけの入力は無視）、追加セグメントのオン/オフ・削除、タブ切替と設定ダイアログ再オープン後の保持
 - コンテキスト使用量: 右レビューペイン下部に「コンテキスト」・割合・「推定 X / 128k トークン」が表示され、ワークスペース変更後も最下部に固定される
@@ -44,6 +45,7 @@ cargo run          # Win32 バックエンドで直接起動
 - 送信キーと改行: 既定の「Enterで送信（デフォルト）」で `app.keyboard.press("shift+enter")` が入力欄に改行を挿入し、`app.keyboard.press("enter")` が送信する。設定を「Enter+Ctrlで送信」に切り替えると設定を閉じて開き直しても保持され、Enter は改行・`app.keyboard.press("ctrl+enter")` が送信になる。Enter に戻すと再び Enter で送信する
 - 送信キー設定: `send-key-trigger` のドロップダウンに「Enterで送信（デフォルト）」と「Enter+Ctrlで送信」が並び、選択が `settings.json` の `send_key` に保存される
 - プロバイダー（設定の「プロバイダー」タブ内）: genai のプロバイダー一覧（`provider-openai` など）と環境変数ヒントが表示され、旧登録ダイアログ・プリセットが無いこと。API キー入力欄に値を入力すると自動で有効になり、プロバイダーを押すとカード内にモックのモデル一覧が展開され、モデルを選ぶとチャットの選択に反映されること。入力した API キーと有効状態が設定を開き直しても保持されること。2つ目のプロバイダー（OpenAIResp）を有効にしてチャットのモデル選択から切り替えられること
+- プロバイダーの検索: 設定の「プロバイダー」タブの `provider-search-input` に文字を入力すると、プロバイダー表示名・アダプターキー・環境変数名で一覧が絞り込まれ（大文字小文字を無視した部分一致）、一致が無いときは「一致するプロバイダーがありません」を表示する。入力欄は全文を保持し、設定ダイアログを開き直すと空に戻る
 - プロバイダーのオン/オフ: 各プロバイダーカードの `toggle-provider-{key}`（例: `toggle-provider-openai` / `toggle-provider-openai_resp`）でオン/オフを切り替える。選択中のプロバイダーをオフにすると選択が解除され、チャットのモデル選択・全般タブのミニモデル選択からそのプロバイダーが消える。非選択のプロバイダーをオフにしても現在の選択は維持され、オンに戻すと再び選択肢に現れる。全プロバイダーがオフになるとチャットのモデル選択は非表示になる
 - モデル切替（入力欄の下）: 有効なプロバイダーのモデルをプロバイダーごとにグループ表示し（OpenAI / OpenAIResp）、ドロップダウンからプロバイダー・モデルを切り替えると設定の選択中プロバイダーのカードに反映される。選択中ラベルの文字数に応じて選択エリアの幅が変わる。有効なプロバイダーが無いときは非表示
 - モデルの文字絞り込み: チャットのモデル選択（`chat-model-search`）、設定「全般」のタイトル生成モデル（`title-model-search`）・承認判定モデル（`judge-model-search`）、プロバイダーカード内のモデル一覧（`provider-model-filter-input`）に文字を入力すると、モデル名の部分一致で選択肢が絞り込まれ、一致が無いときは「一致するモデルがありません」を表示する。チャットの検索欄は開き直すと空に戻る。プロバイダーカード内では絞り込み中も `model-{index}` の index が元の並び順を保つ
@@ -60,7 +62,7 @@ cargo run          # Win32 バックエンドで直接起動
 ### テスト環境の注意点
 
 - ヘッドレスの既定ビューポートはスマホサイズ（390×844）なので、`open(".", { width: 1280, height: 800 })` でデスクトップサイズを指定する
-- `nsh.json` の `capabilities`（`homeDir` と `${homeDir}` の fs read/write）は `App.test.tsx` が `fs/promises` で一時ワークスペースを作るためのもの。`windows: true` は `nsh run` のデスクトップ実行で `app_window()` のウィンドウを開くためのもの（ヘッドレスではデスクトップ判定にならないためゲートされない）。Rust 側のファイルアクセスは capability の対象外（ゲートされない）
+- `nsh.json` の `capabilities`（`homeDir` と `${homeDir}` の fs read/write）は `App.test.tsx` が `fs/promises` で一時ワークスペースを作るためのもの。`windows: true` は `nsh run` のデスクトップ実行で `app_window()` のウィンドウを開くためのもの（ヘッドレスではデスクトップ判定にならないためゲートされない）。`openUrl: { schemes: ["https"] }` は「情報」タブのリンクを開くためのもの。Rust 側のファイルアクセスは capability の対象外（ゲートされない）
 - `data_dir()` はヘッドレスでは `None` なので、セッション/`settings.json`/`system_prompt.json` の永続化はテストに影響しない（設定はヘッドレスではインメモリのシグナルとして保持される）
 - ヘッドレスの既定は Mock（`selected_provider = None` + `mock_available`）で、既定モードは Action、既定承認ポリシーは Manual。環境変数に `OPENAI_API_KEY` があっても Mock 前提の既存テストは影響を受けない（ヘッドレスでは環境変数によるプロバイダーの自動有効化を無視し、上書きキー入力時のみ有効にする）
 - ヘッドレスではモデル一覧取得もネットワークを使わず、`mock_provider_models` の決定的な一覧（OpenAI: `gpt-4o-mini` / `gpt-4o` / `o3-mini`、OpenAIResp: `gpt-5-mini` / `gpt-5` など）を使う。実プロバイダーを選択した E2E はモデル選択・表示のみを確認し、送信は行わない
@@ -83,10 +85,11 @@ cargo run          # Win32 バックエンドで直接起動
 ## test_id 一覧（`id:` セレクタ）
 
 - サイドバー: `workspace-input`（パスを直接編集し Enter = `on_submit` で適用。「開く」ボタンは無い）、`pick-folder`（フォルダ選択ダイアログ）、`session-{index}`（セッション一覧、0始まり・新しい順）、`delete-session-{index}`（セッション削除ボタン）、`open-settings-dialog`（サイドバー最下部に固定）
-- 設定ダイアログ: `settings-dialog`, `settings-content`（スクロール領域）, `close-settings-dialog`, タブ `settings-tab-general` / `settings-tab-providers` / `settings-tab-system-prompt`
+- 設定ダイアログ: `settings-dialog`, `settings-content`（スクロール領域）, `close-settings-dialog`, タブ `settings-tab-general` / `settings-tab-providers` / `settings-tab-system-prompt` / `settings-tab-about`
+- 情報（「情報」タブ内）: `about-app-name`, `about-version`, `about-author`, `about-author-url`（`https://hapichan.dev`）, `about-repository-link`（`https://github.com/fhrk-78/harness`）
 - セッションタイトル生成モデル（「全般」タブ内）: `title-model-select`, `title-model-trigger`, 検索欄 `title-model-search`、承認判定モデル: `judge-model-select`, `judge-model-trigger`, 検索欄 `judge-model-search`、テーマ: `theme-select`, `theme-trigger`、送信キー: `send-key-select`, `send-key-trigger`（選択肢の「使用しない（先頭のメッセージから生成）」「未設定（手動承認へフォールバック）」は `role:option[...]` で選べる）、自動圧縮: `toggle-auto-compact`
 - システムプロンプト（「システムプロンプト」タブ内）: `toggle-default-segment-{id}`（デフォルトセグメントのオン/オフ。`id` は `role` / `edit-approval` / `read-before-edit` / `command-approval`）、`system-prompt-title-input`, `system-prompt-content-input`, `add-system-prompt-segment`, `toggle-system-prompt-segment-{index}`, `remove-system-prompt-segment-{index}`（追加済みセグメント、0始まり）
-- プロバイダー（「プロバイダー」タブ内）: `provider-{key}`（genai プロバイダーのカード/選択ボタン、`key` は `AdapterKind::as_lower_str()` 例: `provider-openai`, `provider-openai_resp`, `provider-anthropic`, `provider-groq`, `provider-xai`, `provider-open_router`, `provider-ollama`, `provider-opencode_go`）、`toggle-provider-{key}`（オン/オフ）、`provider-key-input-{key}`（API キー上書き）、選択中カード内の `provider-model-filter-input`（モデル一覧の絞り込み）と `model-{index}`（取得したモデル一覧の順番、0始まり）
+- プロバイダー（「プロバイダー」タブ内）: `provider-search-input`（プロバイダー表示名・アダプターキー・環境変数名で一覧を絞り込み）、`provider-{key}`（genai プロバイダーのカード/選択ボタン、`key` は `AdapterKind::as_lower_str()` 例: `provider-openai`, `provider-openai_resp`, `provider-anthropic`, `provider-groq`, `provider-xai`, `provider-open_router`, `provider-ollama`, `provider-opencode_go`）、`toggle-provider-{key}`（オン/オフ）、`provider-key-input-{key}`（API キー上書き）、選択中カード内の `provider-model-filter-input`（モデル一覧の絞り込み）と `model-{index}`（取得したモデル一覧の順番、0始まり）
 - 削除確認ダイアログ（セッション）: `confirm-delete-session-dialog`, キャンセル `cancel-delete-session`、確定 `confirm-delete-session`, 閉じる `close-confirm-delete-session`
 - チャット/レビュー: `message-input`, `send`, `stop`, `new-conversation`, `approve`, `reject`、モデル選択 `chat-model-select`（トリガー `chat-model-trigger`、検索欄 `chat-model-search`、選択肢は `role:combobox` から開き、グループ見出しはプロバイダ名）、Action/Chat 切替 `chat-mode-toggle` / `chat-mode-action` / `chat-mode-chat`、承認ポリシー `approval-policy-select`（トリガー `approval-policy-trigger`）、コンテキスト使用量フッター `context-usage`、手動圧縮ボタン `compact-context`
 - レイアウト検証用: `open-settings-dialog`（E2E でウィンドウ下端付近にあることを検証）

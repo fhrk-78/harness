@@ -15,10 +15,8 @@ use super::widgets::label;
 /// The "プロバイダー" tab.
 pub(super) fn providers_panel(ctrl: &Controller) -> AnyElement {
 	let ctrl = ctrl.clone();
-	let mut providers = view().flex_col().gap_2();
-	for &kind in genai_provider::all_adapters() {
-		providers = providers.child(provider_card(&ctrl, kind));
-	}
+	let search_ctrl = ctrl.clone();
+	let change_ctrl = ctrl.clone();
 	view()
 		.flex_col()
 		.gap_3()
@@ -32,9 +30,52 @@ pub(super) fn providers_panel(ctrl: &Controller) -> AnyElement {
 						.text_size(px(12.0))
 						.text_color(move || theme().muted_foreground),
 				)
-				.child(providers),
+				.child(
+					input()
+						.test_id("provider-search-input")
+						.w_full()
+						.placeholder("プロバイダーを検索…")
+						.value(move || search_ctrl.provider_search.get())
+						.on_change(move |value: &str| {
+							change_ctrl.provider_search.set(value.to_string())
+						}),
+				)
+				.child(dynamic(move || provider_cards(&ctrl))),
 		)
 		.into_element()
+}
+
+/// The provider cards matching the providers-tab search query (provider
+/// label, adapter key or environment variable name, case-insensitive).
+fn provider_cards(ctrl: &Controller) -> AnyElement {
+	let query = ctrl.provider_search.get().trim().to_lowercase();
+	let mut providers = view().flex_col().gap_2();
+	let mut shown = 0usize;
+	for &kind in genai_provider::all_adapters() {
+		if !provider_matches(kind, &query) {
+			continue;
+		}
+		shown += 1;
+		providers = providers.child(provider_card(ctrl, kind));
+	}
+	if shown == 0 {
+		providers = providers.child(
+			text("一致するプロバイダーがありません")
+				.text_size(px(12.0))
+				.text_color(move || theme().muted_foreground),
+		);
+	}
+	providers.into_element()
+}
+
+fn provider_matches(kind: AdapterKind, query: &str) -> bool {
+	if query.is_empty() {
+		return true;
+	}
+	kind.as_str().to_lowercase().contains(query)
+		|| kind.as_lower_str().contains(query)
+		|| genai_provider::adapter_env_name(kind)
+			.is_some_and(|env| env.to_lowercase().contains(query))
 }
 
 fn provider_card(ctrl: &Controller, kind: AdapterKind) -> AnyElement {

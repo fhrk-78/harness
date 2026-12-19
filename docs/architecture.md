@@ -10,7 +10,7 @@ src/
     mod.rs              # shell（サイドバー + チャット + レビュー + ダイアログ）と main_pane
     controller.rs       # Controller（シグナル状態、セッション/プロバイダ/ツール/承認フロー）
     sidebar.rs          # サイドバー（ワークスペース入力、セッション一覧、エラー表示、下部に固定した設定ボタン）
-    settings_dialog.rs  # 設定モーダル（全般タブ・プロバイダータブの呼び出し・システムプロンプトタブ）
+    settings_dialog.rs  # 設定モーダル（全般タブ・プロバイダータブの呼び出し・システムプロンプトタブ・情報タブ）
     providers_panel.rs  # 設定「プロバイダー」タブ（genai プロバイダー一覧、オン/オフ、APIキー上書き、モデル一覧）
     chat.rs             # チャット欄（スレッド、メッセージ描画、コンポーザーとモデル選択・Action/Chat 切替、送信/停止の切替）
     review.rs           # レビューペイン（DiffView / コマンド提案、承認・拒否、履歴）
@@ -52,7 +52,7 @@ AGENTS.md               # エージェント向けの入口（読むべき docs 
 - `nsh.json` の `"name"`: `fhrk78-harness`（`/` を含めると NSH がパッケージ名として使えず無視する）。実際に表示するウィンドウは `App` が開く `app_window()` で、そのタイトルは `src/lib.rs` の `.title("fhrk-78/harness")` が決める（`main.rs` の `AppOptions.title` だけでは空タイトルになる）
 - native module 名（`src/lib.rs`）: `fhrk78-harness/native`
 - アイコン: `resources/icon.png`（128×128 の正方形 PNG）を `nsh.json` の `"icon"` に指定する。Windows の `nsh run` は `.nsh/rust/run/nsh/icon.ico` を生成し、ウィンドウ（タイトルバー・タスクバー）に使う。`nsh package --icon` は SVG または正方形 PNG（1024×1024 推奨）を受け付ける
-- `nsh.json` の `"capabilities": { "windows": true }` は `nsh run` で `app_window()` のウィンドウを開くために必要（未許可だとウィンドウが開かない）
+- `nsh.json` の `"capabilities": { "windows": true }` は `nsh run` で `app_window()` のウィンドウを開くために必要（未許可だとウィンドウが開かない）。`"openUrl": { "schemes": ["https"] }` は設定「情報」タブのウェブサイト・リポジトリリンクを既定のブラウザで開くために必要。`homeDir` と `${homeDir}` の `fs` read/write は `App.test.tsx` が一時ワークスペースを作るためにも使う
 
 ## プロバイダ非依存の設計
 

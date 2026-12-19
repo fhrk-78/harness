@@ -39,6 +39,8 @@ pub(super) enum SettingsTab {
 	Providers,
 	/// User-added system prompt segments.
 	SystemPrompt,
+	/// App version, author and source repository information.
+	About,
 }
 
 /// The fetched model list / loading state of one genai provider.
@@ -70,6 +72,8 @@ pub(crate) struct Controller {
 	pub(super) provider_enabled: Signal<BTreeMap<String, bool>>,
 	/// Fetched models (and loading/error state) per genai provider key.
 	pub(super) provider_models: Signal<BTreeMap<String, ProviderModelState>>,
+	/// The text typed in the providers tab's provider search field.
+	pub(super) provider_search: Signal<String>,
 	/// The selected genai provider key (`None`: built-in Mock in headless
 	/// tests, otherwise no provider selected).
 	pub(super) selected_provider: Signal<Option<String>>,
@@ -153,6 +157,7 @@ impl Controller {
 			provider_api_keys: signal(app_settings.provider_api_keys),
 			provider_enabled: signal(app_settings.provider_enabled),
 			provider_models: signal(BTreeMap::new()),
+			provider_search: signal(String::new()),
 			selected_provider: signal(None),
 			selected_model: signal(String::new()),
 			provider_model_filter: signal(String::new()),
@@ -721,6 +726,7 @@ impl Controller {
 		batch(|| {
 			self.settings_tab.set(SettingsTab::General);
 			self.show_settings.set(true);
+			self.provider_search.set(String::new());
 			self.error.set(None);
 		});
 	}

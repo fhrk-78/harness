@@ -1,8 +1,8 @@
-//! The settings dialog: tabs for "全般" (empty for now), "プロバイダー"
-//! (provider profiles, model switching and registration) and
-//! "システムプロンプト" (user-added prompt segments).
+//! The settings dialog: tabs for "全般", "プロバイダー" (genai provider
+//! catalog, on/off and API-key overrides), "システムプロンプト" (user-added
+//! prompt segments) and "情報" (app version, author and repository links).
 
-use nsh_base::{SelectEntry, SelectGroup, SelectItem, button, input, select, theme};
+use nsh_base::{SelectEntry, SelectGroup, SelectItem, button, input, link, select, theme};
 use nsh_core::prelude::*;
 use nsh_icon_tabler::{Icon, Tabler, icon, labeled_icon};
 
@@ -122,6 +122,13 @@ pub(super) fn settings_dialog(ctrl: &Controller) -> impl IntoElement {
 								"settings-tab-system-prompt",
 								Tabler::Message2,
 								"システムプロンプト",
+							))
+							.child(tab_button(
+								&ctrl,
+								SettingsTab::About,
+								"settings-tab-about",
+								Tabler::InfoCircle,
+								"情報",
 							)),
 					)
 					// Tab content
@@ -169,6 +176,13 @@ pub(super) fn settings_dialog(ctrl: &Controller) -> impl IntoElement {
 											let ctrl = ctrl.clone();
 											move || system_prompt_panel(&ctrl)
 										},
+									))
+									.child(when(
+										{
+											let ctrl = ctrl.clone();
+											move || ctrl.settings_tab.get() == SettingsTab::About
+										},
+										move || about_panel(),
 									)),
 							),
 						),
@@ -176,6 +190,92 @@ pub(super) fn settings_dialog(ctrl: &Controller) -> impl IntoElement {
 			})
 		},
 	)
+}
+
+/// The "情報" tab: application name and version, author, website and source
+/// repository links.
+fn about_panel() -> impl IntoElement + use<> {
+	view()
+		.flex_col()
+		.gap_3()
+		.child(label(Tabler::InfoCircle, "アプリ情報"))
+		.child(
+			view()
+				.flex_col()
+				.gap_3()
+				.p_3()
+				.rounded_md()
+				.border_1()
+				.border_color(move || theme().border)
+				.bg(move || theme().card)
+				.child(about_row(
+					"アプリ名",
+					view()
+						.test_id("about-app-name")
+						.child(
+							text("fhrk-78/harness")
+								.text_size(px(13.0))
+								.font_weight(FontWeight::SEMIBOLD)
+								.text_color(move || theme().card_foreground),
+						)
+						.into_element(),
+				))
+				.child(about_row(
+					"バージョン",
+					view()
+						.test_id("about-version")
+						.child(
+							text(env!("CARGO_PKG_VERSION"))
+								.text_size(px(13.0))
+								.text_color(move || theme().card_foreground),
+						)
+						.into_element(),
+				))
+				.child(about_row(
+					"作者",
+					view()
+						.test_id("about-author")
+						.child(
+							text("春原はぴ")
+								.text_size(px(13.0))
+								.text_color(move || theme().card_foreground),
+						)
+						.into_element(),
+				))
+				.child(about_row(
+					"ウェブサイト",
+					about_link("about-author-url", "https://hapichan.dev"),
+				))
+				.child(about_row(
+					"リポジトリ",
+					about_link(
+						"about-repository-link",
+						"https://github.com/fhrk-78/harness",
+					),
+				)),
+		)
+}
+
+fn about_row(title: &str, value: impl IntoElement) -> impl IntoElement {
+	view()
+		.flex_row()
+		.items_center()
+		.gap_3()
+		.child(
+			text(title.to_string())
+				.w(px(96.0))
+				.text_size(px(12.0))
+				.text_color(move || theme().muted_foreground),
+		)
+		.child(view().flex_1().min_w_0().child(value))
+}
+
+fn about_link(test_id: &str, href: &'static str) -> impl IntoElement {
+	link()
+		.test_id(test_id)
+		.href(href)
+		.text_color(move || theme().primary)
+		.child(text(href).text_size(px(12.0)))
 }
 
 /// The "全般" tab: the appearance, send key, mini models used for session

@@ -68,6 +68,7 @@ test("settings dialog opens from the bottom of the sidebar with tabs", async () 
 | `app.keyboard.press("shift+enter")` / `app.keyboard.press("ctrl+enter")` | 修飾キー付きのキーを押す（`app.keyboard.down("ctrl")` / `up("ctrl")` もある） |
 | `app.viewStyle("id:...")` | ビューの背景色・枠線などのスタイル（例: テーマ切替後の `backgroundColor` 確認） |
 | `app.setColorScheme("dark")` / `"light"` | OS の外観を切り替える（`システム` テーマの追従確認） |
+| `app.openedUrls()` | 外部に開こうとした URL の一覧（例: `link` / `openUrl` を押した後の確認） |
 | `app.value("id:...")` | 入力欄の現在値 |
 | `app.shows("id:...")` / `app.count(...)` | 表示されているか / 個数 |
 | `app.texts()` | 画面のテキスト一覧（`some(t => t.includes(...))` で確認） |
@@ -118,10 +119,11 @@ if (settingsButton) {
 
 - ワークスペース: `workspace-input`（パス直接入力、Enter = `on_submit` で適用）、`pick-folder`
 - サイドバー: `workspace-input`, `pick-folder`, `session-{index}`（セッション一覧）, `open-settings-dialog`
-- 設定ダイアログ: `settings-dialog`, `settings-content`, `close-settings-dialog`, `settings-tab-general`, `settings-tab-providers`, `settings-tab-system-prompt`
+- 設定ダイアログ: `settings-dialog`, `settings-content`, `close-settings-dialog`, `settings-tab-general`, `settings-tab-providers`, `settings-tab-system-prompt`, `settings-tab-about`
+- 情報（「情報」タブ内）: `about-app-name`, `about-version`, `about-author`, `about-author-url`, `about-repository-link`
 - セッションタイトル生成モデル（「全般」タブ内）: `title-model-select`, `title-model-trigger`, `title-model-search`、承認判定モデル: `judge-model-select`, `judge-model-trigger`, `judge-model-search`、テーマ: `theme-select`, `theme-trigger`、送信キー: `send-key-select`, `send-key-trigger`、自動圧縮: `toggle-auto-compact`
 - システムプロンプト（「システムプロンプト」タブ内）: `toggle-default-segment-{id}`（`role` / `edit-approval` / `read-before-edit` / `command-approval`）, `system-prompt-title-input`, `system-prompt-content-input`, `add-system-prompt-segment`, `toggle-system-prompt-segment-{index}`, `remove-system-prompt-segment-{index}`（追加済みセグメント、0始まり）
-- プロバイダー（「プロバイダー」タブ内）: `provider-{key}`（genai `AdapterKind::as_lower_str()` のキー。例: `provider-openai`, `provider-openai_resp`）, `toggle-provider-{key}`（オン/オフ）, `provider-key-input-{key}`（API キー上書き）, 選択中カード内の `provider-model-filter-input`（モデル一覧の文字絞り込み）と `model-{index}`
+- プロバイダー（「プロバイダー」タブ内）: `provider-search-input`（一覧の絞り込み）, `provider-{key}`（genai `AdapterKind::as_lower_str()` のキー。例: `provider-openai`, `provider-openai_resp`）, `toggle-provider-{key}`（オン/オフ）, `provider-key-input-{key}`（API キー上書き）, 選択中カード内の `provider-model-filter-input`（モデル一覧の文字絞り込み）と `model-{index}`
 - 削除確認ダイアログ（セッション）: `confirm-delete-session-dialog`, `close-confirm-delete-session`, `cancel-delete-session`, `confirm-delete-session`
 - チャット/レビュー: `message-input`, `send`, `stop`, `new-conversation`, `approve`, `reject`、モデル選択 `chat-model-select`（トリガー `chat-model-trigger`、検索欄 `chat-model-search`）、Action/Chat 切替 `chat-mode-toggle` / `chat-mode-action` / `chat-mode-chat`、承認ポリシー `approval-policy-select`（トリガー `approval-policy-trigger`）、コンテキスト使用量フッター `context-usage`、`compact-context`
 - レイアウト検証用: `open-settings-dialog`（下端付近）
