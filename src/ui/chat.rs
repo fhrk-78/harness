@@ -3,7 +3,7 @@
 use nsh_base::text_view::{MarkdownOptions, text_view};
 use nsh_base::{SelectEntry, SelectGroup, SelectItem, button, input, select, theme};
 use nsh_core::prelude::*;
-use nsh_icon_tabler::{Tabler, icon};
+use nsh_icon_tabler::{Tabler, icon, labeled_icon};
 
 use crate::agent::genai_provider;
 use crate::agent::{AgentMode, ApprovalPolicy, ProviderMessage};
@@ -123,15 +123,20 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 					let ctrl = ctrl.clone();
 					move || {
 						let messages = ctrl.conversation.get();
-						let mut column = view().flex_col().gap_3().p_4().w_full();
+						let mut column = view()
+							.selectable(true)
+							.flex_col()
+							.gap_3()
+							.p_4()
+							.w_full();
 						if messages.is_empty() {
 							column = column.child(
 								text("メッセージを入力して、エージェントに依頼してください。")
 									.text_color(move || theme().muted_foreground),
 							);
 						}
-						for message in messages {
-							column = column.child(render_message(message));
+						for (index, message) in messages.into_iter().enumerate() {
+							column = column.child(render_message(&ctrl, index, message));
 						}
 						column
 					}
@@ -501,36 +506,67 @@ fn model_selector(ctrl: &Controller) -> AnyElement {
 		.into_element()
 }
 
+/// A small icon button that copies one chat message to the clipboard.
+fn copy_message_button(
+	ctrl: &Controller,
+	index: usize,
+	accessibility_label: &'static str,
+) -> impl IntoElement {
+	let press_ctrl = ctrl.clone();
+	button()
+		.test_id(&format!("copy-message-{index}"))
+		.px_2()
+		.py_2()
+		.rounded_md()
+		.border_1()
+		.border_color(move || theme().border)
+		.bg(move || theme().card)
+		.on_press(move || press_ctrl.copy_message(index))
+		.child(
+			labeled_icon(Tabler::Copy, accessibility_label)
+				.size(px(14.0))
+				.text_color(move || theme().muted_foreground),
+		)
+}
+
 /// One message of the conversation thread.
-fn render_message(message: ProviderMessage) -> AnyElement {
+fn render_message(ctrl: &Controller, index: usize, message: ProviderMessage) -> AnyElement {
 	match message {
-		ProviderMessage::User { content } => view()
-			.w_full()
-			.flex_col()
-			.items_end()
-			.child(
-				view()
-					.max_w(px(560.0))
-					.rounded_lg()
-					.px_4()
-					.py_3()
-					.bg(move || theme().secondary)
-					.child(
-						text(content)
-							.text_size(px(14.0))
-							.text_color(move || theme().secondary_foreground),
-					),
-			)
-			.into_element(),
+		ProviderMessage::User { content } => {
+			let copy = copy_message_button(ctrl, index, "ユーザーメッセージをコピー");
+			view()
+				.w_full()
+				.flex_col()
+				.items_end()
+				.gap_1()
+				.child(
+					view()
+						.test_id(&format!("chat-message-{index}"))
+						.max_w(px(560.0))
+						.rounded_lg()
+						.px_4()
+						.py_3()
+						.bg(move || theme().secondary)
+						.child(
+							text(content)
+								.text_size(px(14.0))
+								.text_color(move || theme().secondary_foreground),
+						),
+				)
+				.child(view().w_full().flex_row().justify_end().child(copy))
+				.into_element()
+		}
 		ProviderMessage::Assistant {
 			content,
 			tool_calls,
 		} => {
-			let empty = content.is_empty() && tool_calls.is_empty();
+			let has_content = !content.is_empty();
+			let empty = !has_content && tool_calls.is_empty();
 			let mut column = view().w_full().flex_col().gap_2();
-			if !content.is_empty() {
+			if has_content {
 				column = column.child(
 					text_view()
+						.test_id(&format!("chat-message-{index}"))
 						.markdown(content)
 						.options(MarkdownOptions {
 							streaming: true,
@@ -562,6 +598,10 @@ fn render_message(message: ProviderMessage) -> AnyElement {
 					"応答を待っています…",
 					move || theme().muted_foreground,
 				));
+			}
+			if has_content {
+				let copy = copy_message_button(ctrl, index, "AI のメッセージをコピー");
+				column = column.child(view().w_full().flex_row().justify_start().child(copy));
 			}
 			column.into_element()
 		}

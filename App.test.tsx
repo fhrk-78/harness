@@ -1407,6 +1407,84 @@ test("configures MCP servers and approves discovered MCP tool calls", async () =
   }
 });
 
+test("copies individual messages from below each message", async () => {
+  const dir = makeWorkspace("copy");
+  await mkdir(dir, { recursive: true });
+  try {
+    const app = await open(".", WINDOW);
+    // There is no copy button in the top bar before a conversation starts.
+    expect(app.shows("id:copy-chat")).toBe(false);
+
+    await app.type("id:workspace-input", dir);
+    await app.submit("id:workspace-input");
+    await app.type("id:message-input", "hello.txt を作成して");
+    await app.press("id:send");
+    await app.waitFor("id:approve");
+    await app.press("id:approve");
+    await app.waitFor("text:変更を適用しました。完了です。");
+    await app.waitFor("id:send");
+
+    // Copy buttons sit below their message, not in the top bar.
+    expect(app.shows("id:copy-chat")).toBe(false);
+    const userMessage = app.layout("id:chat-message-0");
+    const userCopy = app.layout("id:copy-message-0");
+    const aiMessage = app.layout("id:chat-message-1");
+    const aiCopy = app.layout("id:copy-message-1");
+    expect(
+      userMessage !== null &&
+        userCopy !== null &&
+        aiMessage !== null &&
+        aiCopy !== null,
+    ).toBe(true);
+    if (userMessage && userCopy && aiMessage && aiCopy) {
+      expect(userCopy.y).toBeGreaterThan(userMessage.y + userMessage.height - 1);
+      expect(aiCopy.y).toBeGreaterThan(aiMessage.y + aiMessage.height - 1);
+    }
+
+    // Copy a single user message.
+    await app.press("id:copy-message-0");
+    expect(app.clipboard()).toBe("hello.txt を作成して");
+
+    // Copy the assistant's proposal message (index 2 is the tool result).
+    await app.press("id:copy-message-1");
+    const proposal = app.clipboard() ?? "";
+    expect(proposal).toContain("了解しました。");
+    expect(proposal).toContain("hello.txt");
+
+    // Copy the assistant's final message.
+    await app.press("id:copy-message-3");
+    expect(app.clipboard()).toBe("変更を適用しました。完了です。");
+  } finally {
+    await removeWorkspace(dir);
+  }
+});
+
+test("wraps long user messages inside the chat column", async () => {
+  const dir = makeWorkspace("wrap");
+  await mkdir(dir, { recursive: true });
+  try {
+    const app = await open(".", WINDOW);
+    await app.type("id:workspace-input", dir);
+    await app.submit("id:workspace-input");
+    await app.type(
+      "id:message-input",
+      "これは長いメッセージの折り返しを確認するためのテストです。".repeat(8),
+    );
+    await app.press("id:send");
+    await app.waitFor("id:chat-message-0");
+    const message = app.layout("id:chat-message-0");
+    expect(message !== null).toBe(true);
+    if (message) {
+      expect(message.width).toBeLessThanOrEqual(561);
+      expect(message.height).toBeGreaterThan(50);
+    }
+    await app.waitFor("id:approve");
+    await app.press("id:reject");
+  } finally {
+    await removeWorkspace(dir);
+  }
+});
+
 
 
 

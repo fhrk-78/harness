@@ -738,6 +738,15 @@ impl Controller {
 		self.save_settings();
 	}
 
+	/// Copies one user or assistant message at `index` to the clipboard.
+	pub(super) fn copy_message(&self, index: usize) {
+		let messages = self.conversation.get_untracked();
+		let Some(text) = messages.get(index).and_then(message_copy_text) else {
+			return;
+		};
+		let _ = set_clipboard_text(text.to_string());
+	}
+
 	/// The configured model when its provider is enabled.
 	fn effective_model_choice(&self, signal: Signal<Option<ModelChoice>>) -> Option<ModelChoice> {
 		let selection = self.valid_model_choice(signal.get_untracked())?;
@@ -2154,6 +2163,19 @@ impl Controller {
 				});
 			}
 		}
+	}
+}
+
+/// Text of one user or assistant message for copying (`None` for tool
+/// results, summaries and empty messages).
+fn message_copy_text(message: &ProviderMessage) -> Option<&str> {
+	match message {
+		ProviderMessage::User { content } | ProviderMessage::Assistant { content, .. }
+			if !content.trim().is_empty() =>
+		{
+			Some(content)
+		}
+		_ => None,
 	}
 }
 

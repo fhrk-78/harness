@@ -42,6 +42,8 @@ cargo run          # Win32 バックエンドで直接起動
 - MCP サーバー: 設定「MCP」タブ（`settings-tab-mcp`）で接続方式を Streamable HTTP に切り替えると `mcp-url-input` に入力でき（`mcp-command-input` は非表示）、stdio に戻すとコマンド・引数欄が出る。stdio サーバー（名前 `mock`・コマンド `node`・引数 `server.js --stdio`）を追加すると、ヘッドレスモック接続で「接続済み（1 ツール）」・`stdio: node server.js --stdio`・モックツール `echo` と説明が表示され、入力欄がクリアされる。`toggle-mcp-server-0` で「オフ」になり、再度オンで再接続する。HTTP サーバーも追加でき、設定フルページを閉じて開き直しても両方残る。開いたワークスペースで Mock プロバイダに `MCP` を含むメッセージを送ると、`mcp__mock__echo` の呼び出しが `ProposalKind::McpCall` 提案（`MCP: mock/echo`・サーバー名/ツール名・整形済み引数 JSON・「承認して実行」）になり、承認後に `MCP echo from mock: hello mcp` がツール結果としてモデルへ返り、完了メッセージと履歴「`MCP: mock/echo — 実行済み`」が表示される
 - システムプロンプト: デフォルトセグメントの表示とオン/オフ、タイトル・内容両方必須の追加（空入力・片方だけの入力は無視）、追加セグメントのオン/オフ・削除、タブ切替と設定フルページ再オープン後の保持
 - コンテキスト使用量: 右レビューペイン下部に「コンテキスト」・割合・「推定 X / 128k トークン」が表示され、ワークスペース変更後も最下部に固定される
+- チャットのコピー: トップバーにコピーボタンは無い。1ターンの会話後、`copy-message-0` でユーザーメッセージ本文、`copy-message-1` で AI の提案メッセージ、`copy-message-3`（index 2 はツール結果）で最終メッセージがそれぞれクリップボードに入る。コピーボタンが各メッセージ（`chat-message-{index}`）の下に配置されていることを `app.layout` で確認する。`app.clipboard()` で内容を確認する
+- 長文の折り返し: 長いユーザーメッセージを送ると、バブル（`chat-message-0`）の幅が最大 560px に収まり、高さが複数行分になる（折り返される）ことを `app.layout` で確認する
 - コンテキスト圧縮: 2ターン分の会話で `compact-context` を押すと「会話の要約」カードと Mock の要約が表示され、古いメッセージが履歴から消えて直近のメッセージが残る。会話が短いときに押すと「エラー: 圧縮できる会話がありません。」を表示する
 - 自動圧縮設定: 設定の「全般」タブに `toggle-auto-compact`（既定オン）があり、オフに切り替えて設定を閉じ再度開いてもオフが保持され、オンに戻せる
 - テーマ切替: `theme-select` で `システム` / `ライト` / `ダーク` を選ぶと設定フルページの背景色（`viewStyle`）が即時に変わり、閉じて開き直しても保持される。`システム` では OS の外観（`colorScheme` / `app.setColorScheme`）に追従する
@@ -65,7 +67,7 @@ cargo run          # Win32 バックエンドで直接起動
 ### テスト環境の注意点
 
 - ヘッドレスの既定ビューポートはスマホサイズ（390×844）なので、`open(".", { width: 1280, height: 800 })` でデスクトップサイズを指定する
-- `nsh.json` の `capabilities`（`homeDir` と `${homeDir}` の fs read/write）は `App.test.tsx` が `fs/promises` で一時ワークスペースを作るためのもの。`windows: true` は `nsh run` のデスクトップ実行で `app_window()` のウィンドウを開くためのもの（ヘッドレスではデスクトップ判定にならないためゲートされない）。`openUrl: { schemes: ["https"] }` は「情報」タブのリンクを開くためのもの。Rust 側のファイルアクセスは capability の対象外（ゲートされない）
+- `nsh.json` の `capabilities`（`homeDir` と `${homeDir}` の fs read/write）は `App.test.tsx` が `fs/promises` で一時ワークスペースを作るためのもの。`windows: true` は `nsh run` のデスクトップ実行で `app_window()` のウィンドウを開くためのもの（ヘッドレスではデスクトップ判定にならないためゲートされない）。`openUrl: { schemes: ["https"] }` は「情報」タブのリンクを開くためのもの、`clipboard: true` はチャットのコピー（`set_clipboard_text`）のためのもの。Rust 側のファイルアクセスは capability の対象外（ゲートされない）
 - `data_dir()` はヘッドレスでは `None` なので、セッション/`settings.json`/`system_prompt.json` の永続化はテストに影響しない（設定はヘッドレスではインメモリのシグナルとして保持される）
 - ヘッドレスの既定は Mock（`selected_provider = None` + `mock_available`）で、既定モードは Action、既定承認ポリシーは Manual。環境変数に `OPENAI_API_KEY` があっても Mock 前提の既存テストは影響を受けない（ヘッドレスでは環境変数によるプロバイダーの自動有効化を無視し、上書きキー入力時のみ有効にする）
 - ヘッドレスではモデル一覧取得もネットワークを使わず、`mock_provider_models` の決定的な一覧（OpenAI: `gpt-4o-mini` / `gpt-4o` / `o3-mini`、OpenAIResp: `gpt-5-mini` / `gpt-5` など）を使う。実プロバイダーを選択した E2E はモデル選択・表示のみを確認し、送信は行わない
@@ -101,5 +103,5 @@ cargo run          # Win32 バックエンドで直接起動
 - システムプロンプト（「システムプロンプト」タブ内）: `toggle-default-segment-{id}`（デフォルトセグメントのオン/オフ。`id` は `role` / `edit-approval` / `read-before-edit` / `command-approval`）、`system-prompt-title-input`, `system-prompt-content-input`, `add-system-prompt-segment`, `toggle-system-prompt-segment-{index}`, `remove-system-prompt-segment-{index}`（追加済みセグメント、0始まり）
 - プロバイダー（「プロバイダー」タブ内）: `provider-search-input`（プロバイダー表示名・アダプターキー・環境変数名で一覧を絞り込み）、`provider-{key}`（genai プロバイダーのカード/選択ボタン、`key` は `AdapterKind::as_lower_str()` 例: `provider-openai`, `provider-openai_resp`, `provider-anthropic`, `provider-groq`, `provider-xai`, `provider-open_router`, `provider-ollama`, `provider-opencode_go`）、`toggle-provider-{key}`（オン/オフ）、`provider-key-input-{key}`（API キー上書き）、選択中カード内のモデルドロップダウン `provider-model-select`（トリガー `provider-model-trigger`、検索欄 `provider-model-search`）
 - 削除確認ダイアログ（セッション）: `confirm-delete-session-dialog`, キャンセル `cancel-delete-session`、確定 `confirm-delete-session`, 閉じる `close-confirm-delete-session`
-- チャット・レビュー: `message-input`, `send`, `stop`, `new-conversation`, `approve`, `reject`、モデル選択 `chat-model-select`（トリガー `chat-model-trigger`、検索欄 `chat-model-search`、選択肢は `role:combobox` から開き、グループ見出しはプロバイダ名）、Action/Chat 切替 `chat-mode-toggle` / `chat-mode-action` / `chat-mode-chat`、承認ポリシー `approval-policy-select`（トリガー `approval-policy-trigger`）、コンテキスト使用量フッター `context-usage`、手動圧縮ボタン `compact-context`
+- チャット・レビュー: `message-input`, `send`, `stop`, `new-conversation`, `approve`, `reject`、メッセージ本文 `chat-message-{index}`、メッセージコピー `copy-message-{index}`（会話配列の index、ユーザー/AI 本文のあるメッセージのみ、各メッセージの下）、モデル選択 `chat-model-select`（トリガー `chat-model-trigger`、検索欄 `chat-model-search`、選択肢は `role:combobox` から開き、グループ見出しはプロバイダ名）、Action/Chat 切替 `chat-mode-toggle` / `chat-mode-action` / `chat-mode-chat`、承認ポリシー `approval-policy-select`（トリガー `approval-policy-trigger`）、コンテキスト使用量フッター `context-usage`、手動圧縮ボタン `compact-context`
 - レイアウト検証用: `open-settings-dialog`（E2E でウィンドウ下端付近にあることを検証）

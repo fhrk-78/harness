@@ -69,6 +69,7 @@ test("settings dialog opens from the bottom of the sidebar with tabs", async () 
 | `app.viewStyle("id:...")` | ビューの背景色・枠線などのスタイル（例: テーマ切替後の `backgroundColor` 確認） |
 | `app.setColorScheme("dark")` / `"light"` | OS の外観を切り替える（`システム` テーマの追従確認） |
 | `app.openedUrls()` | 外部に開こうとした URL の一覧（例: `link` / `openUrl` を押した後の確認） |
+| `app.clipboard()` | 現在のクリップボードの文字列（`string \| null`、例: `copy-message-{index}` の確認） |
 | `app.value("id:...")` | 入力欄の現在値 |
 | `app.shows("id:...")` / `app.count(...)` | 表示されているか / 個数 |
 | `app.texts()` | 画面のテキスト一覧（`some(t => t.includes(...))` で確認） |
@@ -127,7 +128,7 @@ if (settingsButton) {
 - システムプロンプト（「システムプロンプト」タブ内）: `toggle-default-segment-{id}`（`role` / `edit-approval` / `read-before-edit` / `command-approval`）, `system-prompt-title-input`, `system-prompt-content-input`, `add-system-prompt-segment`, `toggle-system-prompt-segment-{index}`, `remove-system-prompt-segment-{index}`（追加済みセグメント、0始まり）
 - プロバイダー（「プロバイダー」タブ内）: `provider-search-input`（一覧の絞り込み）, `provider-{key}`（genai `AdapterKind::as_lower_str()` のキー。例: `provider-openai`, `provider-openai_resp`）, `toggle-provider-{key}`（オン/オフ）, `provider-key-input-{key}`（API キー上書き）, 選択中カード内のモデルドロップダウン `provider-model-select`（トリガー `provider-model-trigger`、検索欄 `provider-model-search`）
 - 削除確認ダイアログ（セッション）: `confirm-delete-session-dialog`, `close-confirm-delete-session`, `cancel-delete-session`, `confirm-delete-session`
-- チャット/レビュー: `message-input`, `send`, `stop`, `new-conversation`, `approve`, `reject`、モデル選択 `chat-model-select`（トリガー `chat-model-trigger`、検索欄 `chat-model-search`）、Action/Chat 切替 `chat-mode-toggle` / `chat-mode-action` / `chat-mode-chat`、承認ポリシー `approval-policy-select`（トリガー `approval-policy-trigger`）、コンテキスト使用量フッター `context-usage`、`compact-context`
+- チャット/レビュー: `message-input`, `send`, `stop`, `new-conversation`, `approve`, `reject`、メッセージ本文 `chat-message-{index}`、メッセージコピー `copy-message-{index}`（ユーザー/AI 本文のあるメッセージのみ、メッセージの下）、モデル選択 `chat-model-select`（トリガー `chat-model-trigger`、検索欄 `chat-model-search`）、Action/Chat 切替 `chat-mode-toggle` / `chat-mode-action` / `chat-mode-chat`、承認ポリシー `approval-policy-select`（トリガー `approval-policy-trigger`）、コンテキスト使用量フッター `context-usage`、`compact-context`
 - レイアウト検証用: `open-settings-dialog`（下端付近）
 
 ## Mock プロバイダの決定的応答（ヘッドレステスト専用）
@@ -148,7 +149,7 @@ if (settingsButton) {
 ## テスト環境の前提
 
 - ヘッドレスエンジンでは `data_dir()` が `None`。セッション/`settings.json` の保存はテスト間で共有されない
-- `nsh.json` の `capabilities`（`homeDir` と `${homeDir}` の fs read/write）は、テストが `fs/promises` で一時ワークスペースを作るためのもの。Rust 側のファイルアクセスは capability の対象外
+- `nsh.json` の `capabilities`（`homeDir` と `${homeDir}` の fs read/write）は、テストが `fs/promises` で一時ワークスペースを作るためのもの。`clipboard: true` はチャットのコピー（`set_clipboard_text`）に必要。Rust 側のファイルアクセスは capability の対象外
 - 実アプリの保存先は `~/.fhrk78-harness`（`nsh.json` の `dataDir`、`src/storage.rs`）。ヘッドレスでは `data_dir()` が `None` だが、セッションの一覧・切替と設定（`settings.json` 等）はインメモリで動く
 - スキル（`~/.agents/skills` / ワークスペースの `.agents/skills`）の探索は `src/skills.rs` の `SkillCatalog`。単体テストは一時フォルダを渡して検証し、実ユーザーのホームには依存しない。E2E の Mock はプロンプトを使わないため、テスト環境の実スキルの有無で結果が変わらない
 - システムプロンプトの設定は `src/system_prompt.rs`。`data_dir() == None` のヘッドレスでは `system_prompt.json` に保存されず、`Controller::prompt_settings` のインメモリ状態だけが残る（設定フルページ再オープンでは保持、アプリ再起動では消える）
