@@ -10,6 +10,10 @@ use crate::system_prompt::{self, PromptSettings};
 /// The baseline context window used for the percentage (tokens).
 pub const DEFAULT_CONTEXT_LIMIT_TOKENS: usize = 128_000;
 
+/// Estimated usage percentage at which the next idle moment automatically
+/// compresses older conversation messages.
+pub const AUTO_COMPACT_PERCENT: u32 = 80;
+
 const MESSAGE_OVERHEAD_TOKENS: usize = 4;
 const TOOL_CALL_OVERHEAD_TOKENS: usize = 8;
 
@@ -52,6 +56,9 @@ pub fn messages_tokens(messages: &[ProviderMessage]) -> usize {
 			ProviderMessage::Tool { content, .. } => {
 				estimate_tokens(content) + MESSAGE_OVERHEAD_TOKENS
 			}
+			ProviderMessage::Summary { content } => {
+				estimate_tokens(content) + MESSAGE_OVERHEAD_TOKENS
+			}
 		})
 		.sum()
 }
@@ -66,11 +73,16 @@ pub fn system_tokens(
 ) -> usize {
 	let prompt = system_prompt::compose(agents_md, skills_catalog, settings, mode);
 	if mode.tools_enabled() {
-		let tools = crate::agent::openai::tool_specs().to_string();
+		let tools = crate::agent::tool_specs().to_string();
 		estimate_tokens(&prompt) + estimate_tokens(&tools)
 	} else {
 		estimate_tokens(&prompt)
 	}
+}
+
+/// Whether estimated usage has reached the automatic compression threshold.
+pub fn should_auto_compact(used: usize, limit: usize) -> bool {
+	percent(used, limit) >= AUTO_COMPACT_PERCENT
 }
 
 /// Percentage of `limit` used, rounded up so any non-zero usage shows at
@@ -129,16 +141,32 @@ mod tests {
 				call_id: "c1".into(),
 				content: "data".into(),
 			},
+			ProviderMessage::Summary {
+				content: "summary".into(),
+			},
 		];
 		let user = estimate_tokens("hello") + MESSAGE_OVERHEAD_TOKENS;
 		let tool_result = estimate_tokens("data") + MESSAGE_OVERHEAD_TOKENS;
+		let summary = estimate_tokens("summary") + MESSAGE_OVERHEAD_TOKENS;
 		let assistant = estimate_tokens("calling")
 			+ estimate_tokens("read_file")
 			+ estimate_tokens(r#"{"path":"a.txt"}"#)
 			+ TOOL_CALL_OVERHEAD_TOKENS
 			+ MESSAGE_OVERHEAD_TOKENS;
-		assert_eq!(messages_tokens(&messages), user + assistant + tool_result);
+		assert_eq!(
+			messages_tokens(&messages),
+			user + assistant + tool_result + summary
+		);
 		assert!(messages_tokens(&messages) > 0);
+	}
+
+	#[test]
+	fn auto_compact_triggers_at_the_threshold() {
+		assert!(!should_auto_compact(0, 128_000));
+		assert!(!should_auto_compact(101_000, 128_000));
+		assert!(should_auto_compact(102_400, 128_000));
+		assert!(should_auto_compact(128_000, 128_000));
+		assert!(!should_auto_compact(1, 0));
 	}
 
 	#[test]

@@ -5,7 +5,9 @@ use nsh_base::{SelectEntry, SelectGroup, SelectItem, button, input, select, them
 use nsh_core::prelude::*;
 use nsh_icon_tabler::{Tabler, icon};
 
+use crate::agent::genai_provider;
 use crate::agent::{AgentMode, ApprovalPolicy, ProviderMessage};
+use crate::settings::SendKey;
 use crate::workspace::ProposalStatus;
 
 use super::controller::Controller;
@@ -20,6 +22,32 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 		effect(move || {
 			ctrl.conversation.get();
 			thread_ref.scroll_to_end(false);
+		});
+	}
+	// Ctrl+Enter sends while the message input is focused in the
+	// "Enter+Ctrl" setting. The binding is only active for that setting so
+	// the input's native Enter handling stays untouched otherwise.
+	{
+		let ctrl = ctrl.clone();
+		effect(move || {
+			if ctrl.send_key.get() != SendKey::CtrlEnter {
+				return;
+			}
+			let press_ctrl = ctrl.clone();
+			on_key_with(
+				"ctrl+enter",
+				KeyOptions {
+					when: nsh_core::keymap::When::Always,
+					..Default::default()
+				},
+				move |_| {
+					if press_ctrl.composer_focused.get_untracked()
+						&& !press_ctrl.show_settings.get_untracked()
+					{
+						press_ctrl.send();
+					}
+				},
+			);
 		});
 	}
 	view()
@@ -126,8 +154,16 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 							input()
 								.test_id("message-input")
 								.flex_1()
+								.multiline(true)
 								.value(move || ctrl.input_text.get())
 								.placeholder("エージェントに依頼する…")
+								.submit_behavior({
+									let ctrl = ctrl.clone();
+									move || match ctrl.send_key.get() {
+										SendKey::Enter => SubmitBehavior::Submit,
+										SendKey::CtrlEnter => SubmitBehavior::Newline,
+									}
+								})
 								.on_change({
 									let ctrl = ctrl.clone();
 									move |value: &str| ctrl.input_text.set(value.to_string())
@@ -135,6 +171,14 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 								.on_submit({
 									let ctrl = ctrl.clone();
 									move |_: &str| ctrl.send()
+								})
+								.on_focus({
+									let ctrl = ctrl.clone();
+									move || ctrl.composer_focused.set(true)
+								})
+								.on_blur({
+									let ctrl = ctrl.clone();
+									move || ctrl.composer_focused.set(false)
 								}),
 						)
 						.child(dynamic({
@@ -348,29 +392,32 @@ fn model_selector_width(label: &str) -> f32 {
 }
 
 fn selector_label(ctrl: &Controller) -> String {
-	let provider = ctrl.selected_provider.get();
 	let model = ctrl.selected_model.get();
-	match provider {
-		Some(provider) if !model.is_empty() => format!("{provider} / {model}"),
+	match ctrl.selected_provider.get() {
+		Some(provider) if !model.is_empty() => {
+			format!("{} / {model}", genai_provider::adapter_label_from_key(&provider))
+		}
 		_ => "モデルを選択".to_string(),
 	}
 }
 
-/// The composer's model selector: a grouped dropdown over every registered
-/// provider's models (provider name as the group header), shown next to the
-/// message input. Empty (not rendered) when no provider has models.
+/// The composer's model selector: a grouped dropdown over every enabled
+/// genai provider's loaded models (provider name as the group header), shown
+/// next to the message input. Empty (not rendered) when no provider has
+/// models.
 fn model_selector(ctrl: &Controller) -> AnyElement {
 	let ctrl = ctrl.clone();
-	let profiles = ctrl.profiles.get();
+	let providers = ctrl.enabled_provider_models();
 	let mut items = Vec::new();
 	let mut options_width: f32 = 0.0;
-	for profile in &profiles {
-		options_width = options_width.max(text_width(&profile.name, 11.0) + 32.0);
-		for model in &profile.models {
+	for (kind, models) in &providers {
+		let label = kind.as_str();
+		let key = kind.as_lower_str();
+		options_width = options_width.max(text_width(label, 11.0) + 32.0);
+		for model in models {
 			options_width = options_width.max(text_width(model, 12.0) + 40.0);
 			items.push(
-				SelectItem::new(model_key(&profile.name, model), model.clone())
-					.group(profile.name.clone()),
+				SelectItem::new(model_key(key, model), model.clone()).group(label.to_string()),
 			);
 		}
 	}
@@ -393,6 +440,15 @@ fn model_selector(ctrl: &Controller) -> AnyElement {
 			}
 		})
 		.accessibility_label("モデル")
+		.searchable(true)
+		.search_placeholder("モデルを検索")
+		.search_accessibility_label("モデルを検索")
+		.search_test_id("chat-model-search")
+		.empty(
+			text("一致するモデルがありません")
+				.text_size(px(12.0))
+				.text_color(move || theme().muted_foreground),
+		)
 		.trigger(
 			view()
 				.test_id("chat-model-trigger")
@@ -438,7 +494,7 @@ fn model_selector(ctrl: &Controller) -> AnyElement {
 			if let Some(value) = value
 				&& let Some((provider, model)) = value.split_once(MODEL_KEY_SEPARATOR)
 			{
-				change_ctrl.select_provider_model(provider.to_string(), model.to_string());
+				change_ctrl.select_provider_model(provider, model.to_string());
 			}
 		})
 		.w(move || px(model_selector_width(&selector_label(&width_ctrl))))
@@ -529,5 +585,26 @@ fn render_message(message: ProviderMessage) -> AnyElement {
 				.child(text(format!("ツール結果: {}", truncate(&content, 400))).text_size(px(12.0)))
 				.into_element()
 		}
+		ProviderMessage::Summary { content } => view()
+			.w_full()
+			.flex_col()
+			.gap_2()
+			.rounded_md()
+			.border_1()
+			.border_color(move || theme().border)
+			.bg(move || theme().muted)
+			.p_3()
+			.child(icon_label(Tabler::Fold, "会話の要約", move || {
+				theme().muted_foreground
+			}))
+			.child(
+				view().w_full().child(
+					text_view()
+						.markdown(content)
+						.options(MarkdownOptions::default())
+						.w_full(),
+				),
+			)
+			.into_element(),
 	}
 }

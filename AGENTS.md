@@ -5,14 +5,21 @@
 **fhrk-78/harness** は、AI コーディングエージェントと対話し、ファイル変更やコマンド実行を**提案 → 承認 → 適用**の流れで確認しながら進めるデスクトップ GUI アプリです。
 
 - 技術構成: Rust + [NSH](https://nsh.dev) 0.10.0。UI は Rust 優先（`src/ui/`）。対応はまず **Windows のみ**（MVP）
-- プロバイダ非依存: OpenAI 互換 Chat Completions / Responses API と、テスト用の Mock プロバイダ（ヘッドレス E2E のみ）
+- プロバイダー管理: [genai](https://github.com/jeremychone/rust-genai) crate（0.7）の `AdapterKind` をそのまま使う。設定「プロバイダー」タブに genai のプロバイダー一覧を表示し、オン/オフと API キー上書きを `settings.json` の `provider_enabled` / `provider_api_keys` に保存する。API キーは既定で genai 標準の環境変数（`OPENAI_API_KEY` 等）を使い、上書きキーがあれば優先する。独自のプリセット・プロファイル登録・`providers.json`・独自 HTTP 実装は持たない
+- genai 連携: `src/agent/genai_provider.rs` が `AdapterKind` キー変換、API キー上書き用の AuthResolver、モデル一覧（`all_model_names`）、`GenaiProvider` のストリーミングチャット/ツール呼び出し、補助モデル用の `complete_text` を担当する。オフのプロバイダーはモデル選択肢・補助モデル・送信から除外される
+- モデルの絞り込み: チャットのモデル選択・設定のミニモデル選択・選択中プロバイダーカード内のモデル一覧を文字入力で部分一致絞り込みできる。プロバイダー一覧も「プロバイダー」タブの検索欄（`provider-search-input`）で表示名・アダプターキー・環境変数名から絞り込める
 - スキル: `~/.agents/skills` とワークスペースの `.agents/skills` のカタログを毎ターン読み込み、`read_skill` で本文・同梱ファイルを読み込める
 - システムプロンプト: 基本セグメント（デフォルトはオン/オフ可）+ 設定の「システムプロンプト」タブで追加したタイトル・内容付きセグメント + `AGENTS.md` + スキルカタログを連結する。設定は `system_prompt.json` に保存
 - コンテキスト使用量: 右サイドパネル下部に推定トークン数（システムプロンプト + ツール定義 + 会話履歴）と 128k 基準の割合を表示
-- Action / Chat モード: 入力欄・送信ボタンの下の段（承認ポリシーの左隣）で切替。Action はツールカタログ付き、Chat はツールなしの通常チャット（選択はセッションごとに保存）
+- コンテキスト圧縮: 右ペイン下部の「圧縮」ボタンで古い会話を現在のチャットモデル（Chat モード・ツールなし）で要約し、直近の数メッセージを残して `Summary` メッセージに置き換える。設定の「全般」タブの自動圧縮（既定オン、`settings.json` の `auto_compact`）は推定使用率 80% 以上でターン終了後に自動実行
+- Action / Chat モード: 入力欄・送信ボタンの下の段（承認ポリシーの左隣）で切替。Action はツールカタログ付き、Chat はツールなしの通常チャット（選択はセッションごとに保存）。入力欄は複数行で Shift+Enter 改行、設定の「全般」タブで Enter 送信（既定）と Enter+Ctrl 送信を切替（`settings.json` の `send_key`）
 - セッションタイトル: 設定の「全般」タブでタイトル生成用のミニモデルを指定でき、最初のユーザーメッセージ送信時にバックグラウンド生成してサイドバーのタイトルを更新（未設定・失敗時は先頭メッセージから生成）
 - 承認ポリシー: `手動承認`（既定）・`自動判断`・`フルアクセス` をセッションごとに切替。`自動判断` は設定の「全般」タブの承認判定モデルがリスクを判定し、低リスクのみ自動承認（中・高リスクや失敗・未設定時は手動確認）、`フルアクセス` は全提案を即時承認
+- テーマ: 設定の「全般」タブで `システム` / `ライト` / `ダーク` を切替（既定はシステム、`settings.json` の `theme_mode`）。`nsh_core::element::set_color_scheme` を呼び NSH のライト/ダークテーマトークンを即時切替する
+- 情報タブ: 設定の「情報」タブにアプリ名 `fhrk-78/harness`・バージョン（`env!("CARGO_PKG_VERSION")`）・作者「春原はぴ」・ウェブサイト `https://hapichan.dev`・リポジトリ `https://github.com/fhrk-78/harness` を表示し、URL は `link` コンポーネントと `nsh.json` の `openUrl` capability で外部ブラウザに開く
+- セッション削除: サイドバーのゴミ箱ボタンから確認ダイアログを経て削除。アクティブ削除時は残っているセッションへ切替、最後なら空状態にする
 - 正式名称は **fhrk-78/harness**。`/` を含められない技術名・パッケージ名は **fhrk78-harness**（`Cargo.toml` package name、`nsh.json` `"name"`、native module `fhrk78-harness/native`）
+- バージョン形式は`(西暦-2000).(alpha|beta|)-(番号)`であり、互換性を求める場合は`(西暦-2000).(alphaなら0, betaなら1, releaseなら2).(番号)`を使う。
 
 ## 必ず読むドキュメント（作業前に該当するものを読むこと）
 
@@ -22,7 +29,7 @@
 |---|---|
 | 全体像・機能・使い方・制限・ロードマップ | `docs/overview.md` |
 | モジュール配置・依存の向き・非同期と owner・セッション・ブランディング | `docs/architecture.md` |
-| プロバイダ登録/編集/削除、モデル切替・自動取得、Chat Completions / Responses API 仕様、セッションタイトル生成モデル、承認ポリシー・判定モデル、システムプロンプトのセグメント、環境変数、ダイアログ実装 | `docs/providers.md` |
+| プロバイダー管理（genai）、オン/オフ、API キー上書き、モデル取得・切替、セッションタイトル生成モデル、承認ポリシー・判定モデル、システムプロンプトのセグメント、環境変数、ダイアログ実装 | `docs/providers.md` |
 | 編集ポリシー（提案→承認→適用）の詳細、ツール語彙、パス安全性、スキル（`.agents/skills`）、コマンド実行・停止時の挙動 | `docs/tools-and-safety.md` |
 | UI レイアウト、コンポーザー、モーダル、アイコン（`nsh-icon-tabler`） | `docs/ui.md` |
 | テストの追加・変更、Mock プロバイダ、test_id 一覧、テスト環境の注意 | `docs/testing.md` |

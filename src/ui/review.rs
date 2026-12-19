@@ -263,16 +263,64 @@ fn context_footer(ctrl: &Controller) -> impl IntoElement + use<> {
 										move || theme().muted_foreground,
 									))
 									.child(
-										text(format!("{percent}%"))
-											.text_size(px(12.0))
-											.font_weight(FontWeight::SEMIBOLD)
-											.text_color(move || {
-												if danger {
-													theme().destructive
-												} else {
-													theme().card_foreground
+										view()
+											.flex_row()
+											.items_center()
+											.gap_2()
+											.child(
+												text(format!("{percent}%"))
+													.text_size(px(12.0))
+													.font_weight(FontWeight::SEMIBOLD)
+													.text_color(move || {
+														if danger {
+															theme().destructive
+														} else {
+															theme().card_foreground
+														}
+													}),
+											)
+											.child(dynamic({
+												let ctrl = ctrl.clone();
+												move || {
+													let label_ctrl = ctrl.clone();
+													let press_ctrl = ctrl.clone();
+													button()
+														.test_id("compact-context")
+														.px_2()
+														.py_1()
+														.rounded_md()
+														.border_1()
+														.border_color(move || theme().border)
+														.bg(move || theme().card)
+														.on_press(move || press_ctrl.compact_context())
+														.child(
+															view()
+																.flex_row()
+																.items_center()
+																.gap_2()
+																.text_color(move || {
+																	if label_ctrl.compacting.get() {
+																		theme().muted_foreground
+																	} else {
+																		theme().card_foreground
+																	}
+																})
+																.child(
+																	icon(Tabler::Fold).size(px(14.0)),
+																)
+																.child(
+																	text(move || {
+																		if label_ctrl.compacting.get() {
+																			"圧縮中…".to_string()
+																		} else {
+																			"圧縮".to_string()
+																		}
+																	})
+																	.text_size(px(12.0)),
+																),
+														)
 												}
-											}),
+											})),
 									),
 							)
 							.child(

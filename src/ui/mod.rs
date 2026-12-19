@@ -1,10 +1,10 @@
 //! The app's UI: the controller (state and actions) and the views drawn
-//! from it, split by region: sidebar, chat, review pane and registration
+//! from it, split by region: sidebar, chat, review pane and settings
 //! dialog, with small shared helpers in `widgets`.
 
 mod chat;
 pub(crate) mod controller;
-mod register_dialog;
+mod providers_panel;
 mod review;
 mod settings_dialog;
 mod sidebar;
@@ -15,8 +15,7 @@ use nsh_core::prelude::*;
 
 pub(crate) use controller::Controller;
 
-/// The app's content: sidebar, chat column, review pane and the provider
-/// registration dialog.
+/// The app's content: sidebar, chat column, review pane and dialogs.
 pub(crate) fn shell(ctrl: &Controller) -> impl IntoElement + use<> {
 	view()
 		.relative()
@@ -28,8 +27,7 @@ pub(crate) fn shell(ctrl: &Controller) -> impl IntoElement + use<> {
 		.child(sidebar::sidebar(ctrl))
 		.child(main_pane(ctrl))
 		.child(settings_dialog::settings_dialog(ctrl))
-		.child(register_dialog::register_dialog(ctrl))
-		.child(register_dialog::confirm_delete_dialog(ctrl))
+		.child(sidebar::confirm_delete_session_dialog(ctrl))
 }
 
 /// The middle column (chat) and the right review pane.

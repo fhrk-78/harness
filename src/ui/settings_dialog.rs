@@ -1,13 +1,13 @@
-//! The settings dialog: tabs for "全般" (empty for now), "プロバイダー"
-//! (provider profiles, model switching and registration) and
-//! "システムプロンプト" (user-added prompt segments).
+//! The settings dialog: tabs for "全般", "プロバイダー" (genai provider
+//! catalog, on/off and API-key overrides), "システムプロンプト" (user-added
+//! prompt segments) and "情報" (app version, author and repository links).
 
-use nsh_base::{SelectEntry, SelectGroup, SelectItem, button, input, select, theme};
+use nsh_base::{SelectEntry, SelectGroup, SelectItem, button, input, link, select, theme};
 use nsh_core::prelude::*;
 use nsh_icon_tabler::{Icon, Tabler, icon, labeled_icon};
 
-use crate::providers;
-use crate::settings::ModelChoice;
+use crate::agent::genai_provider;
+use crate::settings::{ModelChoice, SendKey, ThemeMode};
 use crate::system_prompt;
 
 use super::controller::{Controller, SettingsTab};
@@ -122,12 +122,23 @@ pub(super) fn settings_dialog(ctrl: &Controller) -> impl IntoElement {
 								"settings-tab-system-prompt",
 								Tabler::Message2,
 								"システムプロンプト",
+							))
+							.child(tab_button(
+								&ctrl,
+								SettingsTab::About,
+								"settings-tab-about",
+								Tabler::InfoCircle,
+								"情報",
 							)),
 					)
 					// Tab content
 					.child(
 						view().flex_1().min_h_0().w_full().child(
-							scroll().flex_1().w_full().child(
+							scroll()
+								.test_id("settings-content")
+								.flex_1()
+								.w_full()
+								.child(
 								view()
 									.flex_col()
 									.gap_3()
@@ -151,7 +162,7 @@ pub(super) fn settings_dialog(ctrl: &Controller) -> impl IntoElement {
 										},
 										{
 											let ctrl = ctrl.clone();
-											move || providers_panel(&ctrl)
+											move || super::providers_panel::providers_panel(&ctrl)
 										},
 									))
 									.child(when(
@@ -165,6 +176,13 @@ pub(super) fn settings_dialog(ctrl: &Controller) -> impl IntoElement {
 											let ctrl = ctrl.clone();
 											move || system_prompt_panel(&ctrl)
 										},
+									))
+									.child(when(
+										{
+											let ctrl = ctrl.clone();
+											move || ctrl.settings_tab.get() == SettingsTab::About
+										},
+										move || about_panel(),
 									)),
 							),
 						),
@@ -174,13 +192,115 @@ pub(super) fn settings_dialog(ctrl: &Controller) -> impl IntoElement {
 	)
 }
 
-/// The "全般" tab: the mini models used for session titles and Auto approval
-/// risk judgement.
+/// The "情報" tab: application name and version, author, website and source
+/// repository links.
+fn about_panel() -> impl IntoElement + use<> {
+	view()
+		.flex_col()
+		.gap_3()
+		.child(label(Tabler::InfoCircle, "アプリ情報"))
+		.child(
+			view()
+				.flex_col()
+				.gap_3()
+				.p_3()
+				.rounded_md()
+				.border_1()
+				.border_color(move || theme().border)
+				.bg(move || theme().card)
+				.child(about_row(
+					"アプリ名",
+					view()
+						.test_id("about-app-name")
+						.child(
+							text("fhrk-78/harness")
+								.text_size(px(13.0))
+								.font_weight(FontWeight::SEMIBOLD)
+								.text_color(move || theme().card_foreground),
+						)
+						.into_element(),
+				))
+				.child(about_row(
+					"バージョン",
+					view()
+						.test_id("about-version")
+						.child(
+							text(env!("CARGO_PKG_VERSION"))
+								.text_size(px(13.0))
+								.text_color(move || theme().card_foreground),
+						)
+						.into_element(),
+				))
+				.child(about_row(
+					"作者",
+					view()
+						.test_id("about-author")
+						.child(
+							text("春原はぴ")
+								.text_size(px(13.0))
+								.text_color(move || theme().card_foreground),
+						)
+						.into_element(),
+				))
+				.child(about_row(
+					"ウェブサイト",
+					about_link("about-author-url", "https://hapichan.dev"),
+				))
+				.child(about_row(
+					"リポジトリ",
+					about_link(
+						"about-repository-link",
+						"https://github.com/fhrk-78/harness",
+					),
+				)),
+		)
+}
+
+fn about_row(title: &str, value: impl IntoElement) -> impl IntoElement {
+	view()
+		.flex_row()
+		.items_center()
+		.gap_3()
+		.child(
+			text(title.to_string())
+				.w(px(96.0))
+				.text_size(px(12.0))
+				.text_color(move || theme().muted_foreground),
+		)
+		.child(view().flex_1().min_w_0().child(value))
+}
+
+fn about_link(test_id: &str, href: &'static str) -> impl IntoElement {
+	link()
+		.test_id(test_id)
+		.href(href)
+		.text_color(move || theme().primary)
+		.child(text(href).text_size(px(12.0)))
+}
+
+/// The "全般" tab: the appearance, send key, mini models used for session
+/// titles and Auto approval risk judgement, and automatic context
+/// compression.
 fn general_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 	let ctrl = ctrl.clone();
 	view()
 		.flex_col()
 		.gap_3()
+		.child(
+			view()
+				.flex_col()
+				.gap_2()
+				.child(label(Tabler::SunMoon, "テーマ"))
+				.child(
+					text("アプリの外観を選択します。システムは OS のライト/ダーク設定に従います。")
+						.text_size(px(12.0))
+						.text_color(move || theme().muted_foreground),
+				)
+				.child(dynamic({
+					let ctrl = ctrl.clone();
+					move || theme_select(&ctrl)
+				})),
+		)
 		.child(
 			view()
 				.flex_col()
@@ -209,6 +329,42 @@ fn general_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 				.child(dynamic({
 					let ctrl = ctrl.clone();
 					move || helper_model_select(&ctrl, HelperModelKind::Judge)
+				})),
+		)
+		.child(
+			view()
+				.flex_col()
+				.gap_2()
+				.child(label(Tabler::Keyboard, "送信キー"))
+				.child(
+					text("メッセージを送信するキーを選択します。どちらの設定でも Shift+Enter で改行できます。")
+						.text_size(px(12.0))
+						.text_color(move || theme().muted_foreground),
+				)
+				.child(dynamic({
+					let ctrl = ctrl.clone();
+					move || send_key_select(&ctrl)
+				})),
+		)
+		.child(
+			view()
+				.flex_col()
+				.gap_2()
+				.child(label(Tabler::Fold, "自動圧縮"))
+				.child(
+					text("コンテキスト使用量が80%以上になったとき、ターン終了後に古い会話を自動で要約します。")
+						.text_size(px(12.0))
+						.text_color(move || theme().muted_foreground),
+				)
+				.child(dynamic({
+					let ctrl = ctrl.clone();
+					move || {
+						let enabled = ctrl.auto_compact.get();
+						let press_ctrl = ctrl.clone();
+						segment_toggle_button("toggle-auto-compact", enabled, move || {
+							press_ctrl.select_auto_compact(!press_ctrl.auto_compact.get_untracked());
+						})
+					}
 				})),
 		)
 }
@@ -263,6 +419,120 @@ impl HelperModelKind {
 	}
 }
 
+/// The appearance dropdown: system, light or dark.
+fn theme_select(ctrl: &Controller) -> AnyElement {
+	let items: Vec<SelectItem> = ThemeMode::ALL
+		.iter()
+		.map(|mode| SelectItem::new(mode.key(), mode.label()))
+		.collect();
+	let value_ctrl = ctrl.clone();
+	let trigger_ctrl = ctrl.clone();
+	let change_ctrl = ctrl.clone();
+	select()
+		.test_id("theme-select")
+		.items(items)
+		.value(move || Some(SharedString::from(value_ctrl.theme_mode.get().key())))
+		.accessibility_label("テーマ")
+		.trigger(
+			view()
+				.test_id("theme-trigger")
+				.w_full()
+				.flex_row()
+				.items_center()
+				.gap_2()
+				.px_3()
+				.py_2()
+				.rounded_md()
+				.border_1()
+				.border_color(move || theme().border)
+				.bg(move || theme().card)
+				.text_color(move || theme().foreground)
+				.child(icon(Tabler::SunMoon).size(px(14.0)))
+				.child(
+					text(move || trigger_ctrl.theme_mode.get().label())
+						.text_size(px(12.0))
+						.number_of_lines(1),
+				)
+				.child(icon(Tabler::ChevronDown).size(px(14.0))),
+		)
+		.render_item(|entry: &SelectEntry| text(entry.title.clone()))
+		.popup_style(|style| {
+			style
+				.bg(move || theme().popover)
+				.text_color(move || theme().popover_foreground)
+				.border_1()
+				.border_color(move || theme().border)
+				.rounded_md()
+				.p_1()
+		})
+		.on_change(move |value: &Option<SharedString>| {
+			if let Some(value) = value
+				&& let Some(mode) = ThemeMode::from_key(value)
+			{
+				change_ctrl.select_theme_mode(mode);
+			}
+		})
+		.w_full()
+		.into_element()
+}
+
+/// The send-key dropdown: Enter sends or Ctrl+Enter sends.
+fn send_key_select(ctrl: &Controller) -> AnyElement {
+	let items: Vec<SelectItem> = SendKey::ALL
+		.iter()
+		.map(|send_key| SelectItem::new(send_key.key(), send_key.label()))
+		.collect();
+	let value_ctrl = ctrl.clone();
+	let trigger_ctrl = ctrl.clone();
+	let change_ctrl = ctrl.clone();
+	select()
+		.test_id("send-key-select")
+		.items(items)
+		.value(move || Some(SharedString::from(value_ctrl.send_key.get().key())))
+		.accessibility_label("送信キー")
+		.trigger(
+			view()
+				.test_id("send-key-trigger")
+				.w_full()
+				.flex_row()
+				.items_center()
+				.gap_2()
+				.px_3()
+				.py_2()
+				.rounded_md()
+				.border_1()
+				.border_color(move || theme().border)
+				.bg(move || theme().card)
+				.text_color(move || theme().foreground)
+				.child(icon(Tabler::Keyboard).size(px(14.0)))
+				.child(
+					text(move || trigger_ctrl.send_key.get().label())
+						.text_size(px(12.0))
+						.number_of_lines(1),
+				)
+				.child(icon(Tabler::ChevronDown).size(px(14.0))),
+		)
+		.render_item(|entry: &SelectEntry| text(entry.title.clone()))
+		.popup_style(|style| {
+			style
+				.bg(move || theme().popover)
+				.text_color(move || theme().popover_foreground)
+				.border_1()
+				.border_color(move || theme().border)
+				.rounded_md()
+				.p_1()
+		})
+		.on_change(move |value: &Option<SharedString>| {
+			if let Some(value) = value
+				&& let Some(send_key) = SendKey::from_key(value)
+			{
+				change_ctrl.select_send_key(send_key);
+			}
+		})
+		.w_full()
+		.into_element()
+}
+
 const HELPER_MODEL_SEPARATOR: char = '\u{1f}';
 
 fn helper_model_key(provider: &str, model: &str) -> String {
@@ -270,14 +540,20 @@ fn helper_model_key(provider: &str, model: &str) -> String {
 }
 
 fn helper_model_select(ctrl: &Controller, kind: HelperModelKind) -> AnyElement {
-	let profiles = ctrl.profiles.get();
-	let selected = kind.selected(ctrl);
+	let providers = ctrl.enabled_provider_models();
+	let selected = kind.selected(ctrl).filter(|choice| {
+		providers.iter().any(|(adapter, models)| {
+			adapter.as_lower_str() == choice.provider
+				&& models.iter().any(|model| model == &choice.model)
+		})
+	});
 	let mut items = vec![SelectItem::new("", kind.unset_label())];
-	for profile in &profiles {
-		for model in &profile.models {
+	for (adapter, models) in &providers {
+		let key = adapter.as_lower_str();
+		let group = adapter.as_str().to_string();
+		for model in models {
 			items.push(
-				SelectItem::new(helper_model_key(&profile.name, model), model.clone())
-					.group(profile.name.clone()),
+				SelectItem::new(helper_model_key(key, model), model.clone()).group(group.clone()),
 			);
 		}
 	}
@@ -287,7 +563,13 @@ fn helper_model_select(ctrl: &Controller, kind: HelperModelKind) -> AnyElement {
 		.unwrap_or_else(|| SharedString::from(""));
 	let label = selected
 		.as_ref()
-		.map(|choice| format!("{} / {}", choice.provider, choice.model))
+		.map(|choice| {
+			format!(
+				"{} / {}",
+				genai_provider::adapter_label_from_key(&choice.provider),
+				choice.model
+			)
+		})
 		.unwrap_or_else(|| kind.unset_label().to_string());
 	let change_ctrl = ctrl.clone();
 	let prefix = kind.test_prefix();
@@ -297,6 +579,15 @@ fn helper_model_select(ctrl: &Controller, kind: HelperModelKind) -> AnyElement {
 		.items(items)
 		.value(move || Some(selected_value.clone()))
 		.accessibility_label(kind.accessibility_label())
+		.searchable(true)
+		.search_placeholder("モデルを検索")
+		.search_accessibility_label(kind.accessibility_label())
+		.search_test_id(format!("{prefix}-search"))
+		.empty(
+			text("一致するモデルがありません")
+				.text_size(px(12.0))
+				.text_color(move || theme().muted_foreground),
+		)
 		.trigger(
 			view()
 				.test_id(&format!("{prefix}-trigger"))
@@ -353,8 +644,8 @@ fn helper_model_select(ctrl: &Controller, kind: HelperModelKind) -> AnyElement {
 		.into_element()
 }
 
-/// An on/off button for a system prompt segment.
-fn segment_toggle_button<T: Fn() + 'static>(
+/// An on/off button for a system prompt segment or provider.
+pub(super) fn segment_toggle_button<T: Fn() + 'static>(
 	test_id: &str,
 	enabled: bool,
 	on_press: T,
@@ -634,212 +925,6 @@ fn system_prompt_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 					);
 				}
 				column
-			}
-		}))
-}
-
-/// The "プロバイダー" tab: provider profiles, the selected provider's
-/// summary and models, and the register button.
-fn providers_panel(ctrl: &Controller) -> impl IntoElement + use<> {
-	let ctrl = ctrl.clone();
-	view()
-		.flex_col()
-		.gap_3()
-		.child(
-			view()
-				.flex_col()
-				.gap_2()
-				.child(label(Tabler::Plug, "プロバイダ"))
-				.child(dynamic({
-					let ctrl = ctrl.clone();
-					move || {
-						let profiles = ctrl.profiles.get();
-						let mut column = view().flex_col().gap_2();
-						// The Mock provider exists only in headless tests.
-						if ctrl.mock_available {
-							column = column.child(provider_button(
-								&ctrl,
-								None,
-								providers::MOCK_NAME,
-								"provider-mock",
-							));
-						}
-						for (index, profile) in profiles.iter().enumerate() {
-							let edit_ctrl = ctrl.clone();
-							let edit_name = profile.name.clone();
-							column = column.child(
-								view()
-									.flex_row()
-									.items_center()
-									.gap_2()
-									.child(view().flex_1().child(provider_button(
-										&ctrl,
-										Some(profile.name.clone()),
-										&profile.name,
-										&format!("provider-profile-{index}"),
-									)))
-									.child(
-										button()
-											.test_id(&format!("edit-provider-{index}"))
-											.px_2()
-											.py_2()
-											.rounded_md()
-											.border_1()
-											.border_color(move || theme().border)
-											.bg(move || theme().card)
-											.on_press(move || edit_ctrl.open_edit(&edit_name))
-											.child(
-												labeled_icon(Tabler::Pencil, "編集")
-													.size(px(14.0))
-													.text_color(move || theme().muted_foreground),
-											),
-									),
-							);
-						}
-						column
-					}
-				}))
-				.child(dynamic({
-					let ctrl = ctrl.clone();
-					move || {
-						let profile = ctrl.selected_provider.get().and_then(|name| {
-							ctrl.profiles.get().into_iter().find(|p| p.name == name)
-						});
-						let summary = match profile {
-							Some(profile) => format!(
-								"{} / {}\n{} · {}",
-								profile.name,
-								ctrl.selected_model.get(),
-								profile.base_url,
-								profile.api.label()
-							),
-							None if ctrl.mock_available => {
-								"テスト・デモ用の応答を返します".to_string()
-							}
-							None => "プロバイダが選択されていません。「プロバイダを登録」から追加してください。"
-								.to_string(),
-						};
-						text(summary)
-							.text_size(px(12.0))
-							.text_color(move || theme().muted_foreground)
-					}
-				}))
-				.child(dynamic({
-					let ctrl = ctrl.clone();
-					move || {
-						let models = ctrl
-							.selected_provider
-							.get()
-							.and_then(|name| {
-								ctrl.profiles.get().into_iter().find(|p| p.name == name)
-							})
-							.map(|p| p.models)
-							.unwrap_or_default();
-						let mut column = view().flex_col().gap_2();
-						if models.is_empty() {
-							return column;
-						}
-						let selected_model = ctrl.selected_model.get();
-						column = column.child(label(Tabler::Cpu, "モデル"));
-						for (index, model) in models.into_iter().enumerate() {
-							let active = model == selected_model;
-							let model_ctrl = ctrl.clone();
-							let pressed_model = model.clone();
-							column = column.child(
-								button()
-									.test_id(&format!("model-{index}"))
-									.w_full()
-									.flex_row()
-									.items_center()
-									.gap_2()
-									.px_3()
-									.py_2()
-									.rounded_md()
-									.border_1()
-									.border_color(move || theme().border)
-									.bg(move || {
-										if active {
-											theme().primary
-										} else {
-											theme().card
-										}
-									})
-									.on_press(move || {
-										model_ctrl.select_model(pressed_model.clone())
-									})
-									.child(text(model).text_size(px(12.0)).text_color(move || {
-										if active {
-											theme().primary_foreground
-										} else {
-											theme().foreground
-										}
-									})),
-							);
-						}
-						column
-					}
-				})),
-		)
-		.child(
-			button()
-				.test_id("open-register-dialog")
-				.w_full()
-				.px_3()
-				.py_2()
-				.rounded_md()
-				.border_1()
-				.border_color(move || theme().border)
-				.bg(move || theme().card)
-				.on_press({
-					let ctrl = ctrl.clone();
-					move || ctrl.open_register()
-				})
-				.child(icon_label(
-					Tabler::Plus,
-					"プロバイダを登録",
-					move || theme().foreground,
-				)),
-		)
-}
-
-fn provider_button(
-	ctrl: &Controller,
-	name: Option<String>,
-	label: &str,
-	test_id: &str,
-) -> impl IntoElement {
-	let ctrl = ctrl.clone();
-	let selection_for_bg = name.clone();
-	let selection_for_color = name.clone();
-	let glyph = if name.is_some() {
-		Tabler::Api
-	} else {
-		Tabler::Flask
-	};
-	button()
-		.test_id(test_id)
-		.w_full()
-		.px_3()
-		.py_2()
-		.rounded_md()
-		.border_1()
-		.border_color(move || theme().border)
-		.bg(move || {
-			if ctrl.selected_provider.get() == selection_for_bg {
-				theme().primary
-			} else {
-				theme().card
-			}
-		})
-		.on_press({
-			let ctrl = ctrl.clone();
-			move || ctrl.select_provider(name.clone())
-		})
-		.child(icon_label(glyph, label, move || {
-			if ctrl.selected_provider.get() == selection_for_color {
-				theme().primary_foreground
-			} else {
-				theme().foreground
 			}
 		}))
 }

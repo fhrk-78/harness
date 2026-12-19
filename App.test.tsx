@@ -136,9 +136,9 @@ test("settings dialog opens from the bottom of the sidebar with tabs", async () 
   if (settingsButton) {
     expect(settingsButton.y).toBeGreaterThan(WINDOW.height - 120);
   }
-  // Provider settings are no longer in the sidebar itself, and the old
-  // "状態" section is gone.
-  expect(app.shows("id:provider-mock")).toBe(false);
+  // Provider settings are not in the sidebar itself, and the old "状態"
+  // section is gone.
+  expect(app.shows("id:provider-openai")).toBe(false);
   expect(app.texts()).not.toContain("状態");
   expect(app.texts()).not.toContain("待機中");
 
@@ -147,11 +147,12 @@ test("settings dialog opens from the bottom of the sidebar with tabs", async () 
   // The general tab is shown first and holds the title-model setting.
   await app.waitFor("id:title-model-select");
   expect(app.texts()).toContain("セッションタイトル");
-  expect(app.shows("id:provider-mock")).toBe(false);
+  expect(app.shows("id:provider-openai")).toBe(false);
 
   await app.press("id:settings-tab-providers");
-  await app.waitFor("id:provider-mock");
-  expect(app.shows("id:open-register-dialog")).toBe(true);
+  await app.waitFor("id:provider-openai");
+  await app.waitFor("id:provider-key-input-openai");
+  await app.waitFor("id:toggle-provider-openai");
   expect(app.shows("id:title-model-select")).toBe(false);
 
   await app.press("id:settings-tab-general");
@@ -159,6 +160,34 @@ test("settings dialog opens from the bottom of the sidebar with tabs", async () 
 
   await app.press("id:close-settings-dialog");
   await app.waitUntil(() => !app.shows("id:settings-dialog"));
+});
+
+test("shows app info and opens author and repository links", async () => {
+  const app = await open(".", WINDOW);
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-about");
+  await app.waitFor("id:about-version");
+  expect(app.texts()).toContain("アプリ情報");
+  expect(app.texts()).toContain("fhrk-78/harness");
+  // The version is the Cargo package version.
+  expect(app.texts().some((t) => /^\d+\.\d+\.\d+$/.test(t))).toBe(true);
+  expect(app.texts()).toContain("春原はぴ");
+  expect(app.texts()).toContain("https://hapichan.dev");
+  expect(app.texts()).toContain("https://github.com/fhrk-78/harness");
+  expect(app.shows("id:title-model-select")).toBe(false);
+
+  await app.press("id:about-author-url");
+  await app.press("id:about-repository-link");
+  const opened = app.openedUrls();
+  expect(opened).toContain("https://hapichan.dev");
+  expect(opened).toContain("https://github.com/fhrk-78/harness");
+
+  // The about tab can be left and reopened.
+  await app.press("id:settings-tab-general");
+  await app.waitFor("id:title-model-select");
+  await app.press("id:settings-tab-about");
+  await app.waitFor("id:about-version");
 });
 
 test("manages titled system prompt segments and default toggles", async () => {
@@ -210,7 +239,7 @@ test("manages titled system prompt segments and default toggles", async () => {
   await app.press("id:toggle-default-segment-read-before-edit");
   await app.waitUntil(() => app.texts().filter((t) => t === "オフ").length === 1);
   await app.press("id:settings-tab-providers");
-  await app.waitFor("id:provider-mock");
+  await app.waitFor("id:provider-openai");
   await app.press("id:settings-tab-system-prompt");
   await app.waitFor("id:remove-system-prompt-segment-1");
 
@@ -243,151 +272,137 @@ test("manages titled system prompt segments and default toggles", async () => {
   ).toBe(true);
 });
 
-test("registers providers and switches models", async () => {
+test("manages genai providers and switches models", async () => {
   const app = await open(".", WINDOW);
-  expect(app.shows("id:provider-name-input")).toBe(false);
-
-  // Provider settings live in the settings dialog's "プロバイダー" tab.
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
   await app.press("id:settings-tab-providers");
-  await app.waitFor("id:provider-mock");
+  await app.waitFor("id:provider-openai");
+  await app.waitFor("id:provider-key-input-openai");
+  await app.waitFor("id:toggle-provider-openai");
 
-  // The registration form lives in a dialog that can be cancelled.
-  await app.press("id:open-register-dialog");
-  await app.waitFor("id:provider-name-input");
-  // The dialog panel is centered in the window.
-  const dialogLayout = app.layout("id:register-dialog");
-  expect(dialogLayout !== null).toBe(true);
-  if (dialogLayout) {
-    expect(Math.abs(dialogLayout.x + dialogLayout.width / 2 - WINDOW.width / 2)).toBeLessThan(4);
-    expect(Math.abs(dialogLayout.y + dialogLayout.height / 2 - WINDOW.height / 2)).toBeLessThan(4);
-  }
-  // Fetching models requires a base URL first.
-  expect(app.texts()).toContain("モデルを取得");
-  await app.press("id:fetch-models");
-  await app.waitFor("text:エラー: ベースURLを入力してください");
-  await app.press("id:cancel-register-provider");
-  await app.waitUntil(() => !app.shows("id:provider-name-input"));
-  expect(app.texts().some((t) => t.includes("Local Test"))).toBe(false);
-
-  // An incomplete form shows an error inside the dialog and keeps it open.
-  await app.press("id:open-register-dialog");
-  await app.waitFor("id:register-provider");
-  await app.press("id:register-provider");
-  await app.waitFor("text:エラー: プロバイダ名を入力してください");
-  expect(app.shows("id:provider-name-input")).toBe(true);
-
-  // Register the first provider with two models; the dialog closes.
-  await app.type("id:provider-name-input", "Local Test");
-  await app.type("id:provider-base-url-input", "http://127.0.0.1:11434/v1");
-  await app.type("id:provider-token-input", "test-token");
-  await app.type("id:provider-models-input", "model-a, model-b");
-  await app.press("id:api-responses");
-  await app.press("id:register-provider");
-  await app.waitFor("text:model-a");
-  await app.waitUntil(() => !app.shows("id:provider-name-input"));
-  expect(app.texts()).toContain("model-b");
-  await app.waitUntil(() => app.texts().some((t) => t.includes("Local Test / model-a")));
-  expect(app.texts().some((t) => t.includes("Responses API"))).toBe(true);
-
-  // Switch the model.
-  await app.press("id:model-1");
-  await app.waitUntil(() => app.texts().some((t) => t.includes("Local Test / model-b")));
-
-  // Register a second provider: it becomes selected with its first model.
-  await app.press("id:open-register-dialog");
-  await app.waitFor("id:provider-name-input");
-  await app.type("id:provider-name-input", "Other");
-  await app.type("id:provider-base-url-input", "https://api.example.com/v1");
-  await app.type("id:provider-models-input", "other-1, other-2");
-  await app.press("id:register-provider");
-  await app.waitFor("text:other-1");
-  await app.waitUntil(() => app.texts().some((t) => t.includes("Other / other-1")));
-
-  // Switching back keeps a model the profile offers if it still fits,
-  // otherwise falls back to its first model.
-  await app.press("id:provider-profile-0");
-  await app.waitUntil(() => app.texts().some((t) => t.includes("Local Test / model-a")));
-  await app.press("id:model-1");
-  await app.waitUntil(() => app.texts().some((t) => t.includes("Local Test / model-b")));
-
-  // Mock hides the model switcher; returning restores model-b.
-  await app.press("id:provider-mock");
-  await app.waitUntil(() => app.texts().some((t) => t.includes("テスト・デモ用の応答を返します")));
+  // All providers start off in headless tests; no models are shown yet.
   expect(app.shows("id:model-0")).toBe(false);
-  await app.press("id:provider-profile-0");
-  await app.waitUntil(() => app.texts().some((t) => t.includes("Local Test / model-b")));
 
-  // Editing the selected provider: the dialog is prefilled, can rename and
-  // switch the API flavor while keeping the selected model. Cancel changes
-  // nothing.
-  await app.press("id:edit-provider-0");
-  await app.waitFor("id:provider-name-input");
-  expect(app.value("id:provider-name-input")).toBe("Local Test");
-  expect(app.value("id:provider-base-url-input")).toBe("http://127.0.0.1:11434/v1");
-  expect(app.value("id:provider-models-input")).toBe("model-a, model-b");
-  expect(app.texts()).toContain("保存");
-  await app.press("id:cancel-register-provider");
-  await app.waitUntil(() => !app.shows("id:provider-name-input"));
-  expect(app.texts().some((t) => t.includes("Local Test / model-b"))).toBe(true);
+  // API key overrides accept the full value (the field is not remounted).
+  await app.type("id:provider-key-input-openai", "sk-test");
+  expect(app.value("id:provider-key-input-openai")).toBe("sk-test");
 
-  await app.press("id:edit-provider-0");
-  await app.waitFor("id:provider-name-input");
-  await app.clear("id:provider-name-input");
-  await app.type("id:provider-name-input", "Local Edited");
-  await app.press("id:api-chat-completions");
-  await app.press("id:register-provider");
-  await app.waitUntil(() => !app.shows("id:provider-name-input"));
-  await app.waitUntil(() => app.texts().some((t) => t.includes("Local Edited / model-b")));
-  expect(app.texts().some((t) => t.includes("Chat Completions"))).toBe(true);
+  // An API key override auto-enables the provider; selecting it loads its
+  // (headless) models and expands the model list inside the card.
+  await app.press("id:provider-openai");
+  await app.waitFor("id:provider-model-filter-input");
+  await app.waitFor("id:model-0");
+  expect(app.texts()).toContain("gpt-4o-mini");
+  expect(app.texts()).toContain("gpt-4o");
+  expect(app.texts()).toContain("o3-mini");
+  await app.press("id:model-1");
+  await app.press("id:close-settings-dialog");
+  await app.waitUntil(() => !app.shows("id:settings-dialog"));
+  await app.waitFor("id:chat-model-select");
+  expect(app.texts()).toContain("OpenAI / gpt-4o");
 
-  // Deleting asks for confirmation; cancelling returns to the edit dialog
-  // with its fields intact.
-  await app.press("id:edit-provider-0");
-  await app.waitFor("id:provider-name-input");
-  await app.press("id:delete-provider");
-  await app.waitFor("id:confirm-delete-dialog");
-  expect(app.texts().some((t) => t.includes("「Local Edited」を削除しますか？"))).toBe(true);
-  expect(app.shows("id:provider-name-input")).toBe(false);
-  await app.press("id:cancel-delete-provider");
-  await app.waitFor("id:provider-name-input");
-  expect(app.value("id:provider-name-input")).toBe("Local Edited");
+  // The key override, enabled state and selection survive reopening.
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-providers");
+  await app.waitFor("id:provider-openai");
+  expect(app.value("id:provider-key-input-openai")).toBe("sk-test");
+  await app.waitFor("id:provider-model-filter-input");
 
-  // Confirming deletes the selected provider and falls back to Mock.
-  await app.press("id:delete-provider");
-  await app.waitFor("id:confirm-delete-dialog");
-  await app.press("id:confirm-delete-provider");
-  await app.waitUntil(() => !app.shows("id:confirm-delete-dialog"));
-  await app.waitUntil(() => app.texts().some((t) => t.includes("テスト・デモ用の応答を返します")));
-  expect(app.texts().some((t) => t.includes("Local Edited"))).toBe(false);
-  expect(app.texts().some((t) => t.includes("Other"))).toBe(true);
-  expect(app.shows("id:provider-name-input")).toBe(false);
+  // Enable a second provider and switch from the chat model selector.
+  await app.press("id:toggle-provider-openai_resp");
+  await app.press("id:close-settings-dialog");
+  await app.waitUntil(() => !app.shows("id:settings-dialog"));
+  await app.press("id:chat-model-trigger");
+  await app.waitFor("text:gpt-5-mini");
+  await app.press("text:gpt-5-mini");
+  await app.waitUntil(() => app.texts().some((t) => t === "OpenAIResp / gpt-5-mini"));
+});
+
+test("lists genai providers with environment hints", async () => {
+  const app = await open(".", WINDOW);
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-providers");
+  await app.waitFor("id:provider-openai");
+  expect(app.shows("id:provider-openai_resp")).toBe(true);
+  expect(app.texts().some((t) => t === "環境変数: OPENAI_API_KEY")).toBe(true);
+  expect(app.texts().some((t) => t === "環境変数: GROQ_API_KEY")).toBe(true);
+  expect(app.texts().some((t) => t === "APIキー不要（ローカル）")).toBe(true);
+  // Custom registration and presets are gone.
+  expect(app.shows("id:open-register-dialog")).toBe(false);
+  expect(app.shows("id:provider-preset-trigger")).toBe(false);
+});
+
+test("filters the provider list by text", async () => {
+  const app = await open(".", WINDOW);
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-providers");
+  await app.waitFor("id:provider-openai");
+  await app.waitFor("id:provider-search-input");
+
+  // Filter by provider name (case-insensitive); the search field keeps the
+  // whole query.
+  await app.type("id:provider-search-input", "groq");
+  expect(app.value("id:provider-search-input")).toBe("groq");
+  await app.waitFor("id:provider-groq");
+  await app.waitUntil(() => !app.shows("id:provider-openai"));
+  expect(app.shows("id:provider-groq")).toBe(true);
+  expect(app.shows("id:provider-gemini")).toBe(false);
+
+  // Also matches the adapter key and environment variable name.
+  await app.clear("id:provider-search-input");
+  await app.type("id:provider-search-input", "OPENCODE");
+  await app.waitFor("id:provider-opencode_go");
+  await app.waitUntil(() => !app.shows("id:provider-groq"));
+  await app.clear("id:provider-search-input");
+  await app.type("id:provider-search-input", "openai_api_key");
+  await app.waitFor("id:provider-openai");
+  expect(app.shows("id:provider-openai_resp")).toBe(true);
+  await app.waitUntil(() => !app.shows("id:provider-groq"));
+
+  // No match shows an empty message; clearing restores the full list.
+  await app.clear("id:provider-search-input");
+  await app.type("id:provider-search-input", "zzz");
+  await app.waitFor("text:一致するプロバイダーがありません");
+  expect(app.shows("id:provider-openai")).toBe(false);
+  await app.clear("id:provider-search-input");
+  await app.waitFor("id:provider-openai");
+  await app.waitFor("id:provider-groq");
+
+  // The search is cleared when the settings dialog is reopened.
+  await app.type("id:provider-search-input", "groq");
+  await app.waitUntil(() => !app.shows("id:provider-openai"));
+  await app.press("id:close-settings-dialog");
+  await app.waitUntil(() => !app.shows("id:settings-dialog"));
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-providers");
+  await app.waitFor("id:provider-openai");
+  expect(app.value("id:provider-search-input")).toBe("");
 });
 
 test("changes the model below the message input with provider groups", async () => {
   const app = await open(".", WINDOW);
-  // The Mock provider has no model selector.
+  // No enabled provider has models yet, so the selector is hidden.
   expect(app.shows("id:chat-model-select")).toBe(false);
 
-  // Register a provider with a short and a long model name.
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
   await app.press("id:settings-tab-providers");
-  await app.waitFor("id:provider-mock");
-  await app.press("id:open-register-dialog");
-  await app.waitFor("id:provider-name-input");
-  await app.type("id:provider-name-input", "Chat Model");
-  await app.type("id:provider-base-url-input", "http://127.0.0.1:11434/v1");
-  await app.type("id:provider-models-input", "model-a, model-b-with-a-long-name");
-  await app.press("id:register-provider");
-  await app.waitFor("text:model-a");
+  await app.waitFor("id:provider-openai");
+  await app.press("id:toggle-provider-openai");
+  await app.press("id:toggle-provider-openai_resp");
+  await app.press("id:provider-openai");
+  await app.waitFor("id:model-0");
   await app.press("id:close-settings-dialog");
   await app.waitUntil(() => !app.shows("id:settings-dialog"));
 
   // The model selector sits next to the message input, before Send.
   await app.waitFor("id:chat-model-select");
-  expect(app.texts()).toContain("Chat Model / model-a");
+  expect(app.texts()).toContain("OpenAI / gpt-4o-mini");
   const inputLayout = app.layout("id:message-input");
   const modeLayout = app.layout("id:chat-mode-toggle");
   const approvalLayout = app.layout("id:approval-policy-trigger");
@@ -428,48 +443,203 @@ test("changes the model below the message input with provider groups", async () 
     initialWidth = selectorLayout.width;
   }
 
-  // The dropdown groups models under their provider and its width grows with
-  // the selected provider/model label.
+  // The dropdown groups models under their provider headers and its width
+  // grows with the selected provider/model label.
   await app.press("id:chat-model-trigger");
-  await app.waitFor("text:model-b-with-a-long-name");
-  expect(app.texts()).toContain("Chat Model");
-  await app.press("text:model-b-with-a-long-name");
+  await app.waitFor("text:gpt-5-mini");
+  expect(app.texts()).toContain("OpenAIResp");
+  await app.press("text:gpt-5-mini");
   await app.waitUntil(() =>
-    app.texts().some((t) => t === "Chat Model / model-b-with-a-long-name"),
+    app.texts().some((t) => t === "OpenAIResp / gpt-5-mini"),
   );
   await app.waitUntil(() => {
     const layout = app.layout("id:chat-model-select");
     return layout !== null && layout.width > initialWidth + 10;
   });
 
-  // Register a second provider; both provider groups appear in the selector.
+  // Switching provider + model from the chat selector selects that provider
+  // in settings too (its card expands with its model list).
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
   await app.press("id:settings-tab-providers");
+  await app.waitFor("text:モデル（OpenAIResp）");
+  await app.waitFor("id:model-1");
+  expect(app.texts()).toContain("gpt-5-mini");
+  expect(app.texts()).toContain("gpt-5");
+});
+
+test("toggles genai providers on and off", async () => {
+  const app = await open(".", WINDOW);
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-providers");
+  await app.waitFor("id:provider-openai");
+
+  // Enable and select OpenAI; enable OpenAIResp as a second provider.
+  await app.press("id:toggle-provider-openai");
+  await app.press("id:provider-openai");
+  await app.waitFor("id:model-0");
+  await app.press("id:toggle-provider-openai_resp");
+  await app.press("id:close-settings-dialog");
+  await app.waitUntil(() => !app.shows("id:settings-dialog"));
+  await app.waitUntil(() => app.texts().some((t) => t === "OpenAI / gpt-4o-mini"));
+
+  // Turning the selected provider off clears the selection; the other
+  // enabled provider remains selectable. The disabled provider is also
+  // absent from the mini-model selectors.
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-providers");
+  await app.waitFor("id:toggle-provider-openai");
+  await app.press("id:toggle-provider-openai");
+  await app.press("id:settings-tab-general");
+  await app.waitFor("id:title-model-trigger");
+  await app.press("id:title-model-trigger");
+  await app.waitFor("text:gpt-5-mini");
+  expect(app.shows("text:gpt-4o-mini")).toBe(false);
+  await app.press("text:gpt-5-mini");
   await app.waitUntil(() =>
-    app.texts().some((t) => t.includes("Chat Model / model-b-with-a-long-name")),
+    app.texts().some((t) => t.includes("OpenAIResp / gpt-5-mini")),
   );
-  await app.press("id:open-register-dialog");
-  await app.waitFor("id:provider-name-input");
-  await app.type("id:provider-name-input", "Other");
-  await app.type("id:provider-base-url-input", "https://api.example.com/v1");
-  await app.type("id:provider-models-input", "other-1, other-2");
-  await app.press("id:register-provider");
-  await app.waitFor("text:other-1");
+  await app.press("id:settings-tab-providers");
+  await app.press("id:close-settings-dialog");
+  await app.waitUntil(() => !app.shows("id:settings-dialog"));
+  await app.waitFor("id:chat-model-select");
+  expect(app.texts()).toContain("モデルを選択");
+  await app.press("id:chat-model-trigger");
+  await app.waitFor("text:gpt-5-mini");
+  expect(app.shows("text:gpt-4o-mini")).toBe(false);
+  await app.press("text:gpt-5-mini");
+  await app.waitUntil(() => app.texts().some((t) => t === "OpenAIResp / gpt-5-mini"));
+
+  // Re-enabling OpenAI makes it selectable again.
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-providers");
+  await app.waitFor("id:toggle-provider-openai");
+  await app.press("id:toggle-provider-openai");
+  await app.press("id:close-settings-dialog");
+  await app.waitUntil(() => !app.shows("id:settings-dialog"));
+  await app.press("id:chat-model-trigger");
+  await app.waitFor("text:gpt-4o-mini");
+  await app.press("text:gpt-4o-mini");
+  await app.waitUntil(() => app.texts().some((t) => t === "OpenAI / gpt-4o-mini"));
+
+  // Turning off a non-selected provider keeps the current selection and
+  // removes that provider's models from the selectors.
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-providers");
+  await app.waitFor("id:toggle-provider-openai_resp");
+  await app.press("id:toggle-provider-openai_resp");
+  await app.press("id:settings-tab-general");
+  await app.press("id:title-model-trigger");
+  await app.waitFor("text:gpt-4o-mini");
+  expect(app.shows("text:gpt-5-mini")).toBe(false);
+  await app.press("text:gpt-4o-mini");
+  await app.press("id:settings-tab-providers");
+  await app.press("id:close-settings-dialog");
+  await app.waitUntil(() => !app.shows("id:settings-dialog"));
+  expect(app.texts()).toContain("OpenAI / gpt-4o-mini");
+  await app.press("id:chat-model-trigger");
+  await app.waitFor("text:gpt-4o-mini");
+  expect(app.shows("text:gpt-5-mini")).toBe(false);
+  await app.press("text:gpt-4o-mini");
+  await app.waitUntil(() => app.texts().some((t) => t === "OpenAI / gpt-4o-mini"));
+
+  // Disabling the selected provider when no enabled provider is left hides
+  // the chat model selector.
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-providers");
+  await app.waitFor("id:toggle-provider-openai");
+  await app.press("id:toggle-provider-openai");
+  await app.press("id:close-settings-dialog");
+  await app.waitUntil(() => !app.shows("id:settings-dialog"));
+  expect(app.shows("id:chat-model-select")).toBe(false);
+});
+
+test("filters model choices by text in chat and settings", async () => {
+  const app = await open(".", WINDOW);
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-providers");
+  await app.waitFor("id:provider-openai");
+  await app.press("id:toggle-provider-openai");
+  await app.press("id:toggle-provider-openai_resp");
+  await app.press("id:provider-openai");
+  await app.waitFor("id:model-0");
   await app.press("id:close-settings-dialog");
   await app.waitUntil(() => !app.shows("id:settings-dialog"));
 
-  await app.waitUntil(() => app.texts().some((t) => t === "Other / other-1"));
+  // Chat model selector: typing filters the grouped model list.
+  await app.waitFor("id:chat-model-select");
   await app.press("id:chat-model-trigger");
-  await app.waitUntil(() => app.texts().includes("Chat Model") && app.texts().includes("Other"));
-  await app.press("text:model-a");
-  await app.waitUntil(() => app.texts().some((t) => t === "Chat Model / model-a"));
+  await app.waitFor("id:chat-model-search");
+  await app.waitFor("text:gpt-4o-mini");
+  expect(app.texts()).toContain("OpenAIResp");
+  await app.type("id:chat-model-search", "gpt-5");
+  await app.waitUntil(() => !app.shows("text:gpt-4o-mini"));
+  expect(app.shows("text:gpt-5-mini")).toBe(true);
+  expect(app.shows("text:gpt-5")).toBe(true);
+  expect(app.shows("text:gpt-4o")).toBe(false);
+  await app.press("text:gpt-5-mini");
+  await app.waitUntil(() => app.texts().some((t) => t === "OpenAIResp / gpt-5-mini"));
 
-  // Switching provider + model from the chat selector updates settings too.
+  // The query resets on each opening; a non-matching query shows the empty
+  // message and Escape closes the list.
+  await app.press("id:chat-model-trigger");
+  await app.waitFor("id:chat-model-search");
+  await app.waitFor("text:gpt-4o-mini");
+  await app.type("id:chat-model-search", "zzz");
+  await app.waitFor("text:一致するモデルがありません");
+  expect(app.shows("text:gpt-4o-mini")).toBe(false);
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("id:chat-model-search"));
+
+  // Settings general tab: the title and judge mini-model selectors also
+  // filter by text.
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
+  await app.waitFor("id:title-model-trigger");
+  await app.press("id:title-model-trigger");
+  await app.waitFor("id:title-model-search");
+  await app.waitFor("text:o3-mini");
+  await app.type("id:title-model-search", "gpt-4");
+  await app.waitUntil(() => !app.shows("text:gpt-5-mini"));
+  expect(app.shows("text:gpt-4o-mini")).toBe(true);
+  expect(app.shows("text:gpt-4o")).toBe(true);
+  expect(app.shows("text:o3-mini")).toBe(false);
+  await app.press("text:gpt-4o");
+  await app.waitUntil(() => app.texts().some((t) => t.includes("OpenAI / gpt-4o")));
+
+  await app.press("id:judge-model-trigger");
+  await app.waitFor("id:judge-model-search");
+  await app.waitFor("text:o3-mini");
+  await app.type("id:judge-model-search", "o3");
+  await app.waitUntil(() => !app.shows("text:gpt-4o-mini"));
+  await app.press("text:o3-mini");
+  await app.waitUntil(() => app.texts().some((t) => t.includes("OpenAI / o3-mini")));
+
+  // Providers tab: the selected provider's model list filters by text while
+  // keeping each model's original index for selection.
+  // The chat selection is OpenAIResp / gpt-5-mini, so its card is expanded.
   await app.press("id:settings-tab-providers");
-  await app.waitUntil(() => app.texts().some((t) => t.includes("Chat Model / model-a")));
+  await app.waitFor("id:provider-model-filter-input");
+  await app.waitFor("text:gpt-5-mini");
+  await app.type("id:provider-model-filter-input", "gpt-5");
+  expect(app.value("id:provider-model-filter-input")).toBe("gpt-5");
+  await app.waitFor("id:model-1");
+  expect(app.shows("text:gpt-5")).toBe(true);
+  expect(app.shows("text:gpt-5-mini")).toBe(true);
+  await app.press("id:model-1");
+  await app.clear("id:provider-model-filter-input");
+  await app.waitFor("id:model-0");
+  await app.type("id:provider-model-filter-input", "zzz");
+  await app.waitFor("text:一致するモデルがありません");
+  await app.press("id:close-settings-dialog");
+  await app.waitUntil(() => !app.shows("id:settings-dialog"));
+  await app.waitUntil(() => app.texts().some((t) => t === "OpenAIResp / gpt-5"));
 });
 
 test("switches between Action and Chat modes next to the model selector", async () => {
@@ -514,34 +684,28 @@ test("configures the mini models for session titles and approval judgement", asy
   expect(app.texts()).toContain("使用しない（先頭のメッセージから生成）");
   expect(app.texts()).toContain("未設定（手動承認へフォールバック）");
 
-  // Register a provider with two models to choose helper models from.
+  // Enable OpenAI and OpenAIResp so their models can be chosen.
   await app.press("id:settings-tab-providers");
-  await app.waitFor("id:provider-mock");
-  await app.press("id:open-register-dialog");
-  await app.waitFor("id:provider-name-input");
-  await app.type("id:provider-name-input", "Title Provider");
-  await app.type("id:provider-base-url-input", "http://127.0.0.1:11434/v1");
-  await app.type("id:provider-models-input", "mini-1, mini-2");
-  await app.press("id:register-provider");
-  await app.waitFor("text:mini-1");
+  await app.waitFor("id:provider-openai");
+  await app.press("id:toggle-provider-openai");
+  await app.press("id:toggle-provider-openai_resp");
   await app.press("id:settings-tab-general");
   await app.waitFor("id:title-model-trigger");
 
   // Select the title model from the provider-grouped dropdown.
   await app.press("id:title-model-trigger");
-  await app.waitFor("text:mini-2");
-  expect(app.texts()).toContain("Title Provider");
-  await app.press("text:mini-2");
-  await app.waitUntil(() =>
-    app.texts().some((t) => t === "Title Provider / mini-2"),
-  );
+  await app.waitFor("text:o3-mini");
+  expect(app.texts()).toContain("OpenAI");
+  expect(app.texts()).toContain("OpenAIResp");
+  await app.press("text:o3-mini");
+  await app.waitUntil(() => app.texts().some((t) => t === "OpenAI / o3-mini"));
 
   // Select the approval judgement model too.
   await app.press("id:judge-model-trigger");
-  await app.waitFor("text:mini-1");
-  await app.press("text:mini-1");
+  await app.waitFor("text:gpt-5-mini");
+  await app.press("text:gpt-5-mini");
   await app.waitUntil(() =>
-    app.texts().some((t) => t === "Title Provider / mini-1"),
+    app.texts().some((t) => t === "OpenAIResp / gpt-5-mini"),
   );
 
   // Both settings survive closing and reopening the settings dialog.
@@ -551,8 +715,8 @@ test("configures the mini models for session titles and approval judgement", asy
   await app.waitFor("id:settings-dialog");
   await app.waitFor("id:title-model-trigger");
   await app.waitFor("id:judge-model-trigger");
-  expect(app.texts()).toContain("Title Provider / mini-2");
-  expect(app.texts()).toContain("Title Provider / mini-1");
+  expect(app.texts()).toContain("OpenAI / o3-mini");
+  expect(app.texts()).toContain("OpenAIResp / gpt-5-mini");
 
   // Selecting the unset options restores the fallback behavior.
   await app.press("id:title-model-trigger");
@@ -632,6 +796,299 @@ test("shows estimated context usage at the bottom of the review pane", async () 
     if (after) {
       expect(after.y + after.height).toBeGreaterThan(WINDOW.height - 8);
     }
+  } finally {
+    await removeWorkspace(dir);
+  }
+});
+
+test("compresses older messages into a summary and keeps recent ones", async () => {
+  const dir = makeWorkspace("compact");
+  await mkdir(dir, { recursive: true });
+  try {
+    const app = await open(".", WINDOW);
+    await app.type("id:workspace-input", dir);
+    await app.submit("id:workspace-input");
+
+    // First turn: a file proposal (4 messages once completed).
+    const first =
+      "hello.txt を作成して、そのあと内容を確認して、さらに追加の作業もお願いしたい";
+    await app.type("id:message-input", first);
+    await app.press("id:send");
+    await app.waitFor("id:approve");
+    await app.press("id:approve");
+    await app.waitFor("text:変更を適用しました。完了です。");
+    await app.waitFor("id:send");
+
+    // Second turn: provides enough messages to compress and a recent turn
+    // that should be kept verbatim.
+    await app.type("id:message-input", "コマンドを実行して");
+    await app.press("id:send");
+    await app.waitFor("id:approve");
+    await app.press("id:reject");
+    await app.waitFor("text:変更は適用しませんでした。");
+    await app.waitFor("id:send");
+    expect(app.texts().some((t) => t.includes("さらに追加の作業もお願いしたい"))).toBe(true);
+
+    await app.press("id:compact-context");
+    await app.waitFor("text:会話の要約");
+    await app.waitFor("text:（Mock の要約）これまでの会話の要約です。");
+    await app.waitFor("id:send");
+
+    // Older messages were replaced by the summary; the recent messages
+    // remain in the thread.
+    expect(app.texts()).toContain("コマンドを実行して");
+    expect(app.texts().some((t) => t.includes("さらに追加の作業もお願いしたい"))).toBe(false);
+  } finally {
+    await removeWorkspace(dir);
+  }
+});
+
+test("configures automatic compression in the general settings tab", async () => {
+  const app = await open(".", WINDOW);
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.waitFor("id:toggle-auto-compact");
+  expect(app.texts()).toContain("自動圧縮");
+  expect(app.texts().filter((t) => t === "オン").length).toBe(1);
+  await app.press("id:toggle-auto-compact");
+  await app.waitUntil(() => app.texts().filter((t) => t === "オフ").length === 1);
+  await app.press("id:close-settings-dialog");
+  await app.waitUntil(() => !app.shows("id:settings-dialog"));
+
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.waitFor("id:toggle-auto-compact");
+  expect(app.texts().filter((t) => t === "オフ").length).toBe(1);
+  await app.press("id:toggle-auto-compact");
+  await app.waitUntil(() => app.texts().filter((t) => t === "オン").length === 1);
+});
+
+test("reports when there is nothing to compress", async () => {
+  const app = await open(".", WINDOW);
+  await app.press("id:compact-context");
+  await app.waitFor("text:エラー: 圧縮できる会話がありません。");
+});
+
+test("inserts a newline with Shift+Enter and sends with Enter by default", async () => {
+  const dir = makeWorkspace("send-key-default");
+  await mkdir(dir, { recursive: true });
+  try {
+    const app = await open(".", WINDOW);
+    await app.type("id:workspace-input", dir);
+    await app.submit("id:workspace-input");
+    await app.waitFor("id:message-input");
+
+    // Shift+Enter inserts a line break into the composer.
+    await app.type("id:message-input", "hello.txt を作成して");
+    await app.keyboard.press("shift+enter");
+    await app.type("id:message-input", "二行目も含める");
+    await app.waitUntil(
+      () => app.value("id:message-input") === "hello.txt を作成して\n二行目も含める",
+    );
+    expect(app.shows("id:approve")).toBe(false);
+
+    // Plain Enter sends the multiline message.
+    await app.keyboard.press("enter");
+    await app.waitFor("id:approve");
+    expect(app.value("id:message-input")).toBe("");
+    expect(app.texts().some((t) => t.includes("二行目も含める"))).toBe(true);
+
+    await app.press("id:reject");
+    await app.waitFor("text:変更は適用しませんでした。");
+  } finally {
+    await removeWorkspace(dir);
+  }
+});
+
+test("switches to Ctrl+Enter sending from the general settings tab", async () => {
+  const dir = makeWorkspace("send-key-ctrl");
+  await mkdir(dir, { recursive: true });
+  try {
+    const app = await open(".", WINDOW);
+    await app.press("id:open-settings-dialog");
+    await app.waitFor("id:settings-dialog");
+    await app.waitFor("id:send-key-trigger");
+    expect(app.texts()).toContain("Enterで送信（デフォルト）");
+
+    await app.press("id:send-key-trigger");
+    await app.waitFor("role:option[Enter+Ctrlで送信]");
+    await app.press("role:option[Enter+Ctrlで送信]");
+    await app.waitUntil(() => app.texts().includes("Enter+Ctrlで送信"));
+    await app.press("id:close-settings-dialog");
+    await app.waitUntil(() => !app.shows("id:settings-dialog"));
+
+    // The setting survives closing and reopening the settings dialog.
+    await app.press("id:open-settings-dialog");
+    await app.waitFor("id:settings-dialog");
+    await app.waitFor("id:send-key-trigger");
+    expect(app.texts().some((t) => t === "Enter+Ctrlで送信")).toBe(true);
+    await app.press("id:close-settings-dialog");
+    await app.waitUntil(() => !app.shows("id:settings-dialog"));
+
+    await app.type("id:workspace-input", dir);
+    await app.submit("id:workspace-input");
+    await app.waitFor("id:message-input");
+
+    // Plain Enter inserts a newline instead of sending.
+    await app.type("id:message-input", "hello.txt を作成して");
+    await app.keyboard.press("enter");
+    await app.waitUntil(() => app.value("id:message-input") === "hello.txt を作成して\n");
+    expect(app.shows("id:approve")).toBe(false);
+    await app.type("id:message-input", "二行目も含める");
+    expect(app.value("id:message-input")).toBe("hello.txt を作成して\n二行目も含める");
+
+    // Ctrl+Enter sends.
+    await app.keyboard.press("ctrl+enter");
+    await app.waitFor("id:approve");
+    expect(app.value("id:message-input")).toBe("");
+    await app.press("id:reject");
+    await app.waitFor("text:変更は適用しませんでした。");
+
+    // Switching back to Enter restores Enter-to-send.
+    await app.press("id:open-settings-dialog");
+    await app.waitFor("id:settings-dialog");
+    await app.waitFor("id:send-key-trigger");
+    await app.press("id:send-key-trigger");
+    await app.waitFor("role:option[Enterで送信（デフォルト）]");
+    await app.press("role:option[Enterで送信（デフォルト）]");
+    await app.waitUntil(() => app.texts().includes("Enterで送信（デフォルト）"));
+    await app.press("id:close-settings-dialog");
+    await app.waitUntil(() => !app.shows("id:settings-dialog"));
+
+    await app.type("id:message-input", "hello.txt を作成して");
+    await app.keyboard.press("enter");
+    await app.waitFor("id:approve");
+    expect(app.value("id:message-input")).toBe("");
+    await app.press("id:reject");
+    await app.waitFor("text:変更は適用しませんでした。");
+  } finally {
+    await removeWorkspace(dir);
+  }
+});
+
+test("switches the app theme between system, light and dark", async () => {
+  const app = await open(".", { ...WINDOW, colorScheme: "dark" });
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.waitFor("id:theme-trigger");
+
+  // Default is System: the app follows the dark system appearance.
+  expect(app.texts()).toContain("システム");
+  const systemDark = app.viewStyle("id:settings-dialog")?.backgroundColor;
+  expect(systemDark).toBeDefined();
+
+  // Light changes the background to the light theme.
+  await app.press("id:theme-trigger");
+  await app.waitFor("role:option[ライト]");
+  await app.press("role:option[ライト]");
+  await app.waitUntil(
+    () => app.viewStyle("id:settings-dialog")?.backgroundColor !== systemDark,
+  );
+  const light = app.viewStyle("id:settings-dialog")?.backgroundColor;
+  expect(light).toBeDefined();
+
+  // Dark uses the dark theme even when the system is light.
+  await app.setColorScheme("light");
+  await app.press("id:theme-trigger");
+  await app.waitFor("role:option[ダーク]");
+  await app.press("role:option[ダーク]");
+  await app.waitUntil(
+    () => app.viewStyle("id:settings-dialog")?.backgroundColor === systemDark,
+  );
+
+  // The setting survives closing and reopening the settings dialog.
+  await app.press("id:close-settings-dialog");
+  await app.waitUntil(() => !app.shows("id:settings-dialog"));
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.waitFor("id:theme-trigger");
+  expect(app.texts().some((t) => t === "ダーク")).toBe(true);
+  expect(app.viewStyle("id:settings-dialog")?.backgroundColor).toBe(systemDark);
+
+  // System follows the OS appearance again (currently light).
+  await app.press("id:theme-trigger");
+  await app.waitFor("role:option[システム]");
+  await app.press("role:option[システム]");
+  await app.waitUntil(
+    () => app.viewStyle("id:settings-dialog")?.backgroundColor === light,
+  );
+  await app.setColorScheme("dark");
+  await app.waitUntil(
+    () => app.viewStyle("id:settings-dialog")?.backgroundColor === systemDark,
+  );
+  await app.setColorScheme("light");
+  await app.waitUntil(
+    () => app.viewStyle("id:settings-dialog")?.backgroundColor === light,
+  );
+});
+
+test("deletes sessions with confirmation", async () => {
+  const dir = makeWorkspace("delete-session");
+  await mkdir(dir, { recursive: true });
+  try {
+    const app = await open(".", WINDOW);
+    await app.type("id:workspace-input", dir);
+    await app.submit("id:workspace-input");
+    await app.waitFor("id:session-0");
+
+    // Give the first session a title and some conversation history.
+    await app.type("id:message-input", "hello.txt を作成して");
+    await app.press("id:send");
+    await app.waitFor("id:approve");
+    await app.press("id:reject");
+    await app.waitFor("text:変更は適用しませんでした。");
+    await app.waitFor("id:send");
+
+    // A new conversation creates a second session at index 0.
+    await app.press("id:new-conversation");
+    await app.waitFor("id:session-1");
+
+    // Cancelling the confirmation keeps the session.
+    await app.press("id:delete-session-1");
+    await app.waitFor("id:confirm-delete-session-dialog");
+    expect(
+      app.texts().some((t) => t.includes("「hello.txt を作成して」を削除しますか？")),
+    ).toBe(true);
+    await app.press("id:cancel-delete-session");
+    await app.waitUntil(() => !app.shows("id:confirm-delete-session-dialog"));
+    expect(app.shows("id:session-1")).toBe(true);
+
+    // Deleting a non-active session removes it and keeps the active one.
+    await app.press("id:delete-session-1");
+    await app.waitFor("id:confirm-delete-session-dialog");
+    await app.press("id:confirm-delete-session");
+    await app.waitUntil(() => !app.shows("id:confirm-delete-session-dialog"));
+    await app.waitUntil(() => !app.shows("id:session-1"));
+    expect(app.shows("id:session-0")).toBe(true);
+
+    // Prepare two sessions again, then delete the active empty session:
+    // the remaining session becomes active and its conversation shows.
+    await app.type("id:message-input", "hello.txt を作成して");
+    await app.press("id:send");
+    await app.waitFor("id:approve");
+    await app.press("id:reject");
+    await app.waitFor("text:変更は適用しませんでした。");
+    await app.waitFor("id:send");
+    await app.press("id:new-conversation");
+    await app.waitFor("id:session-1");
+    await app.press("id:delete-session-0");
+    await app.waitFor("id:confirm-delete-session-dialog");
+    await app.press("id:confirm-delete-session");
+    await app.waitUntil(() => !app.shows("id:confirm-delete-session-dialog"));
+    await app.waitUntil(() => !app.shows("id:session-1"));
+    expect(app.shows("id:session-0")).toBe(true);
+    await app.waitUntil(() => app.texts().includes("変更は適用しませんでした。"));
+    expect(app.value("id:workspace-input")).toContain(dir.split("/").pop()!);
+
+    // Deleting the last session shows the empty-session state.
+    await app.press("id:delete-session-0");
+    await app.waitFor("id:confirm-delete-session-dialog");
+    await app.press("id:confirm-delete-session");
+    await app.waitUntil(() => !app.shows("id:confirm-delete-session-dialog"));
+    await app.waitUntil(() => !app.shows("id:session-0"));
+    await app.waitFor("text:まだセッションがありません");
+    await app.waitFor("text:メッセージを入力して、エージェントに依頼してください。");
+    expect(app.value("id:workspace-input")).toBe("");
   } finally {
     await removeWorkspace(dir);
   }

@@ -43,15 +43,14 @@ test("settings dialog opens from the bottom of the sidebar with tabs", async () 
 
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
-  expect(app.texts().some((t) => t.includes("全般の設定はまだありません。"))).toBe(true);
-  expect(app.shows("id:provider-mock")).toBe(false);
+  await app.waitFor("id:title-model-select");
 
   await app.press("id:settings-tab-providers");
-  await app.waitFor("id:provider-mock");
-  expect(app.shows("id:open-register-dialog")).toBe(true);
+  await app.waitFor("id:provider-openai");
+  expect(app.shows("id:title-model-select")).toBe(false);
 
   await app.press("id:settings-tab-general");
-  await app.waitFor("text:全般の設定はまだありません。");
+  await app.waitFor("id:title-model-select");
 
   await app.press("id:close-settings-dialog");
   await app.waitUntil(() => !app.shows("id:settings-dialog"));
@@ -66,6 +65,10 @@ test("settings dialog opens from the bottom of the sidebar with tabs", async () 
 | `app.type("id:...", "text")` | 入力欄に文字を入力（末尾に追記） |
 | `app.clear("id:...")` | 入力欄を空にする |
 | `app.submit("id:...")` | 入力欄で Enter |
+| `app.keyboard.press("shift+enter")` / `app.keyboard.press("ctrl+enter")` | 修飾キー付きのキーを押す（`app.keyboard.down("ctrl")` / `up("ctrl")` もある） |
+| `app.viewStyle("id:...")` | ビューの背景色・枠線などのスタイル（例: テーマ切替後の `backgroundColor` 確認） |
+| `app.setColorScheme("dark")` / `"light"` | OS の外観を切り替える（`システム` テーマの追従確認） |
+| `app.openedUrls()` | 外部に開こうとした URL の一覧（例: `link` / `openUrl` を押した後の確認） |
 | `app.value("id:...")` | 入力欄の現在値 |
 | `app.shows("id:...")` / `app.count(...)` | 表示されているか / 個数 |
 | `app.texts()` | 画面のテキスト一覧（`some(t => t.includes(...))` で確認） |
@@ -76,9 +79,10 @@ test("settings dialog opens from the bottom of the sidebar with tabs", async () 
 - `text:` セレクタは画面のテキストに一致（例: `app.waitFor("text:変更を適用しました。完了です。")`）
 - 待ちは `waitFor` / `waitUntil`。固定 sleep は使わない
 - モーダル表示中は背面の要素操作がブロックされる。モーダル内の test_id を操作するか、先に閉じる
-- プロバイダ UI は設定モーダルの「プロバイダー」タブにある。テストではまず
-  `open-settings-dialog` → `waitFor("id:settings-dialog")` → `settings-tab-providers` → `waitFor("id:provider-mock")` の順で開く
-- ヘッドレスの既定プロバイダは Mock（`data_dir() == None` のときだけ `mock_available` で `provider-mock` が表示される）。Mock 前提のテストでは `provider-mock` を押さなくてよい（サイドバーにも表示されない）
+- プロバイダー UI は設定モーダルの「プロバイダー」タブにある。テストではまず
+  `open-settings-dialog` → `waitFor("id:settings-dialog")` → `settings-tab-providers` → `waitFor("id:provider-openai")` の順で開く
+- ヘッドレスの既定プロバイダーは全てオフで、送信は Mock（`selected_provider = None` + `mock_available`）が担当する。プロバイダー UI を試すときは `toggle-provider-openai` などを押すか `provider-key-input-openai` に API キーを入力する（入力で自動有効）。ヘッドレスではモデル一覧も `mock_provider_models` の決定的なモック（OpenAI: `gpt-4o-mini` / `gpt-4o` / `o3-mini`、OpenAIResp: `gpt-5-mini` / `gpt-5` など）になる
+- プロバイダーカードは選択中だけモデル一覧を展開する。API キー入力・オン/オフ・選択ボタン（`provider-{key}`）・オン/オフ（`toggle-provider-{key}`）は `key = AdapterKind::as_lower_str()`（例: `openai`, `openai_resp`）
 - 一時ワークスペースを使うテストは `try { ... } finally { await removeWorkspace(dir); }` で後片付けする
 - `app.type` は入力欄の末尾に**追記**する。アプリが値を入れた入力欄（ワークスペース入力は開いたパスで埋まる）を別の値に変えるときは、先に `app.clear("id:...")` してから `app.type` する
 - セッション一覧は `session-{index}`（新しい順、0始まり）。ワークスペースを開くとセッションが作られ、同じフォルダを開き直すと既存セッションが選ばれる。E2E では `session-0` / `session-1` の切替で会話・提案・ワークスペースが戻ることを確認している
@@ -115,14 +119,14 @@ if (settingsButton) {
 
 - ワークスペース: `workspace-input`（パス直接入力、Enter = `on_submit` で適用）、`pick-folder`
 - サイドバー: `workspace-input`, `pick-folder`, `session-{index}`（セッション一覧）, `open-settings-dialog`
-- 設定ダイアログ: `settings-dialog`, `close-settings-dialog`, `settings-tab-general`, `settings-tab-providers`, `settings-tab-system-prompt`
-- セッションタイトル生成モデル（「全般」タブ内）: `title-model-select`, `title-model-trigger`、承認判定モデル: `judge-model-select`, `judge-model-trigger`
+- 設定ダイアログ: `settings-dialog`, `settings-content`, `close-settings-dialog`, `settings-tab-general`, `settings-tab-providers`, `settings-tab-system-prompt`, `settings-tab-about`
+- 情報（「情報」タブ内）: `about-app-name`, `about-version`, `about-author`, `about-author-url`, `about-repository-link`
+- セッションタイトル生成モデル（「全般」タブ内）: `title-model-select`, `title-model-trigger`, `title-model-search`、承認判定モデル: `judge-model-select`, `judge-model-trigger`, `judge-model-search`、テーマ: `theme-select`, `theme-trigger`、送信キー: `send-key-select`, `send-key-trigger`、自動圧縮: `toggle-auto-compact`
 - システムプロンプト（「システムプロンプト」タブ内）: `toggle-default-segment-{id}`（`role` / `edit-approval` / `read-before-edit` / `command-approval`）, `system-prompt-title-input`, `system-prompt-content-input`, `add-system-prompt-segment`, `toggle-system-prompt-segment-{index}`, `remove-system-prompt-segment-{index}`（追加済みセグメント、0始まり）
-- プロバイダ（「プロバイダー」タブ内）: `provider-mock`（ヘッドレステストのみ表示）, `provider-profile-{index}`, `edit-provider-{index}`, `model-{index}`
-- 登録/編集ダイアログ: `register-dialog`, `open-register-dialog`（タブ内）, `close-register-dialog`, `cancel-register-provider`, `register-provider`, `provider-name-input`, `provider-base-url-input`, `provider-token-input`, `provider-models-input`, `fetch-models`, `api-chat-completions`, `api-responses`, `delete-provider`（編集時のみ）
-- 削除確認ダイアログ: `confirm-delete-dialog`, `close-confirm-delete-dialog`, `cancel-delete-provider`, `confirm-delete-provider`
-- チャット/レビュー: `message-input`, `send`, `stop`, `new-conversation`, `approve`, `reject`、モデル選択 `chat-model-select`（トリガー `chat-model-trigger`）、Action/Chat 切替 `chat-mode-toggle` / `chat-mode-action` / `chat-mode-chat`、承認ポリシー `approval-policy-select`（トリガー `approval-policy-trigger`）、コンテキスト使用量フッター `context-usage`
-- レイアウト検証用: `register-dialog`（中央 ±4px）, `open-settings-dialog`（下端付近）
+- プロバイダー（「プロバイダー」タブ内）: `provider-search-input`（一覧の絞り込み）, `provider-{key}`（genai `AdapterKind::as_lower_str()` のキー。例: `provider-openai`, `provider-openai_resp`）, `toggle-provider-{key}`（オン/オフ）, `provider-key-input-{key}`（API キー上書き）, 選択中カード内の `provider-model-filter-input`（モデル一覧の文字絞り込み）と `model-{index}`
+- 削除確認ダイアログ（セッション）: `confirm-delete-session-dialog`, `close-confirm-delete-session`, `cancel-delete-session`, `confirm-delete-session`
+- チャット/レビュー: `message-input`, `send`, `stop`, `new-conversation`, `approve`, `reject`、モデル選択 `chat-model-select`（トリガー `chat-model-trigger`、検索欄 `chat-model-search`）、Action/Chat 切替 `chat-mode-toggle` / `chat-mode-action` / `chat-mode-chat`、承認ポリシー `approval-policy-select`（トリガー `approval-policy-trigger`）、コンテキスト使用量フッター `context-usage`、`compact-context`
+- レイアウト検証用: `open-settings-dialog`（下端付近）
 
 ## Mock プロバイダの決定的応答（ヘッドレステスト専用）
 
@@ -137,16 +141,16 @@ if (settingsButton) {
 
 ## テスト環境の前提
 
-- ヘッドレスエンジンでは `data_dir()` が `None`。セッション/`providers.json` の保存はテスト間で共有されない
+- ヘッドレスエンジンでは `data_dir()` が `None`。セッション/`settings.json` の保存はテスト間で共有されない
 - `nsh.json` の `capabilities`（`homeDir` と `${homeDir}` の fs read/write）は、テストが `fs/promises` で一時ワークスペースを作るためのもの。Rust 側のファイルアクセスは capability の対象外
 - 実アプリの保存先は `~/.fhrk78-harness`（`nsh.json` の `dataDir`、`src/storage.rs`）。ヘッドレスでは `data_dir()` が `None` だが、セッションの一覧・切替と設定（`settings.json` 等）はインメモリで動く
 - スキル（`~/.agents/skills` / ワークスペースの `.agents/skills`）の探索は `src/skills.rs` の `SkillCatalog`。単体テストは一時フォルダを渡して検証し、実ユーザーのホームには依存しない。E2E の Mock はプロンプトを使わないため、テスト環境の実スキルの有無で結果が変わらない
 - システムプロンプトの設定は `src/system_prompt.rs`。`data_dir() == None` のヘッドレスでは `system_prompt.json` に保存されず、`Controller::prompt_settings` のインメモリ状態だけが残る（設定ダイアログ再オープンでは保持、アプリ再起動では消える）
-- ヘッドレステストではプロバイダの選択状態は既定で Mock（`selected_provider = None` + `mock_available`）。実アプリでは未選択が既定で、送信時にプロバイダ選択エラーになる。環境変数 `OPENAI_API_KEY` があっても Mock 前提のテストには影響しない
+- ヘッドレステストではプロバイダーの選択状態は既定で未選択（Mock）。環境変数 `OPENAI_API_KEY` があってもヘッドレスでは自動有効化せず、Mock 前提のテストには影響しない。実アプリでは環境変数/上書きキーがあるプロバイダーが既定で有効になる
 - ビルドがデバッグだと、チャットの自動スクロール effect により
   `a signal was written in an effect...` の警告がテストログに出ることがある（テスト結果には影響しない）
-- テスト環境では実際の OpenAPI などネットワークに繋がない。`fetch_models` 等の挙動をテストするときは既存の単体テスト（ローカル TCP サーバー）を真似する
-- スキル探索・カタログ注入・`read_skill` は `src/skills.rs` と `agent::openai` / `agent::responses` の単体テストで確認する。E2E は Mock のためスキル本文を消費しない
+- テスト環境では実際の OpenAPI などネットワークに繋がない。genai の待ち受けは単体テスト（`agent::genai_provider` / `title` / `compact` のローカル TCP サーバー）で確認する
+- スキル探索・カタログ注入・`read_skill` は `src/skills.rs` と `agent::genai_provider` の単体テストで確認する。E2E は Mock のためスキル本文を消費しない
 
 ## 典型的なテスト失敗と対処
 
@@ -165,7 +169,7 @@ if (settingsButton) {
 | 画面構成・領域ごとの挙動・新しい test_id の利用箇所・アイコン使用箇所 | `docs/ui.md` |
 | 追加/変更した E2E、`test_id` 一覧、テスト環境の注意、Mock の仕様 | `docs/testing.md` |
 | 新しいモジュール（`src/ui/<name>.rs` など）、依存の向き、非同期の注意 | `docs/architecture.md` |
-| プロバイダの登録/編集/削除、モデル切替、API 仕様、システムプロンプトのセグメント、ダイアログ実装メモ | `docs/providers.md` |
+| genai プロバイダー管理、オン/オフ、API キー上書き、モデル取得・切替、補助モデル、ダイアログ実装メモ | `docs/providers.md` |
 | ツール語彙・スキル（`.agents/skills`, `read_skill`）・パス安全性・承認フロー | `docs/tools-and-safety.md` |
 | ユーザーに見える機能・使い方・制限・ロードマップ | `docs/overview.md` |
 | エージェント向けの作業ルール・必読ドキュメント表 | `AGENTS.md` |

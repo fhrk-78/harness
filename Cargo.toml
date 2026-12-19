@@ -1,6 +1,6 @@
 [package]
 name = "fhrk78-harness"
-version = "0.1.0"
+version = "26.0.3"
 edition = "2024"
 publish = false
 
@@ -14,8 +14,9 @@ nsh-base = "0.10.0"
 env_logger = "0.11"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["sync"] }
-ureq = "3"
+futures = "0.3"
+genai = "0.7"
+tokio = { version = "1", features = ["sync", "rt-multi-thread", "time", "macros"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nsh-platform-linux = { version = "0.10.0", default-features = false, features = ["svg", "net"] }

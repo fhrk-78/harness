@@ -1,6 +1,7 @@
 //! App-wide settings saved in `data_dir/settings.json`. Nothing here
 //! depends on NSH.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -15,14 +16,120 @@ pub struct ModelChoice {
 	pub model: String,
 }
 
+/// Which appearance the app uses: the system's or a fixed one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ThemeMode {
+	/// Follow the operating system's light/dark setting.
+	#[default]
+	System,
+	/// Always light.
+	Light,
+	/// Always dark.
+	Dark,
+}
+
+impl ThemeMode {
+	/// Every choice, in selector order.
+	pub const ALL: &'static [ThemeMode] = &[ThemeMode::System, ThemeMode::Light, ThemeMode::Dark];
+
+	/// The label shown in the settings dropdown.
+	pub fn label(self) -> &'static str {
+		match self {
+			ThemeMode::System => "システム",
+			ThemeMode::Light => "ライト",
+			ThemeMode::Dark => "ダーク",
+		}
+	}
+
+	/// Stable value used in the selector's item list.
+	pub fn key(self) -> &'static str {
+		match self {
+			ThemeMode::System => "system",
+			ThemeMode::Light => "light",
+			ThemeMode::Dark => "dark",
+		}
+	}
+
+	/// Parses a selector value.
+	pub fn from_key(key: &str) -> Option<Self> {
+		Self::ALL.iter().copied().find(|mode| mode.key() == key)
+	}
+}
+
+/// Which key sends a chat message (Shift+Enter always inserts a newline).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SendKey {
+	/// Enter sends; Shift+Enter inserts a newline.
+	#[default]
+	Enter,
+	/// Ctrl+Enter sends; Enter and Shift+Enter insert a newline.
+	CtrlEnter,
+}
+
+impl SendKey {
+	/// Every choice, in selector order.
+	pub const ALL: &'static [SendKey] = &[SendKey::Enter, SendKey::CtrlEnter];
+
+	/// The label shown in the settings dropdown.
+	pub fn label(self) -> &'static str {
+		match self {
+			SendKey::Enter => "Enterで送信（デフォルト）",
+			SendKey::CtrlEnter => "Enter+Ctrlで送信",
+		}
+	}
+
+	/// Stable value used in the selector's item list.
+	pub fn key(self) -> &'static str {
+		match self {
+			SendKey::Enter => "enter",
+			SendKey::CtrlEnter => "ctrl-enter",
+		}
+	}
+
+	/// Parses a selector value.
+	pub fn from_key(key: &str) -> Option<Self> {
+		Self::ALL.iter().copied().find(|send_key| send_key.key() == key)
+	}
+}
+
 /// Settings editable in the settings dialog.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
 	/// `None`: titles are derived from the first user message (no model).
 	pub title_model: Option<ModelChoice>,
 	/// `None`: the Auto approval policy falls back to manual approval.
 	pub judge_model: Option<ModelChoice>,
+	/// Automatically summarize older conversation messages when estimated
+	/// context usage reaches [`crate::context::AUTO_COMPACT_PERCENT`].
+	pub auto_compact: bool,
+	/// Which key sends a chat message.
+	pub send_key: SendKey,
+	/// System, light or dark appearance.
+	pub theme_mode: ThemeMode,
+	/// API key overrides per provider key (genai `AdapterKind` lowercase).
+	/// Missing or empty falls back to the adapter's environment variable.
+	pub provider_api_keys: BTreeMap<String, String>,
+	/// Explicit provider on/off overrides per provider key. Missing means the
+	/// provider is enabled when an API key is available (or the user typed an
+	/// override key).
+	pub provider_enabled: BTreeMap<String, bool>,
+}
+
+impl Default for AppSettings {
+	fn default() -> Self {
+		Self {
+			title_model: None,
+			judge_model: None,
+			auto_compact: true,
+			send_key: SendKey::Enter,
+			theme_mode: ThemeMode::System,
+			provider_api_keys: BTreeMap::new(),
+			provider_enabled: BTreeMap::new(),
+		}
+	}
 }
 
 fn normalize(selection: Option<ModelChoice>) -> Option<ModelChoice> {
@@ -39,6 +146,30 @@ fn normalize(selection: Option<ModelChoice>) -> Option<ModelChoice> {
 	}
 }
 
+fn normalize_api_keys(keys: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+	keys.iter()
+		.filter_map(|(provider, key)| {
+			let provider = provider.trim().to_ascii_lowercase();
+			let key = key.trim().to_string();
+			if provider.is_empty() || key.is_empty() {
+				None
+			} else {
+				Some((provider, key))
+			}
+		})
+		.collect()
+}
+
+fn normalize_enabled(enabled: &BTreeMap<String, bool>) -> BTreeMap<String, bool> {
+	enabled
+		.iter()
+		.filter_map(|(provider, enabled)| {
+			let provider = provider.trim().to_ascii_lowercase();
+			(!provider.is_empty()).then_some((provider, *enabled))
+		})
+		.collect()
+}
+
 /// The settings file under `data_dir`.
 pub fn path(data_dir: &Path) -> PathBuf {
 	data_dir.join(FILE_NAME)
@@ -53,6 +184,8 @@ pub fn load(data_dir: &Path) -> AppSettings {
 		.unwrap_or_default();
 	settings.title_model = normalize(settings.title_model);
 	settings.judge_model = normalize(settings.judge_model);
+	settings.provider_api_keys = normalize_api_keys(&settings.provider_api_keys);
+	settings.provider_enabled = normalize_enabled(&settings.provider_enabled);
 	settings
 }
 
@@ -63,6 +196,11 @@ pub fn save(data_dir: &Path, settings: &AppSettings) -> Result<(), String> {
 	let settings = AppSettings {
 		title_model: normalize(settings.title_model.clone()),
 		judge_model: normalize(settings.judge_model.clone()),
+		auto_compact: settings.auto_compact,
+		send_key: settings.send_key,
+		theme_mode: settings.theme_mode,
+		provider_api_keys: normalize_api_keys(&settings.provider_api_keys),
+		provider_enabled: normalize_enabled(&settings.provider_enabled),
 	};
 	let json = serde_json::to_string_pretty(&settings)
 		.map_err(|error| format!("設定を保存できません: {error}"))?;
@@ -89,6 +227,11 @@ mod tests {
 		let dir = temp_dir("roundtrip");
 		assert_eq!(load(&dir), AppSettings::default());
 
+		let mut api_keys = BTreeMap::new();
+		api_keys.insert(" OpenAI ".into(), " sk-test ".into());
+		api_keys.insert("empty".into(), "   ".into());
+		let mut provider_enabled = BTreeMap::new();
+		provider_enabled.insert("Groq".into(), false);
 		let settings = AppSettings {
 			title_model: Some(ModelChoice {
 				provider: " Local ".into(),
@@ -98,9 +241,18 @@ mod tests {
 				provider: " Judge ".into(),
 				model: " mini-judge ".into(),
 			}),
+			auto_compact: false,
+			send_key: SendKey::CtrlEnter,
+			theme_mode: ThemeMode::Dark,
+			provider_api_keys: api_keys,
+			provider_enabled,
 		};
 		save(&dir, &settings).unwrap();
 		assert!(path(&dir).ends_with("settings.json"));
+		let mut expected_api_keys = BTreeMap::new();
+		expected_api_keys.insert("openai".to_string(), "sk-test".to_string());
+		let mut expected_provider_enabled = BTreeMap::new();
+		expected_provider_enabled.insert("groq".to_string(), false);
 		assert_eq!(
 			load(&dir),
 			AppSettings {
@@ -112,7 +264,60 @@ mod tests {
 					provider: "Judge".into(),
 					model: "mini-judge".into(),
 				}),
+				auto_compact: false,
+				send_key: SendKey::CtrlEnter,
+				theme_mode: ThemeMode::Dark,
+				provider_api_keys: expected_api_keys,
+				provider_enabled: expected_provider_enabled,
 			}
+		);
+
+		// Older files without `auto_compact`/`send_key`/`theme_mode`/provider
+		// maps default to on, Enter-to-send, system appearance and empty maps.
+		std::fs::write(
+			path(&dir),
+			r#"{"title_model":{"provider":"p","model":"m"}}"#,
+		)
+		.unwrap();
+		let loaded = load(&dir);
+		assert_eq!(loaded.title_model, Some(ModelChoice {
+			provider: "p".into(),
+			model: "m".into(),
+		}));
+		assert!(loaded.auto_compact);
+		assert_eq!(loaded.send_key, SendKey::Enter);
+		assert_eq!(loaded.theme_mode, ThemeMode::System);
+		assert!(loaded.provider_api_keys.is_empty());
+		assert!(loaded.provider_enabled.is_empty());
+
+		assert_eq!(ThemeMode::default(), ThemeMode::System);
+		assert_eq!(ThemeMode::ALL.len(), 3);
+		for mode in ThemeMode::ALL {
+			assert_eq!(ThemeMode::from_key(mode.key()), Some(*mode));
+		}
+		assert_eq!(ThemeMode::from_key("unknown"), None);
+		assert_eq!(
+			serde_json::to_string(&ThemeMode::Light).unwrap(),
+			"\"light\""
+		);
+		assert_eq!(
+			serde_json::from_str::<ThemeMode>("\"dark\"").unwrap(),
+			ThemeMode::Dark
+		);
+
+		assert_eq!(SendKey::default(), SendKey::Enter);
+		assert_eq!(SendKey::ALL.len(), 2);
+		for key in SendKey::ALL {
+			assert_eq!(SendKey::from_key(key.key()), Some(*key));
+		}
+		assert_eq!(SendKey::from_key("unknown"), None);
+		assert_eq!(
+			serde_json::from_str::<SendKey>("\"ctrl-enter\"").unwrap(),
+			SendKey::CtrlEnter
+		);
+		assert_eq!(
+			serde_json::to_string(&SendKey::CtrlEnter).unwrap(),
+			"\"ctrl-enter\""
 		);
 
 		std::fs::write(path(&dir), "not json").unwrap();
