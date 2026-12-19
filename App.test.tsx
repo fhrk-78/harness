@@ -781,6 +781,231 @@ test("reports when there is nothing to compress", async () => {
   await app.waitFor("text:エラー: 圧縮できる会話がありません。");
 });
 
+test("inserts a newline with Shift+Enter and sends with Enter by default", async () => {
+  const dir = makeWorkspace("send-key-default");
+  await mkdir(dir, { recursive: true });
+  try {
+    const app = await open(".", WINDOW);
+    await app.type("id:workspace-input", dir);
+    await app.submit("id:workspace-input");
+    await app.waitFor("id:message-input");
+
+    // Shift+Enter inserts a line break into the composer.
+    await app.type("id:message-input", "hello.txt を作成して");
+    await app.keyboard.press("shift+enter");
+    await app.type("id:message-input", "二行目も含める");
+    await app.waitUntil(
+      () => app.value("id:message-input") === "hello.txt を作成して\n二行目も含める",
+    );
+    expect(app.shows("id:approve")).toBe(false);
+
+    // Plain Enter sends the multiline message.
+    await app.keyboard.press("enter");
+    await app.waitFor("id:approve");
+    expect(app.value("id:message-input")).toBe("");
+    expect(app.texts().some((t) => t.includes("二行目も含める"))).toBe(true);
+
+    await app.press("id:reject");
+    await app.waitFor("text:変更は適用しませんでした。");
+  } finally {
+    await removeWorkspace(dir);
+  }
+});
+
+test("switches to Ctrl+Enter sending from the general settings tab", async () => {
+  const dir = makeWorkspace("send-key-ctrl");
+  await mkdir(dir, { recursive: true });
+  try {
+    const app = await open(".", WINDOW);
+    await app.press("id:open-settings-dialog");
+    await app.waitFor("id:settings-dialog");
+    await app.waitFor("id:send-key-trigger");
+    expect(app.texts()).toContain("Enterで送信（デフォルト）");
+
+    await app.press("id:send-key-trigger");
+    await app.waitFor("role:option[Enter+Ctrlで送信]");
+    await app.press("role:option[Enter+Ctrlで送信]");
+    await app.waitUntil(() => app.texts().includes("Enter+Ctrlで送信"));
+    await app.press("id:close-settings-dialog");
+    await app.waitUntil(() => !app.shows("id:settings-dialog"));
+
+    // The setting survives closing and reopening the settings dialog.
+    await app.press("id:open-settings-dialog");
+    await app.waitFor("id:settings-dialog");
+    await app.waitFor("id:send-key-trigger");
+    expect(app.texts().some((t) => t === "Enter+Ctrlで送信")).toBe(true);
+    await app.press("id:close-settings-dialog");
+    await app.waitUntil(() => !app.shows("id:settings-dialog"));
+
+    await app.type("id:workspace-input", dir);
+    await app.submit("id:workspace-input");
+    await app.waitFor("id:message-input");
+
+    // Plain Enter inserts a newline instead of sending.
+    await app.type("id:message-input", "hello.txt を作成して");
+    await app.keyboard.press("enter");
+    await app.waitUntil(() => app.value("id:message-input") === "hello.txt を作成して\n");
+    expect(app.shows("id:approve")).toBe(false);
+    await app.type("id:message-input", "二行目も含める");
+    expect(app.value("id:message-input")).toBe("hello.txt を作成して\n二行目も含める");
+
+    // Ctrl+Enter sends.
+    await app.keyboard.press("ctrl+enter");
+    await app.waitFor("id:approve");
+    expect(app.value("id:message-input")).toBe("");
+    await app.press("id:reject");
+    await app.waitFor("text:変更は適用しませんでした。");
+
+    // Switching back to Enter restores Enter-to-send.
+    await app.press("id:open-settings-dialog");
+    await app.waitFor("id:settings-dialog");
+    await app.waitFor("id:send-key-trigger");
+    await app.press("id:send-key-trigger");
+    await app.waitFor("role:option[Enterで送信（デフォルト）]");
+    await app.press("role:option[Enterで送信（デフォルト）]");
+    await app.waitUntil(() => app.texts().includes("Enterで送信（デフォルト）"));
+    await app.press("id:close-settings-dialog");
+    await app.waitUntil(() => !app.shows("id:settings-dialog"));
+
+    await app.type("id:message-input", "hello.txt を作成して");
+    await app.keyboard.press("enter");
+    await app.waitFor("id:approve");
+    expect(app.value("id:message-input")).toBe("");
+    await app.press("id:reject");
+    await app.waitFor("text:変更は適用しませんでした。");
+  } finally {
+    await removeWorkspace(dir);
+  }
+});
+
+test("switches the app theme between system, light and dark", async () => {
+  const app = await open(".", { ...WINDOW, colorScheme: "dark" });
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.waitFor("id:theme-trigger");
+
+  // Default is System: the app follows the dark system appearance.
+  expect(app.texts()).toContain("システム");
+  const systemDark = app.viewStyle("id:settings-dialog")?.backgroundColor;
+  expect(systemDark).toBeDefined();
+
+  // Light changes the background to the light theme.
+  await app.press("id:theme-trigger");
+  await app.waitFor("role:option[ライト]");
+  await app.press("role:option[ライト]");
+  await app.waitUntil(
+    () => app.viewStyle("id:settings-dialog")?.backgroundColor !== systemDark,
+  );
+  const light = app.viewStyle("id:settings-dialog")?.backgroundColor;
+  expect(light).toBeDefined();
+
+  // Dark uses the dark theme even when the system is light.
+  await app.setColorScheme("light");
+  await app.press("id:theme-trigger");
+  await app.waitFor("role:option[ダーク]");
+  await app.press("role:option[ダーク]");
+  await app.waitUntil(
+    () => app.viewStyle("id:settings-dialog")?.backgroundColor === systemDark,
+  );
+
+  // The setting survives closing and reopening the settings dialog.
+  await app.press("id:close-settings-dialog");
+  await app.waitUntil(() => !app.shows("id:settings-dialog"));
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.waitFor("id:theme-trigger");
+  expect(app.texts().some((t) => t === "ダーク")).toBe(true);
+  expect(app.viewStyle("id:settings-dialog")?.backgroundColor).toBe(systemDark);
+
+  // System follows the OS appearance again (currently light).
+  await app.press("id:theme-trigger");
+  await app.waitFor("role:option[システム]");
+  await app.press("role:option[システム]");
+  await app.waitUntil(
+    () => app.viewStyle("id:settings-dialog")?.backgroundColor === light,
+  );
+  await app.setColorScheme("dark");
+  await app.waitUntil(
+    () => app.viewStyle("id:settings-dialog")?.backgroundColor === systemDark,
+  );
+  await app.setColorScheme("light");
+  await app.waitUntil(
+    () => app.viewStyle("id:settings-dialog")?.backgroundColor === light,
+  );
+});
+
+test("deletes sessions with confirmation", async () => {
+  const dir = makeWorkspace("delete-session");
+  await mkdir(dir, { recursive: true });
+  try {
+    const app = await open(".", WINDOW);
+    await app.type("id:workspace-input", dir);
+    await app.submit("id:workspace-input");
+    await app.waitFor("id:session-0");
+
+    // Give the first session a title and some conversation history.
+    await app.type("id:message-input", "hello.txt を作成して");
+    await app.press("id:send");
+    await app.waitFor("id:approve");
+    await app.press("id:reject");
+    await app.waitFor("text:変更は適用しませんでした。");
+    await app.waitFor("id:send");
+
+    // A new conversation creates a second session at index 0.
+    await app.press("id:new-conversation");
+    await app.waitFor("id:session-1");
+
+    // Cancelling the confirmation keeps the session.
+    await app.press("id:delete-session-1");
+    await app.waitFor("id:confirm-delete-session-dialog");
+    expect(
+      app.texts().some((t) => t.includes("「hello.txt を作成して」を削除しますか？")),
+    ).toBe(true);
+    await app.press("id:cancel-delete-session");
+    await app.waitUntil(() => !app.shows("id:confirm-delete-session-dialog"));
+    expect(app.shows("id:session-1")).toBe(true);
+
+    // Deleting a non-active session removes it and keeps the active one.
+    await app.press("id:delete-session-1");
+    await app.waitFor("id:confirm-delete-session-dialog");
+    await app.press("id:confirm-delete-session");
+    await app.waitUntil(() => !app.shows("id:confirm-delete-session-dialog"));
+    await app.waitUntil(() => !app.shows("id:session-1"));
+    expect(app.shows("id:session-0")).toBe(true);
+
+    // Prepare two sessions again, then delete the active empty session:
+    // the remaining session becomes active and its conversation shows.
+    await app.type("id:message-input", "hello.txt を作成して");
+    await app.press("id:send");
+    await app.waitFor("id:approve");
+    await app.press("id:reject");
+    await app.waitFor("text:変更は適用しませんでした。");
+    await app.waitFor("id:send");
+    await app.press("id:new-conversation");
+    await app.waitFor("id:session-1");
+    await app.press("id:delete-session-0");
+    await app.waitFor("id:confirm-delete-session-dialog");
+    await app.press("id:confirm-delete-session");
+    await app.waitUntil(() => !app.shows("id:confirm-delete-session-dialog"));
+    await app.waitUntil(() => !app.shows("id:session-1"));
+    expect(app.shows("id:session-0")).toBe(true);
+    await app.waitUntil(() => app.texts().includes("変更は適用しませんでした。"));
+    expect(app.value("id:workspace-input")).toContain(dir.split("/").pop()!);
+
+    // Deleting the last session shows the empty-session state.
+    await app.press("id:delete-session-0");
+    await app.waitFor("id:confirm-delete-session-dialog");
+    await app.press("id:confirm-delete-session");
+    await app.waitUntil(() => !app.shows("id:confirm-delete-session-dialog"));
+    await app.waitUntil(() => !app.shows("id:session-0"));
+    await app.waitFor("text:まだセッションがありません");
+    await app.waitFor("text:メッセージを入力して、エージェントに依頼してください。");
+    expect(app.value("id:workspace-input")).toBe("");
+  } finally {
+    await removeWorkspace(dir);
+  }
+});
+
 test("asks for a workspace before sending", async () => {
   const app = await open(".", WINDOW);
   await app.type("id:message-input", "こんにちは");

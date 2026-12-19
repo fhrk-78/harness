@@ -9,16 +9,18 @@ UI を変更する際の作業手順・デザインの基準・コードレシ�
 - **左サイドバー**（`sidebar.rs`）: 上部のスクロール領域にワークスペース入力・**セッション一覧**・エラー（あるときだけ）、**一番下に固定した「設定」ボタン**（`open-settings-dialog`）。「状態」セクションと「開いているフォルダ:」の補足行は置かない。プロバイダ系の設定も置かない
 - **中央チャット欄**（`chat.rs`）: ヘッダー（承認待ち件数・「新しい会話」）、スレッド（自動スクロール）、メッセージ描画、コンポーザー（上段: 入力欄・送信/停止ボタン、下段: Action/Chat 切替・承認ポリシー・モデル選択）
 - **右レビューペイン**（`review.rs`）: 最初の `Pending` 提案（ファイル差分は `DiffView`、コマンドは `$ command`）、承認/拒否ボタン、決定済み提案の履歴、最下部に固定したコンテキスト使用量フッター（推定）
-- **設定モーダル**（`settings_dialog.rs`）: サイドバー下部の設定ボタンで開く。「全般」タブ（`settings-tab-general`、セッションタイトル生成用・承認判定用のミニモデル選択、自動圧縮のオン/オフ `toggle-auto-compact`）、「プロバイダー」タブ（`settings-tab-providers`、プロバイダ一覧・選択中プロバイダのサマリー・モデル切替・「プロバイダを登録」ボタン）、「システムプロンプト」タブ（`settings-tab-system-prompt`、デフォルトセグメントのオン/オフ、タイトル・内容付き追加セグメントの追加・一覧・オン/オフ・削除）を切り替える。閉じるは `close-settings-dialog`
-- **モーダル**（`register_dialog.rs`）: プロバイダ登録/編集ダイアログと削除確認ダイアログ（App ルートの子として `when` で表示。設定モーダルの上に重なる）
+- **設定モーダル**（`settings_dialog.rs`）: サイドバー下部の設定ボタンで開く。「全般」タブ（`settings-tab-general`、テーマのドロップダウン `theme-select`、セッションタイトル生成用・承認判定用のミニモデル選択、送信キーのドロップダウン `send-key-select`、自動圧縮のオン/オフ `toggle-auto-compact`）、「プロバイダー」タブ（`settings-tab-providers`、プロバイダ一覧・選択中プロバイダのサマリー・モデル切替・「プロバイダを登録」ボタン）、「システムプロンプト」タブ（`settings-tab-system-prompt`、デフォルトセグメントのオン/オフ、タイトル・内容付き追加セグメントの追加・一覧・オン/オフ・削除）を切り替える。閉じるは `close-settings-dialog`
+- **モーダル**（`register_dialog.rs` / `sidebar.rs`）: プロバイダ登録/編集ダイアログ・プロバイダ削除確認ダイアログと、セッション削除確認ダイアログ（App ルートの子として `when` で表示。設定モーダルの上に重なる）
 
 ### 各領域の挙動
 
 - ワークスペース: `workspace-input` にパスを直接入力して **Enter**（`on_submit`）で適用する。「開く」ボタンは無い。右のフォルダアイコン（`pick-folder`）はシステムのフォルダ選択ダイアログを開く。開いたフォルダのパスは入力欄に反映されるだけで、下に補足行は出さない
 - エラー: `error` シグナルに値があるときだけ、サイドバー本文の末尾に `エラー: ...` を destructive 色で表示する（「状態」の見出しや待機中表示は無い）
-- セッション一覧: サイドバーの「セッション」セクションに `session-{index}`（0始まり、新しい順）の行を並べる。各行はタイトル（設定の「全般」タブでミニモデルを指定した場合は生成されたタイトル、未設定・失敗時は最初のユーザーメッセージ由来、無ければ「新しい会話」）とワークスペースのフォルダ名を表示し、選択中は primary 背景＋primary_foreground、非選択は card 背景＋border＋foreground。クリックで `select_session(id)` がそのセッションのワークスペース・会話・提案・プロバイダ/モデルを復元する。セッションが無いときは「まだセッションがありません」
+- セッション一覧: サイドバーの「セッション」セクションに `session-{index}`（0始まり、新しい順）の行を並べる。各行はタイトル（設定の「全般」タブでミニモデルを指定した場合は生成されたタイトル、未設定・失敗時は最初のユーザーメッセージ由来、無ければ「新しい会話」）とワークスペースのフォルダ名を表示し、選択中は primary 背景＋primary_foreground、非選択は card 背景＋border＋foreground。クリックで `select_session(id)` がそのセッションのワークスペース・会話・提案・プロバイダ/モデルを復元する。各 `session-{index}` の右隣に削除ボタン `delete-session-{index}`（`Tabler::Trash`、accessibility label「セッションを削除」）を置き、押すと `confirm-delete-session-dialog`（`cancel-delete-session` / `confirm-delete-session` / `close-confirm-delete-session`）を開く。確定するとセッションをストアと保存先から削除し、非アクティブならアクティブを維持、アクティブなら削除位置に最も近い残存セッションへ切替、残りが無ければセッションなし・ワークスペース未選択・空スレッドにする。セッションが無いときは「まだセッションがありません」
 - セッションの作成・切替: ワークスペースを開くと、そのフォルダに紐づく既存セッションがあればそれを開き、無ければ新しいセッションを作る（`session-0` として先頭に追加）。チャットヘッダーの「新しい会話」（`new-conversation`）は同じフォルダに新しい空セッションを作る（現在のセッションが空なら何もしない）
 - 設定: サイドバー下部の `open-settings-dialog` で設定モーダルを開く。`open_settings()` は毎回「全般」タブから開き、`settings_tab` シグナルでタブを切り替える。モーダルは他と同じく `modal_frame` を使い、フェードイン・背景ブラー・中央寄せ。パネルは `test_id("settings-dialog")`、幅 560・高さ 520 で、コンテンツ領域はスクロール可能
+- テーマ（「全般」タブ内）: `theme-select`（トリガーは `theme-trigger`、`Tabler::SunMoon` と現在のラベル表示）で `システム` / `ライト` / `ダーク` を選ぶ。`Controller::select_theme_mode` が `nsh_core::element::set_color_scheme` で即時反映し、`settings.json` の `theme_mode` に保存する。保存値は `Controller::new` でも適用する。`システム` は OS のライト/ダーク設定に従い、`ライト`/`ダーク` は固定。全画面は NSH テーマトークン（`theme()`）で描画しているため、`AdaptiveColor` の light/dark 値が切り替わる
+- 送信キー（「全般」タブ内）: `send-key-select`（トリガーは `send-key-trigger`、`Tabler::Keyboard` と現在のラベル表示）で `Enterで送信（デフォルト）` と `Enter+Ctrlで送信` を切り替える。選択は `settings.json` の `send_key` に保存され、`Controller::select_send_key` が更新する。どちらの設定でも Shift+Enter は改行。`Enter+Ctrlで送信` ではメッセージ入力欄にフォーカスがある間だけ `Ctrl+Enter` のキーバインド（`on_key_with("ctrl+enter", When::Always)`）が送信を処理し、入力欄の `submit_behavior` は `Newline` になる。`Enterで送信（デフォルト）` では `submit_behavior` が `Submit` で Enter（および Ctrl+Enter）が送信、Shift+Enter が改行になる
 - セッションタイトル（「全般」タブ内）: `title-model-select`（トリガーは `title-model-trigger`）でタイトル生成用のミニモデルを選ぶ。先頭に「使用しない（先頭のメッセージから生成）」、続いて登録済みプロバイダごとにグループ化したモデルを並べる。選択中は `プロバイダ / モデル`、未設定時は「使用しない（先頭のメッセージから生成）」を表示し、選択は `settings.json` に保存される
 - 承認判定モデル（「全般」タブ内）: `judge-model-select`（トリガーは `judge-model-trigger`）で「自動判断」の承認ポリシー用ミニモデルを選ぶ。先頭に「未設定（手動承認へフォールバック）」、続いてプロバイダごとのモデルを表示し、選択中は `プロバイダ / モデル` を表示する。選択は `settings.json` に保存される
 - プロバイダ（「プロバイダー」タブ内）: 登録プロファイル（`provider-profile-{index}`）を並べる。各行の鉛筆ボタン（`edit-provider-{index}`）で編集モーダルを開く。組み込み Mock（`provider-mock`）は `mock_available`（ヘッドレステストで `data_dir() == None`）のときだけ一覧の先頭に出る。未選択なら「プロバイダが選択されていません。「プロバイダを登録」から追加してください。」を表示する
@@ -31,8 +33,8 @@ UI を変更する際の作業手順・デザインの基準・コードレシ�
 - コンテキスト使用量（右レビューペイン最下部）: `context-usage` フッターに「コンテキスト」ラベル・割合（例: `2%`）・プログレスバー・「推定 X / 128k トークン」を表示する。システムプロンプト分（有効なセグメント + `AGENTS.md` + スキルカタログ + ツール定義）はワークスペースやプロンプト設定が変わったときに、会話分はメッセージ更新ごとに再計算する。90% 以上は割合とバーの色を destructive にする。提案が無いときもフッターが最下部に来るよう、提案領域は `flex_1` で伸びる
 - コンテキスト圧縮（右レビューペイン最下部）: 使用率の右に `compact-context` ボタン（`Tabler::Fold` + 「圧縮」、card 背景・border 枠・rounded_md・12pt）を置く。押すと `Controller::compact_context` が古い会話の要約を開始し、圧縮中はボタンが `Tabler::Fold` + 「圧縮中…」（muted_foreground）に変わる。チャット欄には圧縮結果が「会話の要約」カード（`Tabler::Fold` 見出し・border 枠・muted 背景・Markdown 本文）として表示され、古いメッセージはカードに置き換わる。圧縮できないときはエラーを表示する。設定の「全般」タブには `toggle-auto-compact`（`Tabler::Fold` 見出し・説明文・オン/オフボタン、既定オン）があり、オンなら使用率 80% 以上でターン終了後に自動圧縮する
 - サイドバーは外側の `view()`（幅 280・高さ 100%）を `flex_col` にし、`scroll().flex_1().min_h_0()` の本文と、下部固定のフッター（`border_t_1` の区切り線付きの「設定」ボタン）を分けている
-- コンポーザー: 送信/停止は `busy` シグナルで排他切替する。`busy == false` のときだけ `send`（送信）、`busy == true`（応答待ち・承認待ち・コマンド実行中）のときだけ `stop`（停止）が描画される。Action/Chat 切替・承認ポリシー・モデル選択は下段に常に表示する（モデル選択はプロバイダ未登録時のみ非表示）
-- モーダル: 登録/編集・削除確認は共通の `modal_frame` を使う。フェードイン（`ModalAnimation::Fade`）、半透明背景＋`backdrop_blur`、中央寄せ。詳細は [providers.md](providers.md) の「ダイアログ UI の実装メモ」を参照
+- コンポーザー: メッセージ入力欄は `multiline(true)` の複数行入力で、Shift+Enter で改行する。送信/停止は `busy` シグナルで排他切替する。`busy == false` のときだけ `send`（送信）、`busy == true`（応答待ち・承認待ち・コマンド実行中）のときだけ `stop`（停止）が描画される。Action/Chat 切替・承認ポリシー・モデル選択は下段に常に表示する（モデル選択はプロバイダ未登録時のみ非表示）
+- モーダル: プロバイダ登録/編集・プロバイダ削除確認・セッション削除確認は共通の `modal_frame` を使う。フェードイン（`ModalAnimation::Fade`）、半透明背景＋`backdrop_blur`、中央寄せ。詳細は [providers.md](providers.md) の「ダイアログ UI の実装メモ」を参照
 
 ## アイコン（`nsh-icon-tabler` 0.2.5）
 
@@ -65,5 +67,5 @@ labeled_icon(Tabler::X, "閉じる").size(px(16.0))
 
 - `icon()` は周囲の文字色を継承する。ボタン内でラベルだけに色を付けるとアイコンが別色になるため、`icon_label` か親の `.text_color(...)` でまとめて指定する
 - アイコンはテキストノードを増やさないので、`App.test.tsx` の `text:` セレクタや `texts()` には影響しない
-- 現在の使用箇所: サイドバー見出し（Robot / FolderOpen / Messages）と設定ボタン（Settings）、設定ダイアログのタブ（Adjustments / Plug / Message2）と見出し・閉じる（Settings / X）、プロバイダボタン（Flask / Api）、プロバイダ登録フォームのプリセット・API 種類（Plug / Api）、モデル見出し・入力欄の下のモデル選択・タイトル生成モデル（Cpu / Sparkles / ChevronDown）、承認ポリシー・承認判定モデル（ShieldCheck）、コンテキスト圧縮のボタン・設定・要約カード（Fold）、プロバイダ一覧の編集・システムプロンプトの追加（Pencil / Plus）、デフォルトセグメント見出し（ListDetails）、オン/オフ切替（Check / X）、フォルダ選択・送信・停止・新しい会話、チャット見出し（MessageDots）、レビュー見出し（FileDiff）、コンテキスト使用量（Gauge）、承認（Check）・拒否（X）、API 種類（Messages / Sparkles）、モデル取得（Refresh / Loader2）、削除（Trash）、削除確認（AlertTriangle）、ツール呼び出しカード、履歴（History）
+- 現在の使用箇所: サイドバー見出し（Robot / FolderOpen / Messages）と設定ボタン（Settings）、設定ダイアログのタブ（Adjustments / Plug / Message2）と見出し・閉じる（Settings / X）、テーマ設定（SunMoon）、送信キー設定（Keyboard）、プロバイダボタン（Flask / Api）、プロバイダ登録フォームのプリセット・API 種類（Plug / Api）、モデル見出し・入力欄の下のモデル選択・タイトル生成モデル（Cpu / Sparkles / ChevronDown）、承認ポリシー・承認判定モデル（ShieldCheck）、コンテキスト圧縮のボタン・設定・要約カード（Fold）、プロバイダ一覧の編集・システムプロンプトの追加（Pencil / Plus）、デフォルトセグメント見出し（ListDetails）、オン/オフ切替（Check / X）、フォルダ選択・送信・停止・新しい会話、チャット見出し（MessageDots）、レビュー見出し（FileDiff）、コンテキスト使用量（Gauge）、承認（Check）・拒否（X）、API 種類（Messages / Sparkles）、モデル取得（Refresh / Loader2）、削除（Trash）、削除確認（AlertTriangle）、ツール呼び出しカード、履歴（History）
 - テスト用の `test_id` 一覧は [testing.md](testing.md) を参照

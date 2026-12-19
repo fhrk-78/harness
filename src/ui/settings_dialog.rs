@@ -7,7 +7,7 @@ use nsh_core::prelude::*;
 use nsh_icon_tabler::{Icon, Tabler, icon, labeled_icon};
 
 use crate::providers;
-use crate::settings::ModelChoice;
+use crate::settings::{ModelChoice, SendKey, ThemeMode};
 use crate::system_prompt;
 
 use super::controller::{Controller, SettingsTab};
@@ -174,13 +174,29 @@ pub(super) fn settings_dialog(ctrl: &Controller) -> impl IntoElement {
 	)
 }
 
-/// The "全般" tab: the mini models used for session titles and Auto approval
-/// risk judgement, and automatic context compression.
+/// The "全般" tab: the appearance, send key, mini models used for session
+/// titles and Auto approval risk judgement, and automatic context
+/// compression.
 fn general_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 	let ctrl = ctrl.clone();
 	view()
 		.flex_col()
 		.gap_3()
+		.child(
+			view()
+				.flex_col()
+				.gap_2()
+				.child(label(Tabler::SunMoon, "テーマ"))
+				.child(
+					text("アプリの外観を選択します。システムは OS のライト/ダーク設定に従います。")
+						.text_size(px(12.0))
+						.text_color(move || theme().muted_foreground),
+				)
+				.child(dynamic({
+					let ctrl = ctrl.clone();
+					move || theme_select(&ctrl)
+				})),
+		)
 		.child(
 			view()
 				.flex_col()
@@ -209,6 +225,21 @@ fn general_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 				.child(dynamic({
 					let ctrl = ctrl.clone();
 					move || helper_model_select(&ctrl, HelperModelKind::Judge)
+				})),
+		)
+		.child(
+			view()
+				.flex_col()
+				.gap_2()
+				.child(label(Tabler::Keyboard, "送信キー"))
+				.child(
+					text("メッセージを送信するキーを選択します。どちらの設定でも Shift+Enter で改行できます。")
+						.text_size(px(12.0))
+						.text_color(move || theme().muted_foreground),
+				)
+				.child(dynamic({
+					let ctrl = ctrl.clone();
+					move || send_key_select(&ctrl)
 				})),
 		)
 		.child(
@@ -282,6 +313,120 @@ impl HelperModelKind {
 			HelperModelKind::Judge => ctrl.select_judge_model(selection),
 		}
 	}
+}
+
+/// The appearance dropdown: system, light or dark.
+fn theme_select(ctrl: &Controller) -> AnyElement {
+	let items: Vec<SelectItem> = ThemeMode::ALL
+		.iter()
+		.map(|mode| SelectItem::new(mode.key(), mode.label()))
+		.collect();
+	let value_ctrl = ctrl.clone();
+	let trigger_ctrl = ctrl.clone();
+	let change_ctrl = ctrl.clone();
+	select()
+		.test_id("theme-select")
+		.items(items)
+		.value(move || Some(SharedString::from(value_ctrl.theme_mode.get().key())))
+		.accessibility_label("テーマ")
+		.trigger(
+			view()
+				.test_id("theme-trigger")
+				.w_full()
+				.flex_row()
+				.items_center()
+				.gap_2()
+				.px_3()
+				.py_2()
+				.rounded_md()
+				.border_1()
+				.border_color(move || theme().border)
+				.bg(move || theme().card)
+				.text_color(move || theme().foreground)
+				.child(icon(Tabler::SunMoon).size(px(14.0)))
+				.child(
+					text(move || trigger_ctrl.theme_mode.get().label())
+						.text_size(px(12.0))
+						.number_of_lines(1),
+				)
+				.child(icon(Tabler::ChevronDown).size(px(14.0))),
+		)
+		.render_item(|entry: &SelectEntry| text(entry.title.clone()))
+		.popup_style(|style| {
+			style
+				.bg(move || theme().popover)
+				.text_color(move || theme().popover_foreground)
+				.border_1()
+				.border_color(move || theme().border)
+				.rounded_md()
+				.p_1()
+		})
+		.on_change(move |value: &Option<SharedString>| {
+			if let Some(value) = value
+				&& let Some(mode) = ThemeMode::from_key(value)
+			{
+				change_ctrl.select_theme_mode(mode);
+			}
+		})
+		.w_full()
+		.into_element()
+}
+
+/// The send-key dropdown: Enter sends or Ctrl+Enter sends.
+fn send_key_select(ctrl: &Controller) -> AnyElement {
+	let items: Vec<SelectItem> = SendKey::ALL
+		.iter()
+		.map(|send_key| SelectItem::new(send_key.key(), send_key.label()))
+		.collect();
+	let value_ctrl = ctrl.clone();
+	let trigger_ctrl = ctrl.clone();
+	let change_ctrl = ctrl.clone();
+	select()
+		.test_id("send-key-select")
+		.items(items)
+		.value(move || Some(SharedString::from(value_ctrl.send_key.get().key())))
+		.accessibility_label("送信キー")
+		.trigger(
+			view()
+				.test_id("send-key-trigger")
+				.w_full()
+				.flex_row()
+				.items_center()
+				.gap_2()
+				.px_3()
+				.py_2()
+				.rounded_md()
+				.border_1()
+				.border_color(move || theme().border)
+				.bg(move || theme().card)
+				.text_color(move || theme().foreground)
+				.child(icon(Tabler::Keyboard).size(px(14.0)))
+				.child(
+					text(move || trigger_ctrl.send_key.get().label())
+						.text_size(px(12.0))
+						.number_of_lines(1),
+				)
+				.child(icon(Tabler::ChevronDown).size(px(14.0))),
+		)
+		.render_item(|entry: &SelectEntry| text(entry.title.clone()))
+		.popup_style(|style| {
+			style
+				.bg(move || theme().popover)
+				.text_color(move || theme().popover_foreground)
+				.border_1()
+				.border_color(move || theme().border)
+				.rounded_md()
+				.p_1()
+		})
+		.on_change(move |value: &Option<SharedString>| {
+			if let Some(value) = value
+				&& let Some(send_key) = SendKey::from_key(value)
+			{
+				change_ctrl.select_send_key(send_key);
+			}
+		})
+		.w_full()
+		.into_element()
 }
 
 const HELPER_MODEL_SEPARATOR: char = '\u{1f}';

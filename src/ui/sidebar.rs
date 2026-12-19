@@ -6,7 +6,7 @@ use nsh_core::prelude::*;
 use nsh_icon_tabler::{Tabler, icon, labeled_icon};
 
 use super::controller::Controller;
-use super::widgets::{display_path, icon_label, label};
+use super::widgets::{display_path, icon_label, label, modal_frame};
 
 /// The left sidebar: workspace picker and status on a scrollable body, with
 /// the settings button pinned to the bottom.
@@ -133,58 +133,91 @@ pub(super) fn sidebar(ctrl: &Controller) -> impl IntoElement {
 										let selected =
 											active.as_deref() == Some(session.id.as_str());
 										let click_ctrl = ctrl.clone();
+										let delete_ctrl = ctrl.clone();
 										let id = session.id.clone();
+										let delete_id = session.id.clone();
 										let folder = session
 											.workspace
 											.as_deref()
 											.map(folder_name)
 											.unwrap_or_else(|| "フォルダ未選択".into());
 										column = column.child(
-											button()
-												.test_id(&format!("session-{index}"))
-												.w_full()
-												.flex_col()
-												.items_start()
+											view()
+												.flex_row()
+												.items_center()
 												.gap_1()
-												.px_3()
-												.py_2()
-												.rounded_md()
-												.border_1()
-												.border_color(move || theme().border)
-												.bg(move || {
-													if selected {
-														theme().primary
-													} else {
-														theme().card
-													}
-												})
-												.on_press(move || click_ctrl.select_session(&id))
 												.child(
-													text(session.title)
-														.w_full()
-														.truncate()
-														.text_size(px(12.0))
-														.font_weight(FontWeight::SEMIBOLD)
-														.text_color(move || {
-															if selected {
-																theme().primary_foreground
-															} else {
-																theme().foreground
-															}
-														}),
+													view().flex_1().min_w_0().child(
+														button()
+															.test_id(&format!("session-{index}"))
+															.w_full()
+															.flex_col()
+															.items_start()
+															.gap_1()
+															.px_3()
+															.py_2()
+															.rounded_md()
+															.border_1()
+															.border_color(move || theme().border)
+															.bg(move || {
+																if selected {
+																	theme().primary
+																} else {
+																	theme().card
+																}
+															})
+															.on_press(move || click_ctrl.select_session(&id))
+															.child(
+																text(session.title)
+																	.w_full()
+																	.truncate()
+																	.text_size(px(12.0))
+																	.font_weight(FontWeight::SEMIBOLD)
+																	.text_color(move || {
+																		if selected {
+																			theme().primary_foreground
+																		} else {
+																			theme().foreground
+																		}
+																	}),
+															)
+															.child(
+																text(folder)
+																	.w_full()
+																	.truncate()
+																	.text_size(px(11.0))
+																	.text_color(move || {
+																		if selected {
+																			theme().primary_foreground
+																		} else {
+																			theme().muted_foreground
+																		}
+																	}),
+															),
+													),
 												)
 												.child(
-													text(folder)
-														.w_full()
-														.truncate()
-														.text_size(px(11.0))
-														.text_color(move || {
-															if selected {
-																theme().primary_foreground
-															} else {
+													button()
+														.test_id(&format!("delete-session-{index}"))
+														.px_2()
+														.py_2()
+														.rounded_md()
+														.border_1()
+														.border_color(move || theme().border)
+														.bg(move || theme().card)
+														.on_press(move || {
+															delete_ctrl.ask_delete_session(&delete_id)
+														})
+														.child(
+															labeled_icon(
+																Tabler::Trash,
+																"セッションを削除",
+															)
+															.size(px(14.0))
+															.text_color(move || {
 																theme().muted_foreground
-															}
-														}),
+															}),
+														),
 												),
 										);
 									}
@@ -237,6 +270,106 @@ pub(super) fn sidebar(ctrl: &Controller) -> impl IntoElement {
 						})),
 				),
 		)
+}
+
+/// The confirmation dialog for deleting a session.
+pub(super) fn confirm_delete_session_dialog(ctrl: &Controller) -> impl IntoElement {
+	let ctrl = ctrl.clone();
+	when(
+		{
+			let ctrl = ctrl.clone();
+			move || ctrl.session_delete.get().is_some()
+		},
+		move || {
+			let title = ctrl
+				.session_delete
+				.get_untracked()
+				.map(|meta| meta.title)
+				.unwrap_or_default();
+			let close_ctrl = ctrl.clone();
+			let cancel_ctrl = ctrl.clone();
+			let confirm_ctrl = ctrl.clone();
+			modal_frame("セッションを削除", {
+				view()
+					.test_id("confirm-delete-session-dialog")
+					.w(px(420.0))
+					.flex_col()
+					.gap_3()
+					.rounded_lg()
+					.border_1()
+					.border_color(move || theme().border)
+					.bg(move || theme().background)
+					.text_color(move || theme().foreground)
+					.p_4()
+					.child(
+						view()
+							.flex_row()
+							.items_center()
+							.justify_between()
+							.child(icon_label(
+								Tabler::AlertTriangle,
+								"セッションを削除",
+								move || theme().foreground,
+							))
+							.child(
+								button()
+									.test_id("close-confirm-delete-session")
+									.px_2()
+									.py_2()
+									.rounded_md()
+									.on_press(move || close_ctrl.cancel_delete_session())
+									.child(
+										labeled_icon(Tabler::X, "閉じる")
+											.size(px(16.0))
+											.text_color(move || theme().muted_foreground),
+									),
+							),
+					)
+					.child(
+						text(format!("「{title}」を削除しますか？"))
+							.text_size(px(14.0))
+							.font_weight(FontWeight::SEMIBOLD),
+					)
+					.child(
+						text("この操作は取り消せません。")
+							.text_size(px(12.0))
+							.text_color(move || theme().muted_foreground),
+					)
+					.child(
+						view()
+							.flex_row()
+							.justify_end()
+							.gap_2()
+							.child(
+								button()
+									.test_id("cancel-delete-session")
+									.px_4()
+									.py_2()
+									.rounded_md()
+									.border_1()
+									.border_color(move || theme().border)
+									.bg(move || theme().card)
+									.on_press(move || cancel_ctrl.cancel_delete_session())
+									.child(icon_label(Tabler::X, "キャンセル", move || {
+										theme().foreground
+									})),
+							)
+							.child(
+								button()
+									.test_id("confirm-delete-session")
+									.px_4()
+									.py_2()
+									.rounded_md()
+									.bg(move || theme().destructive)
+									.on_press(move || confirm_ctrl.confirm_delete_session())
+									.child(icon_label(Tabler::Trash, "削除する", move || {
+										AdaptiveColor::rgb(0xffffff, 0xffffff)
+									})),
+							),
+					)
+			})
+		},
+	)
 }
 
 /// The last path component of a workspace path for the session rows.

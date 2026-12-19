@@ -15,6 +15,84 @@ pub struct ModelChoice {
 	pub model: String,
 }
 
+/// Which appearance the app uses: the system's or a fixed one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ThemeMode {
+	/// Follow the operating system's light/dark setting.
+	#[default]
+	System,
+	/// Always light.
+	Light,
+	/// Always dark.
+	Dark,
+}
+
+impl ThemeMode {
+	/// Every choice, in selector order.
+	pub const ALL: &'static [ThemeMode] = &[ThemeMode::System, ThemeMode::Light, ThemeMode::Dark];
+
+	/// The label shown in the settings dropdown.
+	pub fn label(self) -> &'static str {
+		match self {
+			ThemeMode::System => "システム",
+			ThemeMode::Light => "ライト",
+			ThemeMode::Dark => "ダーク",
+		}
+	}
+
+	/// Stable value used in the selector's item list.
+	pub fn key(self) -> &'static str {
+		match self {
+			ThemeMode::System => "system",
+			ThemeMode::Light => "light",
+			ThemeMode::Dark => "dark",
+		}
+	}
+
+	/// Parses a selector value.
+	pub fn from_key(key: &str) -> Option<Self> {
+		Self::ALL.iter().copied().find(|mode| mode.key() == key)
+	}
+}
+
+/// Which key sends a chat message (Shift+Enter always inserts a newline).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SendKey {
+	/// Enter sends; Shift+Enter inserts a newline.
+	#[default]
+	Enter,
+	/// Ctrl+Enter sends; Enter and Shift+Enter insert a newline.
+	CtrlEnter,
+}
+
+impl SendKey {
+	/// Every choice, in selector order.
+	pub const ALL: &'static [SendKey] = &[SendKey::Enter, SendKey::CtrlEnter];
+
+	/// The label shown in the settings dropdown.
+	pub fn label(self) -> &'static str {
+		match self {
+			SendKey::Enter => "Enterで送信（デフォルト）",
+			SendKey::CtrlEnter => "Enter+Ctrlで送信",
+		}
+	}
+
+	/// Stable value used in the selector's item list.
+	pub fn key(self) -> &'static str {
+		match self {
+			SendKey::Enter => "enter",
+			SendKey::CtrlEnter => "ctrl-enter",
+		}
+	}
+
+	/// Parses a selector value.
+	pub fn from_key(key: &str) -> Option<Self> {
+		Self::ALL.iter().copied().find(|send_key| send_key.key() == key)
+	}
+}
+
 /// Settings editable in the settings dialog.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -26,6 +104,10 @@ pub struct AppSettings {
 	/// Automatically summarize older conversation messages when estimated
 	/// context usage reaches [`crate::context::AUTO_COMPACT_PERCENT`].
 	pub auto_compact: bool,
+	/// Which key sends a chat message.
+	pub send_key: SendKey,
+	/// System, light or dark appearance.
+	pub theme_mode: ThemeMode,
 }
 
 impl Default for AppSettings {
@@ -34,6 +116,8 @@ impl Default for AppSettings {
 			title_model: None,
 			judge_model: None,
 			auto_compact: true,
+			send_key: SendKey::Enter,
+			theme_mode: ThemeMode::System,
 		}
 	}
 }
@@ -77,6 +161,8 @@ pub fn save(data_dir: &Path, settings: &AppSettings) -> Result<(), String> {
 		title_model: normalize(settings.title_model.clone()),
 		judge_model: normalize(settings.judge_model.clone()),
 		auto_compact: settings.auto_compact,
+		send_key: settings.send_key,
+		theme_mode: settings.theme_mode,
 	};
 	let json = serde_json::to_string_pretty(&settings)
 		.map_err(|error| format!("設定を保存できません: {error}"))?;
@@ -113,6 +199,8 @@ mod tests {
 				model: " mini-judge ".into(),
 			}),
 			auto_compact: false,
+			send_key: SendKey::CtrlEnter,
+			theme_mode: ThemeMode::Dark,
 		};
 		save(&dir, &settings).unwrap();
 		assert!(path(&dir).ends_with("settings.json"));
@@ -128,10 +216,13 @@ mod tests {
 					model: "mini-judge".into(),
 				}),
 				auto_compact: false,
+				send_key: SendKey::CtrlEnter,
+				theme_mode: ThemeMode::Dark,
 			}
 		);
 
-		// Older files without `auto_compact` default it to on.
+		// Older files without `auto_compact`/`send_key`/`theme_mode` default
+		// to on, Enter-to-send and the system appearance.
 		std::fs::write(
 			path(&dir),
 			r#"{"title_model":{"provider":"p","model":"m"}}"#,
@@ -143,6 +234,38 @@ mod tests {
 			model: "m".into(),
 		}));
 		assert!(loaded.auto_compact);
+		assert_eq!(loaded.send_key, SendKey::Enter);
+		assert_eq!(loaded.theme_mode, ThemeMode::System);
+
+		assert_eq!(ThemeMode::default(), ThemeMode::System);
+		assert_eq!(ThemeMode::ALL.len(), 3);
+		for mode in ThemeMode::ALL {
+			assert_eq!(ThemeMode::from_key(mode.key()), Some(*mode));
+		}
+		assert_eq!(ThemeMode::from_key("unknown"), None);
+		assert_eq!(
+			serde_json::to_string(&ThemeMode::Light).unwrap(),
+			"\"light\""
+		);
+		assert_eq!(
+			serde_json::from_str::<ThemeMode>("\"dark\"").unwrap(),
+			ThemeMode::Dark
+		);
+
+		assert_eq!(SendKey::default(), SendKey::Enter);
+		assert_eq!(SendKey::ALL.len(), 2);
+		for key in SendKey::ALL {
+			assert_eq!(SendKey::from_key(key.key()), Some(*key));
+		}
+		assert_eq!(SendKey::from_key("unknown"), None);
+		assert_eq!(
+			serde_json::from_str::<SendKey>("\"ctrl-enter\"").unwrap(),
+			SendKey::CtrlEnter
+		);
+		assert_eq!(
+			serde_json::to_string(&SendKey::CtrlEnter).unwrap(),
+			"\"ctrl-enter\""
+		);
 
 		std::fs::write(path(&dir), "not json").unwrap();
 		assert_eq!(load(&dir), AppSettings::default());

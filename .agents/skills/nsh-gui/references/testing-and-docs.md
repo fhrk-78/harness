@@ -66,6 +66,9 @@ test("settings dialog opens from the bottom of the sidebar with tabs", async () 
 | `app.type("id:...", "text")` | 入力欄に文字を入力（末尾に追記） |
 | `app.clear("id:...")` | 入力欄を空にする |
 | `app.submit("id:...")` | 入力欄で Enter |
+| `app.keyboard.press("shift+enter")` / `app.keyboard.press("ctrl+enter")` | 修飾キー付きのキーを押す（`app.keyboard.down("ctrl")` / `up("ctrl")` もある） |
+| `app.viewStyle("id:...")` | ビューの背景色・枠線などのスタイル（例: テーマ切替後の `backgroundColor` 確認） |
+| `app.setColorScheme("dark")` / `"light"` | OS の外観を切り替える（`システム` テーマの追従確認） |
 | `app.value("id:...")` | 入力欄の現在値 |
 | `app.shows("id:...")` / `app.count(...)` | 表示されているか / 個数 |
 | `app.texts()` | 画面のテキスト一覧（`some(t => t.includes(...))` で確認） |

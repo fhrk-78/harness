@@ -6,6 +6,7 @@ use nsh_core::prelude::*;
 use nsh_icon_tabler::{Tabler, icon};
 
 use crate::agent::{AgentMode, ApprovalPolicy, ProviderMessage};
+use crate::settings::SendKey;
 use crate::workspace::ProposalStatus;
 
 use super::controller::Controller;
@@ -20,6 +21,33 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 		effect(move || {
 			ctrl.conversation.get();
 			thread_ref.scroll_to_end(false);
+		});
+	}
+	// Ctrl+Enter sends while the message input is focused in the
+	// "Enter+Ctrl" setting. The binding is only active for that setting so
+	// the input's native Enter handling stays untouched otherwise.
+	{
+		let ctrl = ctrl.clone();
+		effect(move || {
+			if ctrl.send_key.get() != SendKey::CtrlEnter {
+				return;
+			}
+			let press_ctrl = ctrl.clone();
+			on_key_with(
+				"ctrl+enter",
+				KeyOptions {
+					when: nsh_core::keymap::When::Always,
+					..Default::default()
+				},
+				move |_| {
+					if press_ctrl.composer_focused.get_untracked()
+						&& !press_ctrl.show_settings.get_untracked()
+						&& !press_ctrl.show_register.get_untracked()
+					{
+						press_ctrl.send();
+					}
+				},
+			);
 		});
 	}
 	view()
@@ -126,8 +154,16 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 							input()
 								.test_id("message-input")
 								.flex_1()
+								.multiline(true)
 								.value(move || ctrl.input_text.get())
 								.placeholder("エージェントに依頼する…")
+								.submit_behavior({
+									let ctrl = ctrl.clone();
+									move || match ctrl.send_key.get() {
+										SendKey::Enter => SubmitBehavior::Submit,
+										SendKey::CtrlEnter => SubmitBehavior::Newline,
+									}
+								})
 								.on_change({
 									let ctrl = ctrl.clone();
 									move |value: &str| ctrl.input_text.set(value.to_string())
@@ -135,6 +171,14 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 								.on_submit({
 									let ctrl = ctrl.clone();
 									move |_: &str| ctrl.send()
+								})
+								.on_focus({
+									let ctrl = ctrl.clone();
+									move || ctrl.composer_focused.set(true)
+								})
+								.on_blur({
+									let ctrl = ctrl.clone();
+									move || ctrl.composer_focused.set(false)
 								}),
 						)
 						.child(dynamic({

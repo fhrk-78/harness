@@ -28,6 +28,7 @@ pub(crate) fn shell(ctrl: &Controller) -> impl IntoElement + use<> {
 		.child(sidebar::sidebar(ctrl))
 		.child(main_pane(ctrl))
 		.child(settings_dialog::settings_dialog(ctrl))
+		.child(sidebar::confirm_delete_session_dialog(ctrl))
 		.child(register_dialog::register_dialog(ctrl))
 		.child(register_dialog::confirm_delete_dialog(ctrl))
 }

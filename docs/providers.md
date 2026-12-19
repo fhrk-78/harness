@@ -116,7 +116,7 @@ pub struct ProviderProfile {
 ## セッションタイトルの生成モデル
 
 - 設定の「全般」タブ（`settings-tab-general`）の `title-model-select` で、登録済みプロバイダ・モデルの中からセッションタイトル生成用のミニモデルを選ぶ（先頭に「使用しない（先頭のメッセージから生成）」。プロバイダごとのグループ表示）
-- 設定は `Controller::title_model` に保持し、`AppSettings { title_model: Some(ModelChoice { provider, model }), judge_model, auto_compact }` として `settings.json`（`{ "title_model": { "provider": "...", "model": "..." }, "judge_model": { ... }, "auto_compact": true }`、未設定はタイトル・判定とも `null`）に保存する。`Controller::select_title_model` / `select_judge_model` は存在するプロバイダ・モデルだけを受け付け、プロバイダ編集・削除で参照先が消えた場合は `reconcile_model_settings` が未設定に戻す。起動時も存在しない参照は `None` として読み込む
+- 設定は `Controller::title_model` に保持し、`AppSettings { title_model: Some(ModelChoice { provider, model }), judge_model, auto_compact, send_key, theme_mode }` として `settings.json`（`{ "title_model": { "provider": "...", "model": "..." }, "judge_model": { ... }, "auto_compact": true, "send_key": "enter", "theme_mode": "system" }`、未設定はタイトル・判定とも `null`）に保存する。`Controller::select_title_model` / `select_judge_model` は存在するプロバイダ・モデルだけを受け付け、プロバイダ編集・削除で参照先が消えた場合は `reconcile_model_settings` が未設定に戻す。起動時も存在しない参照は `None` として読み込む
 - セッションの最初のユーザーメッセージ送信時に、`Controller::request_session_title` がバックグラウンドスレッドで `title::generate_title` を呼ぶ。選択プロバイダの `ProviderApi` / `base_url` / `token` と追加ヘッダー（OpenCode Go なら `x-opencode-session`）、指定モデルを使い、`AgentMode::Chat`（ツールなし、スキルカタログなし、デフォルトのチャット用システムプロンプト）で「28文字以内・引用符や末尾の句読点なし・依頼と同じ言語」のタイトルを依頼する
 - 返答は `clean_title` で最初の非空行を取り、`Title:` / `タイトル:` 接頭辞・囲み引用符を除き、空白をまとめて 28 文字に切り詰める。結果は `apply_generated_title` がセッション ID で保存先を探してタイトルを更新し、サイドバー（`sessions` シグナル）とセッションファイルを更新する（別セッション表示中でも正しいセッションに反映）
 - 未設定・プロバイダ削除・API エラー・空応答の場合は、従来どおり最初のユーザーメッセージから生成したタイトル（28 文字で切り詰め）を使う。設定変更は新規セッションの最初のメッセージから適用される
@@ -162,7 +162,7 @@ nsh run
 
 ## セキュリティ上の注意
 
-- 登録内容（トークンを含む）は `providers.json` に、アプリ設定（タイトル生成モデル・承認判定モデル・自動圧縮）は `settings.json` に、システムプロンプトのセグメント設定（タイトル・内容・オン/オフ）は `system_prompt.json` に**平文**で保存される（ローカル PC 前提。OS の資格情報ストアは未使用）
+- 登録内容（トークンを含む）は `providers.json` に、アプリ設定（タイトル生成モデル・承認判定モデル・テーマ・送信キー・自動圧縮）は `settings.json` に、システムプロンプトのセグメント設定（タイトル・内容・オン/オフ）は `system_prompt.json` に**平文**で保存される（ローカル PC 前提。OS の資格情報ストアは未使用）
 - トークンはログ・会話・セッションファイル（`sessions/*.json`）には書き出さない
 - 実アプリではプロバイダ未選択が既定（送信時にエラー）。ヘッドレステストのみ Mock が既定（`selected_provider = None` + `mock_available`）なので、環境変数に `OPENAI_API_KEY` があっても Mock 前提の既存テストは影響を受けない
 

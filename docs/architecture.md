@@ -22,7 +22,7 @@ src/
     openai.rs           # OpenAI Compatible 共通ヘルパー（system プロンプト・ツール定義・GET /models 取得。NSH 非依存）
     responses.rs        # OpenAI Compatible プロバイダ（Responses API /responses、SSE イベント蓄積、追加ヘッダー付与）
   storage.rs            # 半永続保存ディレクトリ `~/.fhrk78-harness` の解決（main.rs 用、NSH 非依存）
-  settings.rs           # AppSettings / ModelChoice / auto_compact と settings.json の保存・復元（NSH 非依存）
+  settings.rs           # AppSettings / ModelChoice / SendKey / ThemeMode / auto_compact と settings.json の保存・復元（NSH 非依存）
   compact.rs            # コンテキスト圧縮（古い会話の要約、直近メッセージの保持、要約プロンプト、NSH 非依存）
   title.rs              # セッションタイトル生成用ミニモデルの呼び出し（Chat モード・ツールなし）とタイトルの整形（NSH 非依存）
   approval.rs           # 自動判断用のリスク判定プロンプト・リスクレベル解析・判定モデル呼び出し（Chat モード・ツールなし、NSH 非依存）
@@ -76,6 +76,7 @@ UI とコアは `AgentProvider` trait と共通イベント（`TextDelta` / `Too
 - エンジンスレッド側では `spawn(async move { ... })` で受信ループを回し、シグナルを更新する
 - **重要**: `spawn` は現在の owner に紐づく。`dynamic` 区域内のボタンから直接 `spawn` すると、再描画で owner が破棄されてタスクがキャンセルされる。Controller が App ルートの `Owner` を保持し、`owner.run(|| spawn(...))` で起動すること
 - 動的な子要素は `dynamic(move || ...)`、条件分岐は `when(cond, || ...)`、リストは `each(items, key, row)`
+- 外観: 設定の `theme_mode`（`ThemeMode`: `System` / `Light` / `Dark`）を `Controller::select_theme_mode` が `nsh_core::element::set_color_scheme` に渡して即時反映し、`settings.json` に保存する。`Controller::new` でも保存値を適用する。全画面は `nsh_base::theme()` の `AdaptiveColor` トークンで描画しているため、ライト/ダークの切替に追従する
 - チャットの自動スクロールは `element_ref()` + `effect` で `scroll_to_end(false)` を呼ぶ
 
 ## セッションの永続化
@@ -93,7 +94,7 @@ UI とコアは `AgentProvider` trait と共通イベント（`TextDelta` / `Too
 ```
 ~/.fhrk78-harness/
   providers.json              # 登録プロバイダ設定（providers.rs）
-  settings.json               # セッションタイトル生成・承認判定用ミニモデル（settings.rs）
+  settings.json               # セッションタイトル生成・承認判定用ミニモデル、テーマ、送信キー、自動圧縮（settings.rs）
   system_prompt.json          # デフォルトのオン/オフと、タイトル・内容付き追加セグメント（system_prompt.rs）
   sessions/
     index.json                # active なセッションIDと全セッションの対応表
@@ -106,6 +107,7 @@ UI とコアは `AgentProvider` trait と共通イベント（`TextDelta` / `Too
 - `sessions/index.json` は `{ active, sessions: [{ id, workspace, title, updated_at }] }`。`id` → ワークスペースフォルダの対応（と表示用タイトル）を保存する
 - `sessions/<session-id>.json` は `SessionData`（`id`, `workspace`, `title`, `selected_provider`, `selected_model`, `mode`, `approval_policy`, `conversation`, `proposals`, `updated_at`）
 - 旧 `session.json` が残っていて `sessions/index.json` が無い場合、`session::load_all` が1セッションとして新レイアウトに移行して書き出す
+- セッション削除: サイドバーの `delete-session-{index}` → `Controller::ask_delete_session` が確認用の `session_delete` シグナル（`SessionMeta`）を立て、`confirm-delete-session` ダイアログの確定で `Controller::confirm_delete_session` がストアと `sessions/<id>.json`（`session::delete_one`）を削除する。アクティブなセッションを削除した場合は `cancel_active` の後に残っている最も近いセッションへ切り替え、残りが無ければアクティブ・ワークスペース・会話を空にする。保存先が `None` のヘッドレステストではファイル削除は行わない
 - セッションIDは `s-<millis hex>-<sequence hex>`。ファイル名に使うため英数字・`-`・`_` のみ許可し、それ以外は拒否する
 - `Controller` は `sessions: Signal<Vec<SessionMeta>>`（サイドバー表示用、新しい順）、`active_session: Signal<Option<String>>`、全セッションの `store: Rc<RefCell<Vec<SessionData>>>` を持つ
 - アクティブなセッションのライブ状態は従来どおり信号（workspace / conversation / proposals / selected_provider / selected_model / mode / approval_policy）に置き、`save_session()` でストアへ同期して `sessions/<active>.json` と `sessions/index.json` を書き、`sessions` シグナルを更新する

@@ -18,7 +18,7 @@ use crate::compact;
 use crate::context;
 use crate::providers::{self, ProviderApi, ProviderPreset, ProviderProfile};
 use crate::session::{self, SessionData, SessionMeta};
-use crate::settings::{self, AppSettings, ModelChoice};
+use crate::settings::{self, AppSettings, ModelChoice, SendKey, ThemeMode};
 use crate::skills::SkillCatalog;
 use crate::storage;
 use crate::system_prompt;
@@ -75,6 +75,8 @@ pub(crate) struct Controller {
 	pub(super) editing_provider: Signal<Option<String>>,
 	/// The provider profile awaiting delete confirmation.
 	pub(super) confirm_delete: Signal<Option<String>>,
+	/// The session awaiting delete confirmation.
+	pub(super) session_delete: Signal<Option<SessionMeta>>,
 	pub(super) new_api: Signal<ProviderApi>,
 	pub(super) new_preset: Signal<ProviderPreset>,
 	pub(super) new_name: Signal<String>,
@@ -82,6 +84,12 @@ pub(crate) struct Controller {
 	pub(super) new_token: Signal<String>,
 	pub(super) new_models: Signal<String>,
 	pub(super) input_text: Signal<String>,
+	/// Whether the message input has the keyboard focus (Ctrl+Enter send).
+	pub(super) composer_focused: Signal<bool>,
+	/// Which key sends a chat message (Enter or Ctrl+Enter).
+	pub(super) send_key: Signal<SendKey>,
+	/// System, light or dark appearance.
+	pub(super) theme_mode: Signal<ThemeMode>,
 	/// System prompt settings: user-added segments and disabled defaults.
 	pub(super) prompt_settings: Signal<system_prompt::PromptSettings>,
 	/// The provider/model used to generate session titles (`None`: derive
@@ -138,6 +146,8 @@ impl Controller {
 		let title_model = valid_model(app_settings.title_model);
 		let judge_model = valid_model(app_settings.judge_model);
 		let auto_compact = app_settings.auto_compact;
+		let send_key = app_settings.send_key;
+		let theme_mode = app_settings.theme_mode;
 		let loaded = data_dir
 			.as_deref()
 			.map(session::load_all)
@@ -163,6 +173,7 @@ impl Controller {
 			fetching_models: signal(false),
 			editing_provider: signal(None),
 			confirm_delete: signal(None),
+			session_delete: signal(None),
 			new_api: signal(ProviderApi::OpenAICompatible),
 			new_preset: signal(ProviderPreset::Custom),
 			new_name: signal(String::new()),
@@ -170,6 +181,9 @@ impl Controller {
 			new_token: signal(String::new()),
 			new_models: signal(String::new()),
 			input_text: signal(String::new()),
+			composer_focused: signal(false),
+			send_key: signal(send_key),
+			theme_mode: signal(theme_mode),
 			prompt_settings: signal(prompt_settings),
 			title_model: signal(title_model),
 			judge_model: signal(judge_model),
@@ -186,6 +200,7 @@ impl Controller {
 			owner: Owner::current(),
 			data_dir: data_dir.clone(),
 		};
+		set_color_scheme(theme_appearance(theme_mode));
 		// Restore the active session when its workspace still exists.
 		if let Some(active_id) = &active_on_disk {
 			let saved = ctrl
@@ -430,6 +445,26 @@ impl Controller {
 		self.save_settings();
 	}
 
+	/// Selects which key sends a chat message and saves the setting.
+	pub(super) fn select_send_key(&self, send_key: SendKey) {
+		if self.send_key.get_untracked() == send_key {
+			return;
+		}
+		self.send_key.set(send_key);
+		self.save_settings();
+	}
+
+	/// Selects the appearance (system, light or dark), applies it immediately
+	/// and saves the setting.
+	pub(super) fn select_theme_mode(&self, theme_mode: ThemeMode) {
+		if self.theme_mode.get_untracked() == theme_mode {
+			return;
+		}
+		self.theme_mode.set(theme_mode);
+		set_color_scheme(theme_appearance(theme_mode));
+		self.save_settings();
+	}
+
 	/// The configured model when its provider and model still exist.
 	fn effective_model_choice(&self, signal: Signal<Option<ModelChoice>>) -> Option<ModelChoice> {
 		let selection = signal.get_untracked()?;
@@ -476,6 +511,8 @@ impl Controller {
 			title_model: self.title_model.get_untracked(),
 			judge_model: self.judge_model.get_untracked(),
 			auto_compact: self.auto_compact.get_untracked(),
+			send_key: self.send_key.get_untracked(),
+			theme_mode: self.theme_mode.get_untracked(),
 		};
 		if let Err(error) = settings::save(dir, &settings) {
 			self.error.set(Some(error));
@@ -1100,6 +1137,99 @@ impl Controller {
 		self.cancel_active();
 		self.save_session();
 		self.show_session(&target);
+		self.save_session();
+	}
+
+	/// Asks for confirmation before deleting session `id`.
+	pub(super) fn ask_delete_session(&self, id: &str) {
+		let Some(meta) = self
+			.sessions
+			.get_untracked()
+			.into_iter()
+			.find(|session| session.id == id)
+		else {
+			return;
+		};
+		batch(|| {
+			self.session_delete.set(Some(meta));
+			self.error.set(None);
+		});
+	}
+
+	/// Closes the session delete confirmation without deleting anything.
+	pub(super) fn cancel_delete_session(&self) {
+		self.session_delete.set(None);
+	}
+
+	/// Deletes the session awaiting confirmation. If it was the active
+	/// session, switches to a remaining session (or clears the workspace when
+	/// none are left).
+	pub(super) fn confirm_delete_session(&self) {
+		let Some(meta) = self.session_delete.get_untracked() else {
+			return;
+		};
+		let id = meta.id;
+		let deleting_active = self.active_session.get_untracked().as_deref() == Some(id.as_str());
+		if deleting_active {
+			self.cancel_active();
+		}
+		let mut removed_index = None;
+		{
+			let mut store = self.store.borrow_mut();
+			if let Some(index) = store.iter().position(|session| session.id == id) {
+				store.remove(index);
+				removed_index = Some(index);
+			}
+		}
+		self.session_delete.set(None);
+		let mut delete_error = None;
+		if let Some(dir) = &self.data_dir {
+			if let Err(error) = session::delete_one(dir, &id) {
+				delete_error = Some(error);
+			}
+		}
+		if !deleting_active {
+			if let Some(error) = delete_error {
+				self.error.set(Some(error));
+			}
+			self.save_session();
+			return;
+		}
+		let next = {
+			let store = self.store.borrow();
+			if store.is_empty() {
+				None
+			} else {
+				let start = removed_index.unwrap_or(0).min(store.len() - 1);
+				let mut order: Vec<usize> = (0..store.len()).collect();
+				order.sort_by_key(|&index| index.abs_diff(start));
+				order
+					.into_iter()
+					.find(|&index| {
+						store[index].workspace.as_deref().is_none_or(|path| {
+							std::path::Path::new(path).is_dir()
+						})
+					})
+					.map(|index| store[index].clone())
+			}
+		};
+		if let Some(session) = next {
+			self.show_session(&session);
+		} else {
+			batch(|| {
+				self.active_session.set(None);
+				self.workspace.set(None);
+				self.workspace_input.set(String::new());
+				self.conversation.set(Vec::new());
+				self.proposals.set(Vec::new());
+				self.input_text.set(String::new());
+				self.busy.set(false);
+				self.error.set(None);
+			});
+		}
+		if let Some(error) = delete_error {
+			self.error.set(Some(error));
+		}
 		self.save_session();
 	}
 
@@ -1810,6 +1940,15 @@ impl Controller {
 				});
 			}
 		}
+	}
+}
+
+/// The NSH appearance for a theme setting.
+fn theme_appearance(mode: ThemeMode) -> Appearance {
+	match mode {
+		ThemeMode::System => Appearance::System,
+		ThemeMode::Light => Appearance::Light,
+		ThemeMode::Dark => Appearance::Dark,
 	}
 }
 
