@@ -1,12 +1,12 @@
-//! The "MCP" settings tab: configured external MCP servers, connection
-//! status, discovered tools and the add-server form.
+//! The "MCP" settings tab: add-server form at the top, then a search field
+//! and the configured servers, connection status and discovered tools.
 
 use nsh_base::{button, input, theme};
 use nsh_core::prelude::*;
 use nsh_icon_tabler::{Icon, Tabler, icon, labeled_icon};
 
-use crate::agent::mcp::McpConnectionState;
-use crate::settings::McpTransport;
+use crate::agent::mcp::{McpConnectionState, McpServerState};
+use crate::settings::{McpServerConfig, McpTransport};
 
 use super::controller::{Controller, McpDraftTransport};
 use super::settings_dialog::segment_toggle_button;
@@ -15,6 +15,8 @@ use super::widgets::{field_caption, icon_label, label};
 /// The "MCP" tab.
 pub(super) fn mcp_panel(ctrl: &Controller) -> AnyElement {
 	let ctrl = ctrl.clone();
+	let search_ctrl = ctrl.clone();
+	let change_ctrl = ctrl.clone();
 	view()
 		.flex_col()
 		.gap_3()
@@ -24,11 +26,21 @@ pub(super) fn mcp_panel(ctrl: &Controller) -> AnyElement {
 				.text_size(px(12.0))
 				.text_color(move || theme().muted_foreground),
 		)
+		.child(add_server_form(&ctrl))
+		.child(
+			input()
+				.test_id("mcp-search-input")
+				.w_full()
+				.placeholder("MCP サーバーを検索…")
+				.value(move || search_ctrl.mcp_search.get())
+				.on_change(move |value: &str| {
+					change_ctrl.mcp_search.set(value.to_string())
+				}),
+		)
 		.child(dynamic({
 			let ctrl = ctrl.clone();
 			move || mcp_server_list(&ctrl)
 		}))
-		.child(add_server_form(&ctrl))
 		.into_element()
 }
 
@@ -75,8 +87,12 @@ fn add_server_form(ctrl: &Controller) -> AnyElement {
 	let command_change = ctrl.clone();
 	let args_value = ctrl.clone();
 	let args_change = ctrl.clone();
+	let env_value = ctrl.clone();
+	let env_change = ctrl.clone();
 	let url_value = ctrl.clone();
 	let url_change = ctrl.clone();
+	let headers_value = ctrl.clone();
+	let headers_change = ctrl.clone();
 	let add_ctrl = ctrl.clone();
 	let stdio_cond = ctrl.clone();
 	let http_cond = ctrl.clone();
@@ -147,6 +163,19 @@ fn add_server_form(ctrl: &Controller) -> AnyElement {
 								args_change.new_mcp_args.set(value.to_string())
 							}),
 					)
+					.child(field_caption("環境変数（KEY=VALUE、1行に1つ）"))
+					.child(
+						input()
+							.test_id("mcp-env-input")
+							.w_full()
+							.multiline(true)
+							.min_h(px(64.0))
+							.placeholder("例: API_KEY=xxx")
+							.value(move || env_value.new_mcp_env.get())
+							.on_change(move |value: &str| {
+								env_change.new_mcp_env.set(value.to_string())
+							}),
+					)
 			},
 		))
 		.child(when(
@@ -164,6 +193,21 @@ fn add_server_form(ctrl: &Controller) -> AnyElement {
 							.value(move || url_value.new_mcp_url.get())
 							.on_change(move |value: &str| {
 								url_change.new_mcp_url.set(value.to_string())
+							}),
+					)
+					.child(field_caption("HTTP ヘッダー（Name: Value、1行に1つ）"))
+					.child(
+						input()
+							.test_id("mcp-headers-input")
+							.w_full()
+							.multiline(true)
+							.min_h(px(64.0))
+							.placeholder("例: Authorization: Bearer xxx")
+							.value(move || headers_value.new_mcp_headers.get())
+							.on_change(move |value: &str| {
+								headers_change
+									.new_mcp_headers
+									.set(value.to_string())
 							}),
 					)
 			},
@@ -185,9 +229,43 @@ fn add_server_form(ctrl: &Controller) -> AnyElement {
 		.into_element()
 }
 
+/// Whether `server` matches the MCP tab's search query (name, transport,
+/// URL/command/args, configured env/header names, status, or tools).
+fn server_matches(
+	server: &McpServerConfig,
+	state: &McpServerState,
+	transport_text: &str,
+	status_text: &str,
+	query: &str,
+) -> bool {
+	if query.is_empty() {
+		return true;
+	}
+	let mut fields = vec![server.name.as_str(), transport_text, status_text];
+	match &server.transport {
+		McpTransport::Stdio { command, args, env } => {
+			fields.push(command);
+			fields.extend(args.iter().map(String::as_str));
+			fields.extend(env.keys().map(String::as_str));
+		}
+		McpTransport::Http { url, headers } => {
+			fields.push(url);
+			fields.extend(headers.keys().map(String::as_str));
+		}
+	}
+	for tool in &state.tools {
+		fields.push(&tool.name);
+		fields.push(&tool.description);
+	}
+	fields
+		.iter()
+		.any(|field| field.to_lowercase().contains(query))
+}
+
 fn mcp_server_list(ctrl: &Controller) -> AnyElement {
 	let servers = ctrl.mcp_servers.get();
 	let states = ctrl.mcp_status.get();
+	let query = ctrl.mcp_search.get().trim().to_lowercase();
 	if servers.is_empty() {
 		return view()
 			.child(
@@ -198,6 +276,7 @@ fn mcp_server_list(ctrl: &Controller) -> AnyElement {
 			.into_element();
 	}
 	let mut column = view().flex_col().gap_2();
+	let mut shown = 0usize;
 	for (index, server) in servers.into_iter().enumerate() {
 		let state = states.get(&server.name).cloned().unwrap_or_default();
 		let enabled = server.enabled;
@@ -215,20 +294,75 @@ fn mcp_server_list(ctrl: &Controller) -> AnyElement {
 				}
 			}
 		};
-		let is_error = enabled && matches!(state.connection, McpConnectionState::Error(_));
 		let transport_text = match &server.transport {
-			McpTransport::Stdio { command, args } if args.is_empty() => {
+			McpTransport::Stdio { command, args, .. } if args.is_empty() => {
 				format!("stdio: {command}")
 			}
-			McpTransport::Stdio { command, args } => {
+			McpTransport::Stdio { command, args, .. } => {
 				format!("stdio: {command} {}", args.join(" "))
 			}
-			McpTransport::Http { url } => format!("Streamable HTTP: {url}"),
+			McpTransport::Http { url, .. } => format!("Streamable HTTP: {url}"),
+		};
+		if !server_matches(&server, &state, &transport_text, &status_text, &query) {
+			continue;
+		}
+		shown += 1;
+		let is_error = enabled && matches!(state.connection, McpConnectionState::Error(_));
+		let extra_names = match &server.transport {
+			McpTransport::Stdio { env, .. } if !env.is_empty() => Some(format!(
+				"環境変数: {}",
+				env.keys().cloned().collect::<Vec<_>>().join(", ")
+			)),
+			McpTransport::Http { headers, .. } if !headers.is_empty() => Some(format!(
+				"ヘッダー: {}",
+				headers.keys().cloned().collect::<Vec<_>>().join(", ")
+			)),
+			_ => None,
 		};
 		let toggle_ctrl = ctrl.clone();
 		let toggle_name = server.name.clone();
 		let remove_ctrl = ctrl.clone();
 		let remove_name = server.name.clone();
+		let mut summary = view()
+			.flex_1()
+			.min_w_0()
+			.flex_col()
+			.gap_1()
+			.child(
+				text(server.name.clone())
+					.text_size(px(13.0))
+					.font_weight(FontWeight::SEMIBOLD)
+					.text_color(move || {
+						if enabled {
+							theme().card_foreground
+						} else {
+							theme().muted_foreground
+						}
+					}),
+			)
+			.child(
+				text(transport_text)
+					.text_size(px(11.0))
+					.text_color(move || theme().muted_foreground),
+			);
+		if let Some(names) = extra_names {
+			summary = summary.child(
+				text(names)
+					.text_size(px(11.0))
+					.text_color(move || theme().muted_foreground),
+			);
+		}
+		summary = summary.child(
+			text(status_text)
+				.text_size(px(11.0))
+				.text_color(move || {
+					if is_error {
+						theme().destructive
+					} else {
+						theme().muted_foreground
+					}
+				}),
+		);
 		let mut card = view()
 			.test_id(&format!("mcp-server-{index}"))
 			.flex_col()
@@ -260,41 +394,7 @@ fn mcp_server_list(ctrl: &Controller) -> AnyElement {
 								}
 							}),
 					)
-					.child(
-						view()
-							.flex_1()
-							.min_w_0()
-							.flex_col()
-							.gap_1()
-							.child(
-								text(server.name.clone())
-									.text_size(px(13.0))
-									.font_weight(FontWeight::SEMIBOLD)
-									.text_color(move || {
-										if enabled {
-											theme().card_foreground
-										} else {
-											theme().muted_foreground
-										}
-									}),
-							)
-							.child(
-								text(transport_text)
-									.text_size(px(11.0))
-									.text_color(move || theme().muted_foreground),
-							)
-							.child(
-								text(status_text)
-									.text_size(px(11.0))
-									.text_color(move || {
-										if is_error {
-											theme().destructive
-										} else {
-											theme().muted_foreground
-										}
-									}),
-							),
-					)
+					.child(summary)
 					.child(segment_toggle_button(
 						&format!("toggle-mcp-server-{index}"),
 						enabled,
@@ -350,6 +450,13 @@ fn mcp_server_list(ctrl: &Controller) -> AnyElement {
 			card = card.child(tools);
 		}
 		column = column.child(card);
+	}
+	if shown == 0 {
+		column = column.child(
+			text("一致する MCP サーバーがありません")
+				.text_size(px(12.0))
+				.text_color(move || theme().muted_foreground),
+		);
 	}
 	column.into_element()
 }

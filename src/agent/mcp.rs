@@ -3,10 +3,11 @@
 //! connection states through a channel and calls tools synchronously from a
 //! worker thread.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+use http::{HeaderName, HeaderValue};
 use rmcp::model::{
 	CallToolRequestParams, CallToolResult, ContentBlock, ResourceContents,
 	Tool as RmcpTool,
@@ -14,6 +15,7 @@ use rmcp::model::{
 use rmcp::service::{Peer, RunningService};
 use rmcp::transport::StreamableHttpClientTransport;
 use rmcp::transport::child_process::{TokioChildProcess, process_wrap::tokio::CommandWrap};
+use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
 use rmcp::{RoleClient, ServiceExt};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedSender;
@@ -155,6 +157,77 @@ fn unique_tool_name(base: &str, used: &mut HashSet<String>) -> String {
 		}
 		suffix += 1;
 	}
+}
+
+/// Parses `KEY=VALUE` lines from the MCP add form into environment variables.
+/// Empty lines are skipped; malformed lines report their 1-based line number.
+pub(crate) fn parse_env_lines(input: &str) -> Result<BTreeMap<String, String>, String> {
+	let mut env = BTreeMap::new();
+	for (index, raw) in input.lines().enumerate() {
+		let line = raw.trim();
+		if line.is_empty() {
+			continue;
+		}
+		let line_number = index + 1;
+		let Some((key, value)) = line.split_once('=') else {
+			return Err(format!(
+				"環境変数の形式が正しくありません（KEY=VALUE、{line_number} 行目）"
+			));
+		};
+		let key = key.trim();
+		if key.is_empty() {
+			return Err(format!("環境変数名が空です（{line_number} 行目）"));
+		}
+		env.insert(key.to_string(), value.trim().to_string());
+	}
+	Ok(env)
+}
+
+/// Parses `Name: Value` lines from the MCP add form into HTTP headers.
+/// Empty lines are skipped; malformed lines report their 1-based line number.
+pub(crate) fn parse_header_lines(input: &str) -> Result<BTreeMap<String, String>, String> {
+	let mut headers = BTreeMap::new();
+	for (index, raw) in input.lines().enumerate() {
+		let line = raw.trim();
+		if line.is_empty() {
+			continue;
+		}
+		let line_number = index + 1;
+		let Some((name, value)) = line.split_once(':') else {
+			return Err(format!(
+				"HTTP ヘッダーの形式が正しくありません（Name: Value、{line_number} 行目）"
+			));
+		};
+		let name = name.trim();
+		if name.is_empty() {
+			return Err(format!("HTTP ヘッダー名が空です（{line_number} 行目）"));
+		}
+		HeaderName::from_bytes(name.as_bytes())
+			.map_err(|_| format!("HTTP ヘッダー名が不正です（{line_number} 行目）: {name}"))?;
+		let value = value.trim();
+		HeaderValue::from_str(value).map_err(|_| {
+			format!("HTTP ヘッダーの値が不正です（{line_number} 行目）: {name}")
+		})?;
+		headers.insert(name.to_string(), value.to_string());
+	}
+	Ok(headers)
+}
+
+/// Converts configured header strings into typed HTTP header pairs, reporting
+/// invalid names or values with a clear error before a request is attempted.
+fn typed_headers(
+	headers: &BTreeMap<String, String>,
+) -> Result<HashMap<HeaderName, HeaderValue>, String> {
+	let mut typed = HashMap::new();
+	for (name, value) in headers {
+		let name = name.trim();
+		let header_name = HeaderName::from_bytes(name.as_bytes())
+			.map_err(|_| format!("HTTP ヘッダー名が不正です: {name}"))?;
+		let header_value = HeaderValue::from_str(value.trim())
+			.map_err(|_| format!("HTTP ヘッダーの値が不正です: {name}"))?;
+		typed.insert(header_name, header_value);
+	}
+	Ok(typed)
 }
 
 fn fingerprint(server: &McpServerConfig) -> String {
@@ -423,16 +496,24 @@ async fn connect_server(
 	config: &McpServerConfig,
 ) -> Result<(RunningService<RoleClient, ()>, Vec<McpTool>), String> {
 	let service = match &config.transport {
-		McpTransport::Stdio { command, args } => {
+		McpTransport::Stdio {
+			command,
+			args,
+			env,
+		} => {
 			let command = command.trim();
 			if command.is_empty() {
 				return Err("MCP サーバーのコマンドが空です".into());
 			}
 			let command = command.to_string();
 			let args = args.clone();
+			let env = env.clone();
 			let child = TokioChildProcess::new(CommandWrap::with_new(command, |cmd| {
 				for arg in &args {
 					cmd.arg(arg);
+				}
+				for (key, value) in &env {
+					cmd.env(key, value);
 				}
 			}))
 			.map_err(|error| format!("MCP サーバーを起動できません: {error}"))?;
@@ -441,7 +522,7 @@ async fn connect_server(
 				.await
 				.map_err(|error| format!("MCP サーバーに接続できません: {error}"))?
 		}
-		McpTransport::Http { url } => {
+		McpTransport::Http { url, headers } => {
 			let url = url.trim();
 			if !(url.starts_with("http://") || url.starts_with("https://")) {
 				return Err(
@@ -449,7 +530,11 @@ async fn connect_server(
 						.into(),
 				);
 			}
-			let transport = StreamableHttpClientTransport::from_uri(url.to_string());
+			let custom_headers = typed_headers(headers)?;
+			let transport = StreamableHttpClientTransport::from_config(
+				StreamableHttpClientTransportConfig::with_uri(url.to_string())
+					.custom_headers(custom_headers),
+			);
 			()
 				.serve(transport)
 				.await
@@ -565,6 +650,7 @@ mod tests {
 			transport: McpTransport::Stdio {
 				command: "mock".into(),
 				args: Vec::new(),
+				env: BTreeMap::new(),
 			},
 		}
 	}
@@ -667,5 +753,55 @@ mod tests {
 		let event = rx.try_recv().expect("disconnect event");
 		let McpEvent::State { state, .. } = event;
 		assert_eq!(state.connection, McpConnectionState::Disconnected);
+	}
+
+	#[test]
+	fn parses_env_and_header_lines_from_the_add_form() {
+		let env = parse_env_lines(" API_KEY = secret \n\n LOG_LEVEL=debug\nEMPTY=\n").unwrap();
+		assert_eq!(
+			env,
+			BTreeMap::from([
+				("API_KEY".to_string(), "secret".to_string()),
+				("EMPTY".to_string(), String::new()),
+				("LOG_LEVEL".to_string(), "debug".to_string()),
+			])
+		);
+		assert!(parse_env_lines("NO_SEPARATOR").unwrap_err().contains("1 行目"));
+		assert!(parse_env_lines("\n=value").unwrap_err().contains("2 行目"));
+
+		let headers = parse_header_lines(
+			" Authorization: Bearer token \nX-Trace: abc:def\n\nX-Empty:\n",
+		)
+		.unwrap();
+		assert_eq!(
+			headers,
+			BTreeMap::from([
+				("Authorization".to_string(), "Bearer token".to_string()),
+				("X-Empty".to_string(), String::new()),
+				("X-Trace".to_string(), "abc:def".to_string()),
+			])
+		);
+		assert!(parse_header_lines("MissingColon").unwrap_err().contains("1 行目"));
+		assert!(
+			parse_header_lines("\nBad Header: value")
+				.unwrap_err()
+				.contains("2 行目")
+		);
+		assert!(
+			parse_header_lines("X-Test: bad\nvalue")
+				.unwrap_err()
+				.contains("2 行目")
+		);
+
+		let typed = typed_headers(&headers).unwrap();
+		assert_eq!(
+			typed.get(&HeaderName::from_static("authorization")).unwrap(),
+			&HeaderValue::from_static("Bearer token")
+		);
+		assert!(typed_headers(&BTreeMap::from([(
+			"Bad Header".to_string(),
+			"value".to_string()
+		)]))
+		.is_err());
 	}
 }

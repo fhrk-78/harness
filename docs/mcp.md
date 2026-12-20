@@ -34,7 +34,10 @@ rmcp = { version = "3.16", default-features = false, features = [
       "transport": {
         "type": "stdio",
         "command": "npx",
-        "args": ["-y", "@modelcontextprotocol/server-filesystem", "C:\\work"]
+        "args": ["-y", "@modelcontextprotocol/server-filesystem", "C:\\work"],
+        "env": {
+          "LOG_LEVEL": "debug"
+        }
       }
     },
     {
@@ -42,7 +45,10 @@ rmcp = { version = "3.16", default-features = false, features = [
       "enabled": false,
       "transport": {
         "type": "http",
-        "url": "https://mcp.example.com/mcp"
+        "url": "https://mcp.example.com/mcp",
+        "headers": {
+          "Authorization": "Bearer token"
+        }
       }
     }
   ]
@@ -51,13 +57,16 @@ rmcp = { version = "3.16", default-features = false, features = [
 
 - `name`: 一意な表示名（ツール名のプレフィックスにも使う）
 - `enabled`: 省略時は `true`。`false` のサーバーは接続せず、ツールも公開しない
-- `transport`: 内部タグ `type` で `stdio`（`command` と `args`）または `http`（`url`）を表す
+- `transport`: 内部タグ `type` で `stdio`（`command`・`args`・`env`）または `http`（`url`・`headers`）を表す
+  - `env` / `headers` は省略可（既定は空）。値は `settings.json` に平文で保存される
 - 読み込み・保存時に正規化する:
   - `name` を trim し、空名は除外。大文字小文字を無視した重複名は先勝ちで2件目以降を除外
   - `command` / `url` を trim し、空ならそのサーバーを除外
   - `args` は各要素を trim し、空要素を除去
-  - 既存の `settings.json` に `mcp_servers` が無ければ空配列（`settings.rs` の `#[serde(default)]`）
+  - `env` / `headers` はキー・値を trim し、キーが空の項目を除去
+  - 既存の `settings.json` に `mcp_servers` が無ければ空配列（`settings.rs` の `#[serde(default)]`）。`env` / `headers` も省略時は空
 - 設定 UI の引数欄は空白区切りの簡易入力。空白を含む引数が必要な場合は `settings.json` の `args` に直接書く
+- 設定 UI の環境変数・HTTP ヘッダー欄は1行に1項目（`KEY=VALUE` / `Name: Value`）。値に空白や `:` を含む場合は最初の区切り文字以降をそのまま値として扱う（前後の空白は trim）
 
 ## 設定 UI（「MCP」タブ）
 
@@ -74,14 +83,16 @@ rmcp = { version = "3.16", default-features = false, features = [
   - 削除ボタン `remove-mcp-server-{index}`（`Tabler::Trash`、accessibility label「削除」）。設定から削除して切断
   - 有効かつ接続済みなら検出ツール名と説明の一覧を表示する
   - サーバーが無いときは「MCP サーバーは登録されていません。」
-- 追加フォーム（`dynamic` の外の静的ツリー）:
+- 追加フォーム（`dynamic` の外の静的ツリー）をタブの一番上に置き、その下に検索欄 `mcp-search-input`、さらに下にサーバー一覧を置く:
   - 名前 `mcp-name-input`
   - 接続方式の切替ボタン `mcp-transport-stdio`（`Terminal`、「stdio」）と `mcp-transport-http`（`World`、「Streamable HTTP」）。選択中は primary 背景＋primary_foreground
-  - stdio 選択時: コマンド `mcp-command-input`、引数（空白区切り） `mcp-args-input`
-  - HTTP 選択時: URL `mcp-url-input`
+  - stdio 選択時: コマンド `mcp-command-input`、引数（空白区切り） `mcp-args-input`、環境変数 `mcp-env-input`（複数行、1行に1つ `KEY=VALUE`）
+  - HTTP 選択時: URL `mcp-url-input`、HTTP ヘッダー `mcp-headers-input`（複数行、1行に1つ `Name: Value`）
   - 追加ボタン `add-mcp-server`（`Plus`、「追加」）。成功時はドラフトを空にして Stdio に戻し、設定を保存して接続を開始する
-  - 空名・重複名・空コマンド/URL は `error` シグナルにエラーを設定して追加しない
-  - 設定フルページを開くたびにドラフトは空へ戻る
+  - 空名・重複名・空コマンド/URL は `error` シグナルにエラーを設定して追加しない。環境変数・ヘッダーは `KEY=VALUE` / `Name: Value` 形式でない行・空のキー・不正なヘッダー名/値を `mcp::parse_env_lines` / `parse_header_lines` が行番号付きで拒否する
+  - 設定フルページを開くたびにドラフトと検索欄は空へ戻る
+- 検索欄 `mcp-search-input`（placeholder「MCP サーバーを検索…」）は、サーバー名・接続方式の要約（コマンド/引数/URL）・環境変数名・ヘッダー名・状態・ツール名/説明を大文字小文字を無視して部分一致絞り込みする。一致なしは「一致する MCP サーバーがありません」。カードの test_id（`mcp-server-{index}` など）の index は絞り込み後も元の登録位置を保つ
+- カードには接続方式の要約に加え、設定がある場合は `環境変数: NAME, ...` / `ヘッダー: Name, ...` と**名前だけ**を表示する（値は表示しない）
 - 既存サーバーの編集 UI は持たない（変更したい場合は削除して追加し直す）。エラー後の再試行はオフ→オン、または削除→追加で行う
 
 ## 接続管理（`src/agent/mcp.rs`）
@@ -94,6 +105,8 @@ NSH に依存しない。専用の tokio マルチスレッドランタイム（
   - 無効・削除・設定変更（フィンガープリント不一致）の接続は取り除き、`cancellation_token().cancel()` して `waiting()` をランタイムに任せる。状態は `Disconnected` にしてイベント送信
   - 新たに有効になったサーバーは `Connecting` 状態をイベント送信し、ランタイムで接続を開始する
   - 接続処理: トランスポート作成 → `().serve(transport).await` → `peer().list_all_tools().await` → `Connected` とツール一覧を保存してイベント送信。失敗・起動エラー・30 秒タイムアウトは `Error(message)` を保存してイベント送信
+  - stdio は `CommandWrap::with_new` のコマンドに `env` の各項目を `cmd.env(key, value)` で渡す（親プロセスの環境は継承）
+  - HTTP は `StreamableHttpClientTransport::from_config` に `StreamableHttpClientTransportConfig::custom_headers` を渡し、`headers` をすべてのリクエストへ付与する。ヘッダー名/値は `http::HeaderName` / `HeaderValue` で検証し、不正なら接続エラーにする
   - 接続完了時に設定が変わっていたら（フィンガープリント不一致・削除済み）その接続を破棄する
 - `call_tool(server, tool, arguments)` は同期 API（呼び出し側ワーカースレッドから使う）:
   - モックモードでなければ接続済みの `Peer` を複製して取り出す
@@ -151,7 +164,7 @@ MCP ツールは外部サーバーが任意の副作用を持つ可能性があ�
 
 ## 制限
 
-- MCP の resources / prompts / sampling / roots / elicitation / OAuth / サーバーごとのカスタム HTTP ヘッダー・環境変数 UI は未対応
+- MCP の resources / prompts / sampling / roots / elicitation / OAuth は未対応
 - ツール一覧は接続時に1回だけ取得し、`tools/list_changed` 通知による再取得は未実装（再接続で更新）
 - 接続エラー後の自動リトライは無い（オフ→オン、または削除→追加で再接続）
 - 複数サーバー間で公開名が衝突した場合は `_2` などの接尾辞で回避するが、モデルに見える名前は接続状態・ツール順に依存する

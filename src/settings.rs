@@ -116,9 +116,17 @@ pub enum McpTransport {
 		command: String,
 		#[serde(default)]
 		args: Vec<String>,
+		/// Extra environment variables passed to the child process.
+		#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+		env: BTreeMap<String, String>,
 	},
 	/// Connect to a Streamable HTTP MCP endpoint.
-	Http { url: String },
+	Http {
+		url: String,
+		/// Extra HTTP headers sent with every request.
+		#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+		headers: BTreeMap<String, String>,
+	},
 }
 
 /// One configured MCP server in `settings.json`.
@@ -147,6 +155,7 @@ impl McpServerConfig {
 			transport: McpTransport::Stdio {
 				command: command.trim().to_string(),
 				args,
+				env: BTreeMap::new(),
 			},
 		}
 	}
@@ -159,6 +168,7 @@ impl McpServerConfig {
 			enabled: true,
 			transport: McpTransport::Http {
 				url: url.trim().to_string(),
+				headers: BTreeMap::new(),
 			},
 		}
 	}
@@ -273,6 +283,20 @@ fn normalize_context_limit(limit: usize) -> usize {
 	}
 }
 
+fn normalize_mcp_map(values: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+	values
+		.iter()
+		.filter_map(|(key, value)| {
+			let key = key.trim();
+			if key.is_empty() {
+				None
+			} else {
+				Some((key.to_string(), value.trim().to_string()))
+			}
+		})
+		.collect()
+}
+
 fn normalize_mcp_servers(servers: &[McpServerConfig]) -> Vec<McpServerConfig> {
 	let mut normalized: Vec<McpServerConfig> = Vec::new();
 	for server in servers {
@@ -285,7 +309,11 @@ fn normalize_mcp_servers(servers: &[McpServerConfig]) -> Vec<McpServerConfig> {
 			continue;
 		}
 		let transport = match &server.transport {
-			McpTransport::Stdio { command, args } => {
+			McpTransport::Stdio {
+				command,
+				args,
+				env,
+			} => {
 				let command = command.trim();
 				if command.is_empty() {
 					continue;
@@ -298,15 +326,17 @@ fn normalize_mcp_servers(servers: &[McpServerConfig]) -> Vec<McpServerConfig> {
 				McpTransport::Stdio {
 					command: command.to_string(),
 					args,
+					env: normalize_mcp_map(env),
 				}
 			}
-			McpTransport::Http { url } => {
+			McpTransport::Http { url, headers } => {
 				let url = url.trim();
 				if url.is_empty() {
 					continue;
 				}
 				McpTransport::Http {
 					url: url.to_string(),
+					headers: normalize_mcp_map(headers),
 				}
 			}
 		};
@@ -409,13 +439,35 @@ mod tests {
 				"".into(),
 			],
 			mcp_servers: vec![
-				McpServerConfig::stdio(" files ", " npx ", vec![" -y ".into(), "".into()]),
-				McpServerConfig::http("remote", " https://example.test/mcp "),
+				McpServerConfig {
+					name: " files ".into(),
+					enabled: true,
+					transport: McpTransport::Stdio {
+						command: " npx ".into(),
+						args: vec![" -y ".into(), "".into()],
+						env: BTreeMap::from([
+							(" API_KEY ".into(), " secret ".into()),
+							("   ".into(), "ignored".into()),
+						]),
+					},
+				},
+				McpServerConfig {
+					name: "remote".into(),
+					enabled: true,
+					transport: McpTransport::Http {
+						url: " https://example.test/mcp ".into(),
+						headers: BTreeMap::from([(
+							" Authorization ".into(),
+							" Bearer token ".into(),
+						)]),
+					},
+				},
 				McpServerConfig {
 					name: "FILES".into(),
 					enabled: false,
 					transport: McpTransport::Http {
 						url: "https://duplicate.test".into(),
+						headers: BTreeMap::new(),
 					},
 				},
 				McpServerConfig::stdio("", "npx", Vec::new()),
@@ -447,8 +499,26 @@ mod tests {
 				provider_enabled: expected_provider_enabled,
 				disabled_skills: vec!["alpha".into(), "hide-skill".into()],
 				mcp_servers: vec![
-					McpServerConfig::stdio("files", "npx", vec!["-y".into()]),
-					McpServerConfig::http("remote", "https://example.test/mcp"),
+					McpServerConfig {
+						name: "files".into(),
+						enabled: true,
+						transport: McpTransport::Stdio {
+							command: "npx".into(),
+							args: vec!["-y".into()],
+							env: BTreeMap::from([("API_KEY".into(), "secret".into())]),
+						},
+					},
+					McpServerConfig {
+						name: "remote".into(),
+						enabled: true,
+						transport: McpTransport::Http {
+							url: "https://example.test/mcp".into(),
+							headers: BTreeMap::from([(
+								"Authorization".into(),
+								"Bearer token".into(),
+							)]),
+						},
+					},
 				],
 			}
 		);
@@ -528,6 +598,40 @@ mod tests {
 		assert_eq!(
 			load(&dir).context_limit_tokens,
 			crate::context::DEFAULT_CONTEXT_LIMIT_TOKENS
+		);
+		let _ = std::fs::remove_dir_all(&dir);
+	}
+
+	#[test]
+	fn legacy_mcp_transports_default_to_empty_env_and_headers() {
+		let dir = temp_dir("mcp-legacy");
+		std::fs::create_dir_all(&dir).unwrap();
+		std::fs::write(
+			path(&dir),
+			r#"{
+				"mcp_servers": [
+					{"name": "s", "transport": {"type": "stdio", "command": "npx", "args": ["-y"]}},
+					{"name": "h", "transport": {"type": "http", "url": "https://example.test/mcp"}}
+				]
+			}"#,
+		)
+		.unwrap();
+		let loaded = load(&dir);
+		assert_eq!(loaded.mcp_servers.len(), 2);
+		assert_eq!(
+			loaded.mcp_servers[0].transport,
+			McpTransport::Stdio {
+				command: "npx".into(),
+				args: vec!["-y".into()],
+				env: BTreeMap::new(),
+			}
+		);
+		assert!(
+			matches!(&loaded.mcp_servers[1].transport, McpTransport::Http { url, headers } if url == "https://example.test/mcp" && headers.is_empty())
+		);
+		assert_eq!(
+			McpServerConfig::http("h", " https://example.test/mcp ").transport,
+			loaded.mcp_servers[1].transport
 		);
 		let _ = std::fs::remove_dir_all(&dir);
 	}

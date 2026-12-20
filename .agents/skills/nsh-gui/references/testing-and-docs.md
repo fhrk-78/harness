@@ -121,7 +121,7 @@ if (settingsButton) {
 - ワークスペース: `workspace-input`（パス直接入力、Enter = `on_submit` で適用）、`pick-folder`
 - サイドバー: `workspace-input`, `pick-folder`, `session-{index}`（セッション一覧）, `open-settings-dialog`
 - 設定フルページ: `settings-dialog`, `settings-content`, `close-settings-dialog`（「戻る」）, `settings-tab-general`, `settings-tab-providers`, `settings-tab-mcp`, `settings-tab-system-prompt`, `settings-tab-skills`, `settings-tab-about`
-- MCP（「MCP」タブ内）: `mcp-name-input`, `mcp-transport-stdio`, `mcp-transport-http`, `mcp-command-input`, `mcp-args-input`, `mcp-url-input`, `add-mcp-server`, `mcp-server-{index}`, `toggle-mcp-server-{index}`, `remove-mcp-server-{index}`
+- MCP（「MCP」タブ内）: `mcp-name-input`, `mcp-transport-stdio`, `mcp-transport-http`, `mcp-command-input`, `mcp-args-input`, `mcp-env-input`, `mcp-url-input`, `mcp-headers-input`, `add-mcp-server`, `mcp-search-input`, `mcp-server-{index}`, `toggle-mcp-server-{index}`, `remove-mcp-server-{index}`（`mcp-server-{index}` などの index は絞り込み後も元の登録位置）
 - スキル（「スキル」タブ内）: `toggle-skill-{name}`（認識しているスキルのオン/オフ）
 - 情報（「情報」タブ内）: `about-app-name`, `about-version`, `about-author`, `about-author-url`, `about-repository-link`
 - セッションタイトル生成モデル（「全般」タブ内）: `title-model-select`, `title-model-trigger`, `title-model-search`、承認判定モデル: `judge-model-select`, `judge-model-trigger`, `judge-model-search`、テーマ: `theme-select`, `theme-trigger`、コンテキスト上限: `context-limit-input`（設定）/ `context-limit-main-input`（右レビューペイン）、使用量サマリー `context-usage-summary`、送信キー: `send-key-select`, `send-key-trigger`、自動圧縮: `toggle-auto-compact`

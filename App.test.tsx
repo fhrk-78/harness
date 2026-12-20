@@ -1562,31 +1562,48 @@ test("configures MCP servers and approves discovered MCP tool calls", async () =
     await app.waitFor("id:settings-dialog");
     await app.press("id:settings-tab-mcp");
     await app.waitFor("id:mcp-name-input");
+    await app.waitFor("id:mcp-search-input");
     expect(app.texts()).toContain("MCP サーバーは登録されていません。");
+
+    // The add form comes before the search field and the server list.
+    const addLayout = app.layout("id:mcp-name-input");
+    const searchLayout = app.layout("id:mcp-search-input");
+    expect(addLayout !== null && searchLayout !== null).toBe(true);
+    if (addLayout && searchLayout) {
+      expect(addLayout.y).toBeLessThan(searchLayout.y);
+    }
 
     // Switching the transport shows the matching form fields.
     await app.press("id:mcp-transport-http");
     await app.waitFor("id:mcp-url-input");
+    await app.waitFor("id:mcp-headers-input");
     expect(app.shows("id:mcp-command-input")).toBe(false);
+    expect(app.shows("id:mcp-env-input")).toBe(false);
     await app.type("id:mcp-url-input", "https://example.test/mcp");
     expect(app.value("id:mcp-url-input")).toBe("https://example.test/mcp");
     await app.press("id:mcp-transport-stdio");
     await app.waitFor("id:mcp-command-input");
+    await app.waitFor("id:mcp-env-input");
     expect(app.shows("id:mcp-url-input")).toBe(false);
+    expect(app.shows("id:mcp-headers-input")).toBe(false);
 
-    // Add a stdio server; headless runs a deterministic mock connection.
+    // Add a stdio server with environment variables; headless runs a
+    // deterministic mock connection.
     await app.type("id:mcp-name-input", "mock");
     await app.type("id:mcp-command-input", "node");
     await app.type("id:mcp-args-input", "server.js --stdio");
+    await app.type("id:mcp-env-input", "API_KEY=secret\nLOG_LEVEL=debug");
     expect(app.value("id:mcp-name-input")).toBe("mock");
     await app.press("id:add-mcp-server");
     await app.waitFor("id:remove-mcp-server-0");
     await app.waitFor("text:接続済み（1 ツール）");
     expect(app.texts()).toContain("stdio: node server.js --stdio");
+    expect(app.texts()).toContain("環境変数: API_KEY, LOG_LEVEL");
     expect(app.texts()).toContain("echo");
     expect(app.texts()).toContain("Echoes text back (headless mock MCP tool).");
     expect(app.value("id:mcp-name-input")).toBe("");
     expect(app.value("id:mcp-command-input")).toBe("");
+    expect(app.value("id:mcp-env-input")).toBe("");
 
     // Disabling disconnects; re-enabling reconnects.
     await app.press("id:toggle-mcp-server-0");
@@ -1595,18 +1612,52 @@ test("configures MCP servers and approves discovered MCP tool calls", async () =
     await app.press("id:toggle-mcp-server-0");
     await app.waitFor("text:接続済み（1 ツール）");
 
-    // Add a Streamable HTTP server too.
+    // Add a Streamable HTTP server with custom headers too.
     await app.press("id:mcp-transport-http");
     await app.waitFor("id:mcp-url-input");
+    await app.waitFor("id:mcp-headers-input");
     await app.type("id:mcp-name-input", "remote");
     await app.type("id:mcp-url-input", "https://example.test/mcp");
+    await app.type("id:mcp-headers-input", "Authorization: Bearer token\nX-Test: yes");
     await app.press("id:add-mcp-server");
     await app.waitFor("id:remove-mcp-server-1");
     expect(
       app.texts().some((t) => t === "Streamable HTTP: https://example.test/mcp"),
     ).toBe(true);
+    expect(app.texts()).toContain("ヘッダー: Authorization, X-Test");
+    // The form resets to stdio and clears the draft fields.
+    await app.waitFor("id:mcp-command-input");
+    expect(app.shows("id:mcp-headers-input")).toBe(false);
+    expect(app.value("id:mcp-command-input")).toBe("");
+    await app.press("id:mcp-transport-http");
+    await app.waitFor("id:mcp-headers-input");
+    expect(app.value("id:mcp-headers-input")).toBe("");
+    expect(app.value("id:mcp-url-input")).toBe("");
 
-    // Configuration survives closing and reopening settings.
+    // Search filters the server cards by name, transport, env/header names
+    // and tools; no match shows an empty message.
+    await app.type("id:mcp-search-input", "remote");
+    await app.waitFor("id:remove-mcp-server-1");
+    await app.waitUntil(() => !app.shows("id:remove-mcp-server-0"));
+    expect(app.shows("id:remove-mcp-server-1")).toBe(true);
+    await app.clear("id:mcp-search-input");
+    await app.type("id:mcp-search-input", "api_key");
+    await app.waitFor("id:remove-mcp-server-0");
+    await app.waitUntil(() => !app.shows("id:remove-mcp-server-1"));
+    expect(app.shows("id:remove-mcp-server-0")).toBe(true);
+    await app.clear("id:mcp-search-input");
+    await app.type("id:mcp-search-input", "zzz");
+    await app.waitFor("text:一致する MCP サーバーがありません");
+    expect(app.shows("id:mcp-server-0")).toBe(false);
+    expect(app.shows("id:mcp-server-1")).toBe(false);
+    await app.clear("id:mcp-search-input");
+    await app.waitFor("id:remove-mcp-server-0");
+    await app.waitFor("id:remove-mcp-server-1");
+
+    // Configuration survives closing and reopening settings; the search is
+    // reset when the settings page is reopened.
+    await app.type("id:mcp-search-input", "remote");
+    await app.waitUntil(() => !app.shows("id:remove-mcp-server-0"));
     await app.press("id:close-settings-dialog");
     await app.waitUntil(() => !app.shows("id:settings-dialog"));
     await app.press("id:open-settings-dialog");
@@ -1614,7 +1665,10 @@ test("configures MCP servers and approves discovered MCP tool calls", async () =
     await app.press("id:settings-tab-mcp");
     await app.waitFor("id:remove-mcp-server-0");
     await app.waitFor("id:remove-mcp-server-1");
+    expect(app.value("id:mcp-search-input")).toBe("");
     expect(app.texts()).toContain("stdio: node server.js --stdio");
+    expect(app.texts()).toContain("環境変数: API_KEY, LOG_LEVEL");
+    expect(app.texts()).toContain("ヘッダー: Authorization, X-Test");
     await app.press("id:close-settings-dialog");
     await app.waitUntil(() => !app.shows("id:settings-dialog"));
 

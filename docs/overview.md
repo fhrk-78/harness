@@ -6,7 +6,7 @@
 
 - [genai](https://github.com/jeremychone/rust-genai) crate（0.7）によるマルチプロバイダ対応。OpenAI / OpenAI Responses / Anthropic / Gemini / xAI / Groq / Qwen Cloud / OpenRouter / Ollama / OpenCode Go など `AdapterKind` の各プロバイダーを利用でき、ストリーミング表示・ツール呼び出し・補助モデル呼び出しに対応
 - プロバイダー: 設定の「プロバイダー」タブに genai のプロバイダー一覧を表示し、一覧上部の検索欄でプロバイダーを絞り込める。各プロバイダーのオン/オフと API キー上書きを設定できる。API キーは既定で genai 標準の環境変数（`OPENAI_API_KEY` / `GROQ_API_KEY` / `XAI_API_KEY` / `OPEN_ROUTER_API_KEY` など）を使い、入力した上書きキーがあれば優先する。オフのプロバイダーはモデル選択肢・補助モデル・送信から除外される
-- MCP: [rmcp](https://github.com/modelcontextprotocol/rust-sdk) crate（3.16）の `client` feature で外部 MCP サーバー（ローカルの stdio コマンド / Streamable HTTP の URL）へ接続し、`tools/list` で取得したツールを Action モードで `mcp__<server>__<tool>` としてモデルに公開する。設定の「MCP」タブでサーバーの追加・削除・オン/オフと接続状態・検出ツールを確認できる（`settings.json` の `mcp_servers` に保存）。MCP ツールの実行は全ツール承認必須で、レビューペインに提案（サーバー名・ツール名・引数 JSON）を表示し、承認後にのみ実行する
+- MCP: [rmcp](https://github.com/modelcontextprotocol/rust-sdk) crate（3.16）の `client` feature で外部 MCP サーバー（ローカルの stdio コマンド / Streamable HTTP の URL）へ接続し、`tools/list` で取得したツールを Action モードで `mcp__<server>__<tool>` としてモデルに公開する。設定の「MCP」タブでサーバーの追加（stdio の環境変数・Streamable HTTP のカスタムヘッダーを含む）・検索・削除・オン/オフと接続状態・検出ツールを確認できる（`settings.json` の `mcp_servers` に保存）。MCP ツールの実行は全ツール承認必須で、レビューペインに提案（サーバー名・ツール名・引数 JSON）を表示し、承認後にのみ実行する
 - ファイル検索: 読み取り専用ツール `search_files` で正規表現（Rust regex）による内容検索ができる。`path` がファイルなら単一ファイル、フォルダなら複数ファイルを再帰検索、省略時はワークスペース全体を検索し、`include` でワークスペース相対パスを正規表現フィルタできる。`path:line: text` 形式の一致行を最大 200 件返し、承認は不要
 - モデル切替: 各プロバイダーのモデル一覧は genai の `all_model_names` から取得し（ヘッドレステストでは決定的なモック一覧）、チャット入力欄の下・設定の「全般」タブのミニモデル選択・プロバイダーカード内のモデル一覧から切り替えられる。いずれも文字入力でモデル名を絞り込める
 - ストリーミング表示（Markdown として描画）と自動スクロール
@@ -92,7 +92,7 @@ genai ベースのプロバイダー管理・モデル切替の詳細は [provid
 - セッションのリネーム・検索は未実装
 - コンテキスト使用率は文字数ベースの概算（ASCII は約4文字/トークン、非 ASCII は約1文字/トークン）で、設定したコンテキスト上限（既定 128k トークン、設定の「全般」タブで変更可能）を基準にした目安。実際のトークン数・上限はプロバイダやモデルにより異なる
 - コンテキスト圧縮はこの推定使用率で 80% 以上を判定し、要約には現在選択中のチャットモデルを Chat モード（ツールなし）で使う。圧縮後の元の履歴の復元や、圧縮をまたいだ過去の詳細の検索は未実装。要約プロンプトでは 1 メッセージあたり 4,000 文字・全体で 80,000 文字に切り詰める
-- MCP はツールのみ対応（resources / prompts / sampling / elicitation / OAuth / サーバー別カスタム HTTP ヘッダーは未対応）。接続は起動時と設定変更時のみで、`tools/list_changed` の自動反映・エラー後の自動リトライはない。設定 UI の stdio 引数は空白区切りのみ（空白を含む引数は `settings.json` に直接記述）
+- MCP はツールのみ対応（resources / prompts / sampling / elicitation / OAuth は未対応）。接続は起動時と設定変更時のみで、`tools/list_changed` の自動反映・エラー後の自動リトライはない。設定 UI の stdio 引数は空白区切りのみ（空白を含む引数は `settings.json` に直接記述）。stdio の環境変数と HTTP のカスタムヘッダーはサーバー追加時に設定できるが、既存サーバーの編集 UI は持たない（削除して追加し直す）
 - 組み込みの Mock プロバイダはヘッドレス E2E テスト専用（実アプリのプロバイダー一覧には表示しない）
 - API キーの上書き、アプリ設定、システムプロンプトのセグメント設定、会話内容はローカルファイル（`settings.json` / `system_prompt.json` / `sessions/*.json`）に平文保存（OS の資格情報ストアは未使用）
 - CLI 系エージェント（OpenCode / Claude Code 等）のアダプタ、レビューコメント注釈は今後の対応

@@ -154,10 +154,13 @@ pub(crate) struct Controller {
 	pub(super) prompt_settings: Signal<system_prompt::PromptSettings>,
 	/// Skill names turned off in the skills settings tab.
 	pub(super) disabled_skills: Signal<Vec<String>>,
-	/// Configured MCP servers (stdio commands and Streamable HTTP URLs).
+	/// Configured MCP servers (stdio commands and Streamable HTTP URLs,
+	/// including stdio environment variables and HTTP headers).
 	pub(super) mcp_servers: Signal<Vec<McpServerConfig>>,
 	/// Connection state and discovered tools per MCP server name.
 	pub(super) mcp_status: Signal<BTreeMap<String, McpServerState>>,
+	/// The text typed in the MCP tab's server search field.
+	pub(super) mcp_search: Signal<String>,
 	/// Draft name in the MCP tab's add-server form.
 	pub(super) new_mcp_name: Signal<String>,
 	/// Selected transport in the MCP tab's add-server form.
@@ -166,8 +169,12 @@ pub(crate) struct Controller {
 	pub(super) new_mcp_command: Signal<String>,
 	/// Draft arguments (whitespace separated) for a stdio MCP server.
 	pub(super) new_mcp_args: Signal<String>,
+	/// Draft environment variables (`KEY=VALUE` lines) for a stdio server.
+	pub(super) new_mcp_env: Signal<String>,
 	/// Draft URL in the MCP tab's Streamable HTTP add-server form.
 	pub(super) new_mcp_url: Signal<String>,
+	/// Draft HTTP headers (`Name: Value` lines) for an HTTP server.
+	pub(super) new_mcp_headers: Signal<String>,
 	/// The provider/model used to generate session titles (`None`: derive
 	/// titles from the first user message).
 	pub(super) title_model: Signal<Option<ModelChoice>>,
@@ -254,11 +261,14 @@ impl Controller {
 			disabled_skills: signal(app_settings.disabled_skills),
 			mcp_servers: signal(app_settings.mcp_servers),
 			mcp_status: signal(BTreeMap::new()),
+			mcp_search: signal(String::new()),
 			new_mcp_name: signal(String::new()),
 			new_mcp_transport: signal(McpDraftTransport::Stdio),
 			new_mcp_command: signal(String::new()),
 			new_mcp_args: signal(String::new()),
+			new_mcp_env: signal(String::new()),
 			new_mcp_url: signal(String::new()),
+			new_mcp_headers: signal(String::new()),
 			title_model: signal(app_settings.title_model),
 			judge_model: signal(app_settings.judge_model),
 			auto_compact: signal(auto_compact),
@@ -1018,7 +1028,14 @@ impl Controller {
 					.split_whitespace()
 					.map(str::to_string)
 					.collect();
-				McpTransport::Stdio { command, args }
+				let env = match mcp::parse_env_lines(&self.new_mcp_env.get_untracked()) {
+					Ok(env) => env,
+					Err(error) => {
+						self.error.set(Some(error));
+						return;
+					}
+				};
+				McpTransport::Stdio { command, args, env }
 			}
 			McpDraftTransport::Http => {
 				let url = self.new_mcp_url.get_untracked().trim().to_string();
@@ -1027,7 +1044,14 @@ impl Controller {
 						.set(Some("MCP サーバーの URL を入力してください。".into()));
 					return;
 				}
-				McpTransport::Http { url }
+				let headers = match mcp::parse_header_lines(&self.new_mcp_headers.get_untracked()) {
+					Ok(headers) => headers,
+					Err(error) => {
+						self.error.set(Some(error));
+						return;
+					}
+				};
+				McpTransport::Http { url, headers }
 			}
 		};
 		self.mcp_servers.update(|servers| {
@@ -1042,7 +1066,9 @@ impl Controller {
 			self.new_mcp_transport.set(McpDraftTransport::Stdio);
 			self.new_mcp_command.set(String::new());
 			self.new_mcp_args.set(String::new());
+			self.new_mcp_env.set(String::new());
 			self.new_mcp_url.set(String::new());
+			self.new_mcp_headers.set(String::new());
 			self.error.set(None);
 		});
 		self.save_settings();
@@ -1084,11 +1110,14 @@ impl Controller {
 			self.settings_tab.set(SettingsTab::General);
 			self.show_settings.set(true);
 			self.provider_search.set(String::new());
+			self.mcp_search.set(String::new());
 			self.new_mcp_name.set(String::new());
 			self.new_mcp_transport.set(McpDraftTransport::Stdio);
 			self.new_mcp_command.set(String::new());
 			self.new_mcp_args.set(String::new());
+			self.new_mcp_env.set(String::new());
 			self.new_mcp_url.set(String::new());
+			self.new_mcp_headers.set(String::new());
 			self.error.set(None);
 		});
 	}

@@ -772,6 +772,7 @@ dependencies = [
  "env_logger",
  "futures",
  "genai",
+ "http",
  "nsh-base",
  "nsh-core",
  "nsh-icon",
