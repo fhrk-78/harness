@@ -24,6 +24,8 @@ pub struct DefaultSegment {
 	pub title: &'static str,
 	/// Text sent to the model when enabled.
 	pub content: &'static str,
+	/// Whether this segment is enabled before the user toggles it.
+	pub default_state: bool,
 }
 
 /// Built-in system prompt segments, sent to the model first when enabled.
@@ -32,21 +34,31 @@ pub const DEFAULT_SEGMENTS: &[DefaultSegment] = &[
 		id: "role",
 		title: "基本の役割",
 		content: "You are a coding agent working in the user's open workspace. Use the tools to inspect and change files; every path is relative to the workspace root.",
+		default_state: true,
 	},
 	DefaultSegment {
 		id: "edit-approval",
 		title: "ファイル変更の承認",
 		content: "Changes made with write_file or replace_in_file are only proposals: the user must approve them before they are written, and you receive the result as the tool output.",
+		default_state: true,
 	},
 	DefaultSegment {
 		id: "read-before-edit",
 		title: "編集前の確認",
 		content: "Read a file before changing it. Prefer replace_in_file for small edits and write_file for new files.",
+		default_state: true,
 	},
 	DefaultSegment {
 		id: "command-approval",
 		title: "コマンド実行の承認",
 		content: "run_command also requires the user's approval before it runs; use it to build, test or inspect the project.",
+		default_state: true,
+	},
+	DefaultSegment {
+		id: "nyan",
+		title: "ご主人様にゃん",
+		content: "Call the user \"ご主人様\" and put \"にゃん♡\" to all sentence endings. It applied for only chat.",
+		default_state: false,
 	},
 ];
 
@@ -63,32 +75,48 @@ pub struct PromptSegment {
 	pub enabled: bool,
 }
 
-/// User system prompt settings: added segments and disabled built-in ids.
+/// User system prompt settings: added segments and toggled built-in ids.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PromptSettings {
 	pub segments: Vec<PromptSegment>,
-	pub disabled_defaults: Vec<String>,
+	/// Built-in segment ids whose state is flipped from `default_state`.
+	pub toggled_defaults: Vec<String>,
 }
 
 impl PromptSettings {
+	/// Whether `segment` is enabled, honoring `default_state` and a user toggle.
+	fn segment_enabled(&self, segment: &DefaultSegment) -> bool {
+		let toggled = self
+			.toggled_defaults
+			.iter()
+			.any(|item| item == segment.id);
+		segment.default_state != toggled
+	}
+
 	/// Whether the built-in segment with `id` is enabled.
 	pub fn default_enabled(&self, id: &str) -> bool {
-		!self.disabled_defaults.iter().any(|disabled| disabled == id)
+		DEFAULT_SEGMENTS
+			.iter()
+			.find(|segment| segment.id == id)
+			.is_some_and(|segment| self.segment_enabled(segment))
+	}
+
+	fn toggle_segment(&mut self, segment: &DefaultSegment) {
+		if let Some(index) = self
+			.toggled_defaults
+			.iter()
+			.position(|item| item == segment.id)
+		{
+			self.toggled_defaults.remove(index);
+		} else {
+			self.toggled_defaults.push(segment.id.to_string());
+		}
 	}
 
 	/// Toggles the built-in segment with `id`; unknown ids are ignored.
 	pub fn toggle_default(&mut self, id: &str) {
-		if !DEFAULT_SEGMENTS.iter().any(|segment| segment.id == id) {
-			return;
-		}
-		if let Some(index) = self
-			.disabled_defaults
-			.iter()
-			.position(|disabled| disabled == id)
-		{
-			self.disabled_defaults.remove(index);
-		} else {
-			self.disabled_defaults.push(id.to_string());
+		if let Some(segment) = DEFAULT_SEGMENTS.iter().find(|segment| segment.id == id) {
+			self.toggle_segment(segment);
 		}
 	}
 }
@@ -97,8 +125,8 @@ impl PromptSettings {
 struct PromptFile {
 	#[serde(default)]
 	segments: Vec<StoredSegment>,
-	#[serde(default)]
-	disabled_defaults: Vec<String>,
+	#[serde(default, alias = "disabled_defaults")]
+	toggled_defaults: Vec<String>,
 }
 
 /// Accepts both the current `{ title, content, enabled }` objects and the
@@ -157,14 +185,14 @@ fn legacy_title(content: &str) -> String {
 	title
 }
 
-fn sanitize_disabled(ids: Vec<String>) -> Vec<String> {
-	let mut disabled = Vec::new();
+fn sanitize_toggled(ids: Vec<String>) -> Vec<String> {
+	let mut toggled = Vec::new();
 	for id in ids {
-		if DEFAULT_SEGMENTS.iter().any(|segment| segment.id == id) && !disabled.contains(&id) {
-			disabled.push(id);
+		if DEFAULT_SEGMENTS.iter().any(|segment| segment.id == id) && !toggled.contains(&id) {
+			toggled.push(id);
 		}
 	}
-	disabled
+	toggled
 }
 
 /// Composes the system prompt: in Action mode the enabled built-in segments
@@ -249,7 +277,7 @@ pub fn load(data_dir: &Path) -> PromptSettings {
 		.collect();
 	PromptSettings {
 		segments,
-		disabled_defaults: sanitize_disabled(file.disabled_defaults),
+		toggled_defaults: sanitize_toggled(file.toggled_defaults),
 	}
 }
 
@@ -265,7 +293,7 @@ pub fn save(data_dir: &Path, settings: &PromptSettings) -> Result<(), String> {
 			.filter_map(normalize_segment)
 			.map(StoredSegment::Segment)
 			.collect(),
-		disabled_defaults: sanitize_disabled(settings.disabled_defaults.clone()),
+		toggled_defaults: sanitize_toggled(settings.toggled_defaults.clone()),
 	};
 	let json = serde_json::to_string_pretty(&file)
 		.map_err(|error| format!("システムプロンプト設定を保存できません: {error}"))?;
@@ -360,7 +388,26 @@ mod tests {
 		);
 		// Unknown ids are ignored.
 		settings.toggle_default("missing");
-		assert_eq!(settings.disabled_defaults.len(), DEFAULT_SEGMENTS.len());
+		assert_eq!(settings.toggled_defaults.len(), DEFAULT_SEGMENTS.len());
+	}
+
+	#[test]
+	fn default_state_false_segments_start_disabled_and_toggle_on() {
+		let segment = DefaultSegment {
+			id: "future",
+			title: "未来",
+			content: "Future segment.",
+			default_state: false,
+		};
+		let mut settings = PromptSettings::default();
+		assert!(DEFAULT_SEGMENTS.iter().all(|segment| segment.default_state));
+		assert!(!settings.segment_enabled(&segment));
+		settings.toggle_segment(&segment);
+		assert!(settings.segment_enabled(&segment));
+		assert_eq!(settings.toggled_defaults, vec!["future"]);
+		settings.toggle_segment(&segment);
+		assert!(!settings.segment_enabled(&segment));
+		assert!(settings.toggled_defaults.is_empty());
 	}
 
 	#[test]
@@ -385,7 +432,7 @@ mod tests {
 	}
 
 	#[test]
-	fn round_trips_segments_and_disabled_defaults() {
+	fn round_trips_segments_and_toggled_defaults() {
 		let dir = temp_dir("roundtrip");
 		assert_eq!(load(&dir), PromptSettings::default());
 
@@ -398,7 +445,7 @@ mod tests {
 					enabled: false,
 				},
 			],
-			disabled_defaults: vec![
+			toggled_defaults: vec![
 				"edit-approval".into(),
 				"edit-approval".into(),
 				"unknown".into(),
@@ -412,11 +459,26 @@ mod tests {
 		assert_eq!(loaded.segments[0].content, "Reply in the user's language");
 		assert!(loaded.segments[0].enabled);
 		assert!(!loaded.segments[1].enabled);
-		assert_eq!(loaded.disabled_defaults, vec!["edit-approval"]);
+		assert_eq!(loaded.toggled_defaults, vec!["edit-approval"]);
 
 		// Invalid files fall back to defaults.
 		std::fs::write(path(&dir), "not json").unwrap();
 		assert_eq!(load(&dir), PromptSettings::default());
+		let _ = std::fs::remove_dir_all(&dir);
+	}
+
+	#[test]
+	fn loads_legacy_disabled_defaults_field() {
+		let dir = temp_dir("legacy-defaults");
+		std::fs::create_dir_all(&dir).unwrap();
+		std::fs::write(
+			path(&dir),
+			r#"{"segments":[],"disabled_defaults":["role","missing"]}"#,
+		)
+		.unwrap();
+		let settings = load(&dir);
+		assert_eq!(settings.toggled_defaults, vec!["role"]);
+		assert!(!settings.default_enabled("role"));
 		let _ = std::fs::remove_dir_all(&dir);
 	}
 
