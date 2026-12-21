@@ -96,6 +96,56 @@ pub(super) enum McpDraftTransport {
 	Http,
 }
 
+fn env_lines(env: &BTreeMap<String, String>) -> String {
+	env.iter()
+		.map(|(key, value)| format!("{key}={value}"))
+		.collect::<Vec<_>>()
+		.join("\n")
+}
+
+fn header_lines(headers: &BTreeMap<String, String>) -> String {
+	headers
+		.iter()
+		.map(|(name, value)| format!("{name}: {value}"))
+		.collect::<Vec<_>>()
+		.join("\n")
+}
+
+/// Builds an MCP transport from the add/edit form drafts (or a validation
+/// error to show in the form).
+fn build_mcp_transport(
+	transport: McpDraftTransport,
+	command: &str,
+	args: &str,
+	env_text: &str,
+	url: &str,
+	headers_text: &str,
+) -> Result<McpTransport, String> {
+	match transport {
+		McpDraftTransport::Stdio => {
+			let command = command.trim().to_string();
+			if command.is_empty() {
+				return Err("MCP サーバーのコマンドを入力してください。".into());
+			}
+			let args = args.split_whitespace().map(str::to_string).collect();
+			let env = mcp::parse_env_lines(env_text)?;
+			Ok(McpTransport::Stdio {
+				command,
+				args,
+				env,
+			})
+		}
+		McpDraftTransport::Http => {
+			let url = url.trim().to_string();
+			if url.is_empty() {
+				return Err("MCP サーバーの URL を入力してください。".into());
+			}
+			let headers = mcp::parse_header_lines(headers_text)?;
+			Ok(McpTransport::Http { url, headers })
+		}
+	}
+}
+
 /// The fetched model list / loading state of one genai provider.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(super) struct ProviderModelState {
@@ -161,6 +211,10 @@ pub(crate) struct Controller {
 	pub(super) mcp_status: Signal<BTreeMap<String, McpServerState>>,
 	/// The text typed in the MCP tab's server search field.
 	pub(super) mcp_search: Signal<String>,
+	/// The search MCP template currently loaded into the add-server form.
+	pub(super) mcp_template: Signal<Option<mcp::SearchMcpTemplate>>,
+	/// Whether the search MCP templates accordion is expanded.
+	pub(super) mcp_templates_expanded: Signal<bool>,
 	/// Draft name in the MCP tab's add-server form.
 	pub(super) new_mcp_name: Signal<String>,
 	/// Selected transport in the MCP tab's add-server form.
@@ -175,6 +229,24 @@ pub(crate) struct Controller {
 	pub(super) new_mcp_url: Signal<String>,
 	/// Draft HTTP headers (`Name: Value` lines) for an HTTP server.
 	pub(super) new_mcp_headers: Signal<String>,
+	/// Original name of the MCP server open in the edit modal (`None`: closed).
+	pub(super) edit_mcp_target: Signal<Option<String>>,
+	/// Draft name in the MCP edit modal.
+	pub(super) edit_mcp_name: Signal<String>,
+	/// Selected transport in the MCP edit modal.
+	pub(super) edit_mcp_transport: Signal<McpDraftTransport>,
+	/// Draft command in the MCP edit modal.
+	pub(super) edit_mcp_command: Signal<String>,
+	/// Draft arguments (whitespace separated) in the MCP edit modal.
+	pub(super) edit_mcp_args: Signal<String>,
+	/// Draft environment variables (`KEY=VALUE` lines) in the MCP edit modal.
+	pub(super) edit_mcp_env: Signal<String>,
+	/// Draft URL in the MCP edit modal.
+	pub(super) edit_mcp_url: Signal<String>,
+	/// Draft HTTP headers (`Name: Value` lines) in the MCP edit modal.
+	pub(super) edit_mcp_headers: Signal<String>,
+	/// Validation error shown inside the MCP edit modal.
+	pub(super) edit_mcp_error: Signal<Option<String>>,
 	/// The provider/model used to generate session titles (`None`: derive
 	/// titles from the first user message).
 	pub(super) title_model: Signal<Option<ModelChoice>>,
@@ -262,6 +334,8 @@ impl Controller {
 			mcp_servers: signal(app_settings.mcp_servers),
 			mcp_status: signal(BTreeMap::new()),
 			mcp_search: signal(String::new()),
+			mcp_template: signal(None),
+			mcp_templates_expanded: signal(false),
 			new_mcp_name: signal(String::new()),
 			new_mcp_transport: signal(McpDraftTransport::Stdio),
 			new_mcp_command: signal(String::new()),
@@ -269,6 +343,15 @@ impl Controller {
 			new_mcp_env: signal(String::new()),
 			new_mcp_url: signal(String::new()),
 			new_mcp_headers: signal(String::new()),
+			edit_mcp_target: signal(None),
+			edit_mcp_name: signal(String::new()),
+			edit_mcp_transport: signal(McpDraftTransport::Stdio),
+			edit_mcp_command: signal(String::new()),
+			edit_mcp_args: signal(String::new()),
+			edit_mcp_env: signal(String::new()),
+			edit_mcp_url: signal(String::new()),
+			edit_mcp_headers: signal(String::new()),
+			edit_mcp_error: signal(None),
 			title_model: signal(app_settings.title_model),
 			judge_model: signal(app_settings.judge_model),
 			auto_compact: signal(auto_compact),
@@ -994,7 +1077,60 @@ impl Controller {
 
 	/// Selects the transport shown in the MCP tab's add-server form.
 	pub(super) fn select_mcp_transport(&self, transport: McpDraftTransport) {
-		self.new_mcp_transport.set(transport);
+		batch(|| {
+			self.new_mcp_transport.set(transport);
+			self.mcp_template.set(None);
+		});
+	}
+
+	/// Clears every MCP add-server draft field, template selection and error.
+	fn reset_mcp_draft_fields(&self) {
+		self.new_mcp_name.set(String::new());
+		self.new_mcp_transport.set(McpDraftTransport::Stdio);
+		self.mcp_template.set(None);
+		self.new_mcp_command.set(String::new());
+		self.new_mcp_args.set(String::new());
+		self.new_mcp_env.set(String::new());
+		self.new_mcp_url.set(String::new());
+		self.new_mcp_headers.set(String::new());
+		self.error.set(None);
+	}
+
+	/// Clears the MCP tab's add-server form fields.
+	pub(super) fn clear_mcp_draft(&self) {
+		batch(|| self.reset_mcp_draft_fields());
+	}
+
+	/// Loads a search MCP template into the MCP tab's add-server form.
+	/// Registered templates cannot be selected again.
+	pub(super) fn apply_mcp_template(&self, template: mcp::SearchMcpTemplate) {
+		if template.is_registered(&self.mcp_servers.get_untracked()) {
+			return;
+		}
+		let transport = template.transport();
+		batch(|| {
+			self.new_mcp_name.set(template.name().to_string());
+			match transport {
+				McpTransport::Stdio { command, args, env } => {
+					self.new_mcp_transport.set(McpDraftTransport::Stdio);
+					self.new_mcp_command.set(command);
+					self.new_mcp_args.set(args.join(" "));
+					self.new_mcp_env.set(env_lines(&env));
+					self.new_mcp_url.set(String::new());
+					self.new_mcp_headers.set(String::new());
+				}
+				McpTransport::Http { url, headers } => {
+					self.new_mcp_transport.set(McpDraftTransport::Http);
+					self.new_mcp_url.set(url);
+					self.new_mcp_headers.set(header_lines(&headers));
+					self.new_mcp_command.set(String::new());
+					self.new_mcp_args.set(String::new());
+					self.new_mcp_env.set(String::new());
+				}
+			}
+			self.mcp_template.set(Some(template));
+			self.error.set(None);
+		});
 	}
 
 	/// Adds a server from the MCP tab's form, saves settings and connects.
@@ -1014,63 +1150,150 @@ impl Controller {
 				.set(Some(format!("同じ名前の MCP サーバーが既にあります: {name}")));
 			return;
 		}
-		let transport = match self.new_mcp_transport.get_untracked() {
-			McpDraftTransport::Stdio => {
-				let command = self.new_mcp_command.get_untracked().trim().to_string();
-				if command.is_empty() {
-					self.error
-						.set(Some("MCP サーバーのコマンドを入力してください。".into()));
-					return;
-				}
-				let args = self
-					.new_mcp_args
-					.get_untracked()
-					.split_whitespace()
-					.map(str::to_string)
-					.collect();
-				let env = match mcp::parse_env_lines(&self.new_mcp_env.get_untracked()) {
-					Ok(env) => env,
-					Err(error) => {
-						self.error.set(Some(error));
-						return;
-					}
-				};
-				McpTransport::Stdio { command, args, env }
-			}
-			McpDraftTransport::Http => {
-				let url = self.new_mcp_url.get_untracked().trim().to_string();
-				if url.is_empty() {
-					self.error
-						.set(Some("MCP サーバーの URL を入力してください。".into()));
-					return;
-				}
-				let headers = match mcp::parse_header_lines(&self.new_mcp_headers.get_untracked()) {
-					Ok(headers) => headers,
-					Err(error) => {
-						self.error.set(Some(error));
-						return;
-					}
-				};
-				McpTransport::Http { url, headers }
+		let transport = match build_mcp_transport(
+			self.new_mcp_transport.get_untracked(),
+			&self.new_mcp_command.get_untracked(),
+			&self.new_mcp_args.get_untracked(),
+			&self.new_mcp_env.get_untracked(),
+			&self.new_mcp_url.get_untracked(),
+			&self.new_mcp_headers.get_untracked(),
+		) {
+			Ok(transport) => transport,
+			Err(error) => {
+				self.error.set(Some(error));
+				return;
 			}
 		};
+		if let Err(error) = mcp::validate_search_template_requirements(&transport) {
+			self.error.set(Some(error));
+			return;
+		}
+		let purpose = self
+			.mcp_template
+			.get_untracked()
+			.map(|_| settings::MCP_PURPOSE_SEARCH.to_string());
 		self.mcp_servers.update(|servers| {
 			servers.push(McpServerConfig {
 				name,
 				enabled: true,
+				purpose,
 				transport,
 			});
 		});
+		batch(|| self.reset_mcp_draft_fields());
+		self.save_settings();
+		self.sync_mcp_servers();
+	}
+
+	/// Opens the MCP edit modal prefilled with the server named `name`.
+	pub(super) fn open_edit_mcp_server(&self, name: &str) {
+		let Some(server) = self
+			.mcp_servers
+			.get_untracked()
+			.into_iter()
+			.find(|server| server.name == name)
+		else {
+			return;
+		};
+		let McpServerConfig {
+			name: server_name,
+			transport,
+			..
+		} = server;
 		batch(|| {
-			self.new_mcp_name.set(String::new());
-			self.new_mcp_transport.set(McpDraftTransport::Stdio);
-			self.new_mcp_command.set(String::new());
-			self.new_mcp_args.set(String::new());
-			self.new_mcp_env.set(String::new());
-			self.new_mcp_url.set(String::new());
-			self.new_mcp_headers.set(String::new());
-			self.error.set(None);
+			self.edit_mcp_target.set(Some(server_name.clone()));
+			self.edit_mcp_name.set(server_name);
+			match transport {
+				McpTransport::Stdio { command, args, env } => {
+					self.edit_mcp_transport.set(McpDraftTransport::Stdio);
+					self.edit_mcp_command.set(command);
+					self.edit_mcp_args.set(args.join(" "));
+					self.edit_mcp_env.set(env_lines(&env));
+					self.edit_mcp_url.set(String::new());
+					self.edit_mcp_headers.set(String::new());
+				}
+				McpTransport::Http { url, headers } => {
+					self.edit_mcp_transport.set(McpDraftTransport::Http);
+					self.edit_mcp_url.set(url);
+					self.edit_mcp_headers.set(header_lines(&headers));
+					self.edit_mcp_command.set(String::new());
+					self.edit_mcp_args.set(String::new());
+					self.edit_mcp_env.set(String::new());
+				}
+			}
+			self.edit_mcp_error.set(None);
 		});
+	}
+
+	/// Selects the transport shown in the MCP edit modal.
+	pub(super) fn select_edit_mcp_transport(&self, transport: McpDraftTransport) {
+		batch(|| {
+			self.edit_mcp_transport.set(transport);
+			self.edit_mcp_error.set(None);
+		});
+	}
+
+	/// Closes the MCP edit modal without saving.
+	pub(super) fn close_edit_mcp_server(&self) {
+		batch(|| {
+			self.edit_mcp_target.set(None);
+			self.edit_mcp_error.set(None);
+		});
+	}
+
+	/// Saves the edited MCP server (preserving its position and on/off state),
+	/// persists settings and reconnects.
+	pub(super) fn save_edit_mcp_server(&self) {
+		let Some(target) = self.edit_mcp_target.get_untracked() else {
+			return;
+		};
+		let name = self.edit_mcp_name.get_untracked().trim().to_string();
+		if name.is_empty() {
+			self.edit_mcp_error
+				.set(Some("MCP サーバー名を入力してください。".into()));
+			return;
+		}
+		let duplicate = self
+			.mcp_servers
+			.get_untracked()
+			.iter()
+			.any(|server| server.name != target && server.name.eq_ignore_ascii_case(&name));
+		if duplicate {
+			self.edit_mcp_error
+				.set(Some(format!("同じ名前の MCP サーバーが既にあります: {name}")));
+			return;
+		}
+		let transport = match build_mcp_transport(
+			self.edit_mcp_transport.get_untracked(),
+			&self.edit_mcp_command.get_untracked(),
+			&self.edit_mcp_args.get_untracked(),
+			&self.edit_mcp_env.get_untracked(),
+			&self.edit_mcp_url.get_untracked(),
+			&self.edit_mcp_headers.get_untracked(),
+		) {
+			Ok(transport) => transport,
+			Err(error) => {
+				self.edit_mcp_error.set(Some(error));
+				return;
+			}
+		};
+		if let Err(error) = mcp::validate_search_template_requirements(&transport) {
+			self.edit_mcp_error.set(Some(error));
+			return;
+		}
+		let mut updated = false;
+		self.mcp_servers.update(|servers| {
+			if let Some(server) = servers.iter_mut().find(|server| server.name == target) {
+				server.name = name;
+				server.transport = transport;
+				updated = true;
+			}
+		});
+		if !updated {
+			self.close_edit_mcp_server();
+			return;
+		}
+		self.close_edit_mcp_server();
 		self.save_settings();
 		self.sync_mcp_servers();
 	}
@@ -1111,14 +1334,10 @@ impl Controller {
 			self.show_settings.set(true);
 			self.provider_search.set(String::new());
 			self.mcp_search.set(String::new());
-			self.new_mcp_name.set(String::new());
-			self.new_mcp_transport.set(McpDraftTransport::Stdio);
-			self.new_mcp_command.set(String::new());
-			self.new_mcp_args.set(String::new());
-			self.new_mcp_env.set(String::new());
-			self.new_mcp_url.set(String::new());
-			self.new_mcp_headers.set(String::new());
-			self.error.set(None);
+			self.mcp_templates_expanded.set(false);
+			self.reset_mcp_draft_fields();
+			self.edit_mcp_target.set(None);
+			self.edit_mcp_error.set(None);
 		});
 	}
 
@@ -1126,6 +1345,8 @@ impl Controller {
 	pub(super) fn close_settings(&self) {
 		batch(|| {
 			self.show_settings.set(false);
+			self.edit_mcp_target.set(None);
+			self.edit_mcp_error.set(None);
 			self.error.set(None);
 		});
 	}

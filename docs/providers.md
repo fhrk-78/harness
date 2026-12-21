@@ -143,7 +143,7 @@
 - `title_model` / `judge_model` は未設定なら `null`。プロバイダーキーは `AdapterKind::as_lower_str()`、モデルは名前空間なしのモデル名
 - `context_limit_tokens` はコンテキスト使用率と自動圧縮しきい値の基準になる上限トークン数（既定 `128000`、0 以下は保存・読み込み時に既定へ戻す）。設定の「全般」タブの `context-limit-input` または右レビューペインの使用量表示の下の `context-limit-main-input` から `128000` / `256k` / `1m` のような形式で入力できる
 - `provider_api_keys` / `provider_enabled` は空でも `{}` として保存される。旧ファイルにこれらが無い場合は空として読み込む
-- `disabled_skills` は設定「スキル」タブのオフにしたスキル名、`mcp_servers` は設定「MCP」タブで登録した MCP サーバー（省略時は空配列、詳細は [mcp.md](mcp.md)）
+- `disabled_skills` は設定「スキル」タブのオフにしたスキル名、`mcp_servers` は設定「MCP」タブで登録した MCP サーバー（省略時は空配列、詳細は [mcp.md](mcp.md)）。検索テンプレートから追加したサーバーは内部タグ `"for": "search"` を持ち、一覧では「検索プロバイダー」と「MCP一覧」のカテゴリに分けて表示する
 - 旧 `providers.json` は読み書きしない
 
 ## 環境変数（初期プロバイダー）
@@ -163,7 +163,7 @@ nsh run
 
 ## ダイアログ UI の実装メモ
 
-- 設定フルページ（`settings_dialog`）はモーダルではなく、`shell()` の `show_settings` による表示切替でワークスペースと入れ替える。ヘッダー右上の `close-settings-dialog`（`ArrowLeft`「戻る」）で閉じる。セッション削除確認モーダル（`sidebar::confirm_delete_session_dialog`）は共通の `modal_frame(label, panel)`（`src/ui/widgets.rs`）を使う
+- 設定フルページ（`settings_dialog`）はモーダルではなく、`shell()` の `show_settings` による表示切替でワークスペースと入れ替える。ヘッダー右上の `close-settings-dialog`（`ArrowLeft`「戻る」）で閉じる。セッション削除確認モーダル（`sidebar::confirm_delete_session_dialog`）と MCP 編集モーダル（`mcp_panel::edit_mcp_dialog`）は共通の `modal_frame(label, panel)`（`src/ui/widgets.rs`）を使い、`shell()` ルートの子として並べる
 - プロバイダー登録/編集/削除ダイアログ（`register_dialog.rs`）は genai 移行に伴い削除した
-- プロバイダー一覧は `src/ui/providers_panel.rs`、MCP サーバー一覧・追加フォームは `src/ui/mcp_panel.rs` に分離している。各プロバイダーのカードは外側を静的なツリーで組み、オン/オフ・取得状態・選択中カードのモデルドロップダウンだけを内側の `dynamic` にする（API キー入力欄を `dynamic` の外に置くことで、1文字入力するたびに再構築されてフォーカスが外れるのを防ぐ）
+- プロバイダー一覧は `src/ui/providers_panel.rs`、MCP サーバー一覧・追加フォーム・編集モーダルは `src/ui/mcp_panel.rs` に分離している。各プロバイダーのカードは外側を静的なツリーで組み、オン/オフ・取得状態・選択中カードのモデルドロップダウンだけを内側の `dynamic` にする（API キー入力欄を `dynamic` の外に置くことで、1文字入力するたびに再構築されてフォーカスが外れるのを防ぐ）
 - モデルのドロップダウンは `nsh_base::select()` を `searchable(true)`・`search_test_id("provider-model-search")` で使い、`value` は選択中プロバイダーが一致し `selected_model` が空でないときだけ `Some(...)`、それ以外は `None` を返す（トリガーも同じ条件でモデル名を表示し、未選択時は空にする）

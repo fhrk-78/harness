@@ -20,7 +20,7 @@ use rmcp::{RoleClient, ServiceExt};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedSender;
 
-use crate::settings::{McpServerConfig, McpTransport};
+use crate::settings::{MCP_PURPOSE_SEARCH, McpServerConfig, McpTransport};
 
 /// Prefix of tools exposed from MCP servers (`mcp__<server>__<tool>`).
 pub(crate) const TOOL_PREFIX: &str = "mcp__";
@@ -28,6 +28,196 @@ const MAX_TOOL_NAME_LEN: usize = 64;
 const MAX_RESULT_CHARS: usize = 20_000;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const CALL_TIMEOUT: Duration = Duration::from_secs(120);
+const TAVILY_MCP_URL: &str = "https://mcp.tavily.com/mcp/";
+const PERPLEXITY_MCP_URL: &str = "https://api.perplexity.ai/mcp";
+const EXA_MCP_URL: &str = "https://mcp.exa.ai/mcp";
+const BRAVE_SEARCH_PACKAGE: &str = "@brave/brave-search-mcp-server";
+const BRAVE_API_KEY_ENV: &str = "BRAVE_API_KEY";
+
+/// Search MCP server presets offered in the MCP tab's add-server form.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SearchMcpTemplate {
+	/// Tavily's Streamable HTTP endpoint (requires a Bearer token).
+	Tavily,
+	/// Exa's Streamable HTTP endpoint (no authentication required).
+	Exa,
+	/// Brave Search's stdio server (requires `BRAVE_API_KEY`).
+	BraveSearch,
+	/// Perplexity's Streamable HTTP endpoint (requires a Bearer token).
+	Perplexity,
+}
+
+impl SearchMcpTemplate {
+	/// Every search template, in button order.
+	pub(crate) const ALL: &'static [SearchMcpTemplate] = &[
+		SearchMcpTemplate::Tavily,
+		SearchMcpTemplate::Exa,
+		SearchMcpTemplate::BraveSearch,
+		SearchMcpTemplate::Perplexity,
+	];
+
+	/// Display name, also used as the pre-filled server name.
+	pub(crate) fn name(self) -> &'static str {
+		match self {
+			SearchMcpTemplate::Tavily => "Tavily",
+			SearchMcpTemplate::Exa => "Exa",
+			SearchMcpTemplate::BraveSearch => "Brave Search API",
+			SearchMcpTemplate::Perplexity => "Perplexity",
+		}
+	}
+
+	/// One-line credential requirement shown on the template button.
+	pub(crate) fn requirement(self) -> &'static str {
+		match self {
+			SearchMcpTemplate::Tavily | SearchMcpTemplate::Perplexity => "Bearer トークン必須",
+			SearchMcpTemplate::Exa => "認証不要",
+			SearchMcpTemplate::BraveSearch => "BRAVE_API_KEY 必須",
+		}
+	}
+
+	/// Whether `transport` is one of the bundled search MCP endpoints or
+	/// command configurations (ignores the server name and `for` tag).
+	pub(crate) fn matches_transport(self, transport: &McpTransport) -> bool {
+		match (self, transport) {
+			(SearchMcpTemplate::Tavily, McpTransport::Http { url, .. }) => {
+				same_endpoint(url, TAVILY_MCP_URL)
+			}
+			(SearchMcpTemplate::Perplexity, McpTransport::Http { url, .. }) => {
+				same_endpoint(url, PERPLEXITY_MCP_URL)
+			}
+			(SearchMcpTemplate::Exa, McpTransport::Http { url, .. }) => {
+				same_endpoint(url, EXA_MCP_URL)
+			}
+			(
+				SearchMcpTemplate::BraveSearch,
+				McpTransport::Stdio { command, args, .. },
+			) => {
+				command.trim() == "npx"
+					&& args
+						.iter()
+						.any(|arg| arg.trim() == BRAVE_SEARCH_PACKAGE)
+			}
+			_ => false,
+		}
+	}
+
+	/// Whether `server` already represents this template: same template
+	/// name (case-insensitive) or the same endpoint / command package.
+	pub(crate) fn matches(self, server: &McpServerConfig) -> bool {
+		server.name.trim().eq_ignore_ascii_case(self.name())
+			|| self.matches_transport(&server.transport)
+	}
+
+	/// Whether any configured server (enabled or not) already represents
+	/// this template, so its template button must not be selectable.
+	pub(crate) fn is_registered(self, servers: &[McpServerConfig]) -> bool {
+		servers.iter().any(|server| self.matches(server))
+	}
+
+	/// The preset transport configuration with blank credential placeholders.
+	pub(crate) fn transport(self) -> McpTransport {
+		match self {
+			SearchMcpTemplate::Tavily => McpTransport::Http {
+				url: TAVILY_MCP_URL.to_string(),
+				headers: BTreeMap::from([(
+					"Authorization".to_string(),
+					"Bearer ".to_string(),
+				)]),
+			},
+			SearchMcpTemplate::Perplexity => McpTransport::Http {
+				url: PERPLEXITY_MCP_URL.to_string(),
+				headers: BTreeMap::from([(
+					"Authorization".to_string(),
+					"Bearer ".to_string(),
+				)]),
+			},
+			SearchMcpTemplate::Exa => McpTransport::Http {
+				url: EXA_MCP_URL.to_string(),
+				headers: BTreeMap::new(),
+			},
+			SearchMcpTemplate::BraveSearch => McpTransport::Stdio {
+				command: "npx".to_string(),
+				args: vec![
+					"-y".to_string(),
+					BRAVE_SEARCH_PACKAGE.to_string(),
+					"--transport".to_string(),
+					"stdio".to_string(),
+				],
+				env: BTreeMap::from([(BRAVE_API_KEY_ENV.to_string(), String::new())]),
+			},
+		}
+	}
+}
+
+fn same_endpoint(left: &str, right: &str) -> bool {
+	left.trim().trim_end_matches('/') == right.trim().trim_end_matches('/')
+}
+
+fn bearer_token(value: &str) -> Option<&str> {
+	let mut parts = value.trim().splitn(2, ' ');
+	let scheme = parts.next()?;
+	let token = parts.next()?.trim();
+	(!token.is_empty() && scheme.eq_ignore_ascii_case("bearer")).then_some(token)
+}
+
+/// Whether `server` belongs to the "search providers" category: it was added
+/// from a search MCP template (`for: "search"`) or, for configs saved before
+/// `for` existed, still matches a search endpoint/command package.
+pub(crate) fn is_search_provider(server: &McpServerConfig) -> bool {
+	server.purpose.as_deref() == Some(MCP_PURPOSE_SEARCH)
+		|| SearchMcpTemplate::ALL
+			.iter()
+			.any(|template| template.matches_transport(&server.transport))
+}
+
+/// Checks that search MCP templates have their required credentials filled in:
+/// Tavily and Perplexity need `Authorization: Bearer <token>` and Brave
+/// Search API needs a non-empty `BRAVE_API_KEY`. Other servers (including
+/// Exa) are unaffected.
+pub(crate) fn validate_search_template_requirements(
+	transport: &McpTransport,
+) -> Result<(), String> {
+	match transport {
+		McpTransport::Http { url, headers } => {
+			let bearer_provider = if same_endpoint(url, TAVILY_MCP_URL) {
+				Some("Tavily")
+			} else if same_endpoint(url, PERPLEXITY_MCP_URL) {
+				Some("Perplexity")
+			} else {
+				None
+			};
+			if let Some(provider) = bearer_provider {
+				let has_bearer = headers.iter().any(|(name, value)| {
+					name.trim().eq_ignore_ascii_case("authorization")
+						&& bearer_token(value).is_some()
+				});
+				if !has_bearer {
+					return Err(format!(
+						"{provider} は Bearer トークン必須です。HTTP ヘッダーに Authorization: Bearer <トークン> を入力してください。"
+					));
+				}
+			}
+		}
+		McpTransport::Stdio { command, args, env } => {
+			let is_brave = command.trim() == "npx"
+				&& args
+					.iter()
+					.any(|arg| arg.trim() == BRAVE_SEARCH_PACKAGE);
+			if is_brave {
+				let has_key = env.iter().any(|(key, value)| {
+					key.trim() == BRAVE_API_KEY_ENV && !value.trim().is_empty()
+				});
+				if !has_key {
+					return Err(
+						"Brave Search API は環境変数 BRAVE_API_KEY が必須です。値を入力してください。"
+							.into(),
+					);
+				}
+			}
+		}
+	}
+	Ok(())
+}
 
 /// One tool reported by an MCP server (`tools/list`).
 #[derive(Debug, Clone, PartialEq)]
@@ -647,6 +837,7 @@ mod tests {
 		McpServerConfig {
 			name: name.into(),
 			enabled,
+			purpose: None,
 			transport: McpTransport::Stdio {
 				command: "mock".into(),
 				args: Vec::new(),
@@ -753,6 +944,187 @@ mod tests {
 		let event = rx.try_recv().expect("disconnect event");
 		let McpEvent::State { state, .. } = event;
 		assert_eq!(state.connection, McpConnectionState::Disconnected);
+	}
+
+	#[test]
+	fn search_templates_fill_expected_endpoints_and_require_credentials() {
+		assert_eq!(SearchMcpTemplate::ALL.len(), 4);
+
+		let tavily = SearchMcpTemplate::Tavily.transport();
+		assert_eq!(
+			tavily,
+			McpTransport::Http {
+				url: "https://mcp.tavily.com/mcp/".into(),
+				headers: BTreeMap::from([(
+					"Authorization".to_string(),
+					"Bearer ".to_string()
+				)]),
+			}
+		);
+		assert!(validate_search_template_requirements(&tavily).is_err());
+		let missing_token = McpTransport::Http {
+			url: "https://mcp.tavily.com/mcp/".into(),
+			headers: BTreeMap::from([(
+				"Authorization".to_string(),
+				"Bearer ".to_string()
+			)]),
+		};
+		let error = validate_search_template_requirements(&missing_token).unwrap_err();
+		assert!(error.contains("Bearer トークン必須"));
+		let with_token = McpTransport::Http {
+			url: "https://mcp.tavily.com/mcp".into(),
+			headers: BTreeMap::from([(
+				"authorization".to_string(),
+				"bearer tvly-secret".to_string()
+			)]),
+		};
+		assert!(validate_search_template_requirements(&with_token).is_ok());
+
+		let exa = SearchMcpTemplate::Exa.transport();
+		assert_eq!(
+			exa,
+			McpTransport::Http {
+				url: "https://mcp.exa.ai/mcp".into(),
+				headers: BTreeMap::new(),
+			}
+		);
+		assert!(validate_search_template_requirements(&exa).is_ok());
+		assert!(
+			validate_search_template_requirements(&McpTransport::Http {
+				url: "https://example.test/mcp".into(),
+				headers: BTreeMap::new(),
+			})
+			.is_ok()
+		);
+
+		let perplexity = SearchMcpTemplate::Perplexity.transport();
+		assert_eq!(
+			perplexity,
+			McpTransport::Http {
+				url: "https://api.perplexity.ai/mcp".into(),
+				headers: BTreeMap::from([(
+					"Authorization".to_string(),
+					"Bearer ".to_string()
+				)]),
+			}
+		);
+		let error = validate_search_template_requirements(&perplexity).unwrap_err();
+		assert!(error.contains("Perplexity は Bearer トークン必須"));
+		let perplexity_with_token = McpTransport::Http {
+			url: "https://api.perplexity.ai/mcp".into(),
+			headers: BTreeMap::from([(
+				"Authorization".to_string(),
+				"Bearer pplx-secret".to_string()
+			)]),
+		};
+		assert!(validate_search_template_requirements(&perplexity_with_token).is_ok());
+		let perplexity_custom_name = McpServerConfig {
+			name: "pplx".into(),
+			enabled: true,
+			purpose: None,
+			transport: perplexity,
+		};
+		assert!(SearchMcpTemplate::Perplexity.matches(&perplexity_custom_name));
+
+		let brave = SearchMcpTemplate::BraveSearch.transport();
+		assert_eq!(
+			brave,
+			McpTransport::Stdio {
+				command: "npx".into(),
+				args: vec![
+					"-y".into(),
+					"@brave/brave-search-mcp-server".into(),
+					"--transport".into(),
+					"stdio".into(),
+				],
+				env: BTreeMap::from([("BRAVE_API_KEY".to_string(), String::new())]),
+			}
+		);
+		let error = validate_search_template_requirements(&brave).unwrap_err();
+		assert!(error.contains("BRAVE_API_KEY"));
+		// Registered templates are detected by name, endpoint or command
+		// package (regardless of whether the server is enabled).
+		let tavily_server = McpServerConfig {
+			name: "My Tavily".into(),
+			enabled: false,
+			purpose: None,
+			transport: SearchMcpTemplate::Tavily.transport(),
+		};
+		assert!(SearchMcpTemplate::Tavily.matches(&tavily_server));
+		assert!(!SearchMcpTemplate::Exa.matches(&tavily_server));
+		assert!(SearchMcpTemplate::Tavily.is_registered(&[tavily_server]));
+		let exa_named = McpServerConfig {
+			name: "exa".into(),
+			enabled: true,
+			purpose: None,
+			transport: McpTransport::Http {
+				url: "https://custom.example/mcp".into(),
+				headers: BTreeMap::new(),
+			},
+		};
+		assert!(SearchMcpTemplate::Exa.matches(&exa_named));
+		let brave_server = McpServerConfig {
+			name: "search".into(),
+			enabled: true,
+			purpose: None,
+			transport: SearchMcpTemplate::BraveSearch.transport(),
+		};
+		assert!(SearchMcpTemplate::BraveSearch.matches(&brave_server));
+		assert!(
+			!SearchMcpTemplate::BraveSearch.matches(&McpServerConfig::stdio("x", "node", Vec::new()))
+		);
+		assert!(!SearchMcpTemplate::ALL.iter().any(|template| {
+			template.is_registered(&[McpServerConfig::http(
+				"custom",
+				"https://custom.example/mcp",
+			)])
+		}));
+
+		let with_key = McpTransport::Stdio {
+			command: "npx".into(),
+			args: vec![
+				"-y".into(),
+				"@brave/brave-search-mcp-server".into(),
+				"--transport".into(),
+				"stdio".into(),
+			],
+			env: BTreeMap::from([("BRAVE_API_KEY".to_string(), "bsa-secret".to_string())]),
+		};
+		assert!(validate_search_template_requirements(&with_key).is_ok());
+
+		// Search-category classification: the explicit `for: "search"` tag
+		// stays search even after the config diverges from the template;
+		// legacy configs without the tag still match by endpoint/package,
+		// while ordinary custom servers stay in the general list.
+		let tagged_custom = McpServerConfig {
+			name: "custom-search".into(),
+			enabled: true,
+			purpose: Some(MCP_PURPOSE_SEARCH.into()),
+			transport: McpTransport::Http {
+				url: "https://custom.example/mcp".into(),
+				headers: BTreeMap::new(),
+			},
+		};
+		assert!(is_search_provider(&tagged_custom));
+		let legacy_tavily = McpServerConfig {
+			name: "legacy".into(),
+			enabled: true,
+			purpose: None,
+			transport: SearchMcpTemplate::Tavily.transport(),
+		};
+		assert!(is_search_provider(&legacy_tavily));
+		let ordinary = McpServerConfig::http("ordinary", "https://custom.example/mcp");
+		assert!(!is_search_provider(&ordinary));
+		let browseruse = McpServerConfig {
+			name: "browser".into(),
+			enabled: true,
+			purpose: Some("browseruse".into()),
+			transport: McpTransport::Http {
+				url: "https://browser.example/mcp".into(),
+				headers: BTreeMap::new(),
+			},
+		};
+		assert!(!is_search_provider(&browseruse));
 	}
 
 	#[test]

@@ -129,6 +129,10 @@ pub enum McpTransport {
 	},
 }
 
+/// Internal purpose tag persisted as the `for` field (e.g. `"search"` for
+/// search MCP template servers; future tags such as `"browseruse"`).
+pub const MCP_PURPOSE_SEARCH: &str = "search";
+
 /// One configured MCP server in `settings.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpServerConfig {
@@ -137,6 +141,10 @@ pub struct McpServerConfig {
 	/// Whether the app connects to this server and offers its tools.
 	#[serde(default = "default_enabled")]
 	pub enabled: bool,
+	/// Internal purpose tag, saved as JSON `"for"` (e.g. `"search"`). `None`
+	/// for ordinary MCP servers added without a template.
+	#[serde(rename = "for", default, skip_serializing_if = "Option::is_none")]
+	pub purpose: Option<String>,
 	/// Transport configuration.
 	pub transport: McpTransport,
 }
@@ -152,6 +160,7 @@ impl McpServerConfig {
 		Self {
 			name: name.trim().to_string(),
 			enabled: true,
+			purpose: None,
 			transport: McpTransport::Stdio {
 				command: command.trim().to_string(),
 				args,
@@ -166,6 +175,7 @@ impl McpServerConfig {
 		Self {
 			name: name.trim().to_string(),
 			enabled: true,
+			purpose: None,
 			transport: McpTransport::Http {
 				url: url.trim().to_string(),
 				headers: BTreeMap::new(),
@@ -283,6 +293,15 @@ fn normalize_context_limit(limit: usize) -> usize {
 	}
 }
 
+fn normalize_mcp_purpose(purpose: Option<&str>) -> Option<String> {
+	let purpose = purpose?.trim();
+	if purpose.is_empty() {
+		None
+	} else {
+		Some(purpose.to_ascii_lowercase())
+	}
+}
+
 fn normalize_mcp_map(values: &BTreeMap<String, String>) -> BTreeMap<String, String> {
 	values
 		.iter()
@@ -343,6 +362,7 @@ fn normalize_mcp_servers(servers: &[McpServerConfig]) -> Vec<McpServerConfig> {
 		normalized.push(McpServerConfig {
 			name: name.to_string(),
 			enabled: server.enabled,
+			purpose: normalize_mcp_purpose(server.purpose.as_deref()),
 			transport,
 		});
 	}
@@ -442,6 +462,7 @@ mod tests {
 				McpServerConfig {
 					name: " files ".into(),
 					enabled: true,
+					purpose: Some(" Search ".into()),
 					transport: McpTransport::Stdio {
 						command: " npx ".into(),
 						args: vec![" -y ".into(), "".into()],
@@ -454,6 +475,7 @@ mod tests {
 				McpServerConfig {
 					name: "remote".into(),
 					enabled: true,
+					purpose: Some("   ".into()),
 					transport: McpTransport::Http {
 						url: " https://example.test/mcp ".into(),
 						headers: BTreeMap::from([(
@@ -465,6 +487,7 @@ mod tests {
 				McpServerConfig {
 					name: "FILES".into(),
 					enabled: false,
+					purpose: Some("search".into()),
 					transport: McpTransport::Http {
 						url: "https://duplicate.test".into(),
 						headers: BTreeMap::new(),
@@ -476,6 +499,9 @@ mod tests {
 		};
 		save(&dir, &settings).unwrap();
 		assert!(path(&dir).ends_with("settings.json"));
+		let raw = std::fs::read_to_string(path(&dir)).unwrap();
+		assert!(raw.contains("\"for\": \"search\""), "{raw}");
+		assert!(!raw.contains("\"purpose\""), "{raw}");
 		let mut expected_api_keys = BTreeMap::new();
 		expected_api_keys.insert("openai".to_string(), "sk-test".to_string());
 		let mut expected_provider_enabled = BTreeMap::new();
@@ -502,6 +528,7 @@ mod tests {
 					McpServerConfig {
 						name: "files".into(),
 						enabled: true,
+						purpose: Some("search".into()),
 						transport: McpTransport::Stdio {
 							command: "npx".into(),
 							args: vec!["-y".into()],
@@ -511,6 +538,7 @@ mod tests {
 					McpServerConfig {
 						name: "remote".into(),
 						enabled: true,
+						purpose: None,
 						transport: McpTransport::Http {
 							url: "https://example.test/mcp".into(),
 							headers: BTreeMap::from([(
@@ -626,6 +654,8 @@ mod tests {
 				env: BTreeMap::new(),
 			}
 		);
+		assert_eq!(loaded.mcp_servers[0].purpose, None);
+		assert_eq!(loaded.mcp_servers[1].purpose, None);
 		assert!(
 			matches!(&loaded.mcp_servers[1].transport, McpTransport::Http { url, headers } if url == "https://example.test/mcp" && headers.is_empty())
 		);

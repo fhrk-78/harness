@@ -1,16 +1,22 @@
-//! The "MCP" settings tab: add-server form at the top, then a search field
-//! and the configured servers, connection status and discovered tools.
+//! The "MCP" settings tab: search MCP templates, the custom add-server form,
+//! then a search field and the configured servers with connection status and
+//! discovered tools.
 
-use nsh_base::{button, input, theme};
+use nsh_base::{
+	accordion, accordion_header, accordion_item, accordion_panel, accordion_trigger, button,
+	input, theme,
+};
 use nsh_core::prelude::*;
 use nsh_icon_tabler::{Icon, Tabler, icon, labeled_icon};
 
-use crate::agent::mcp::{McpConnectionState, McpServerState};
+use crate::agent::mcp::{
+	McpConnectionState, McpServerState, SearchMcpTemplate, is_search_provider,
+};
 use crate::settings::{McpServerConfig, McpTransport};
 
 use super::controller::{Controller, McpDraftTransport};
 use super::settings_dialog::segment_toggle_button;
-use super::widgets::{field_caption, icon_label, label};
+use super::widgets::{field_caption, icon_label, label, modal_frame};
 
 /// The "MCP" tab.
 pub(super) fn mcp_panel(ctrl: &Controller) -> AnyElement {
@@ -26,6 +32,7 @@ pub(super) fn mcp_panel(ctrl: &Controller) -> AnyElement {
 				.text_size(px(12.0))
 				.text_color(move || theme().muted_foreground),
 		)
+		.child(search_templates_section(&ctrl))
 		.child(add_server_form(&ctrl))
 		.child(
 			input()
@@ -80,6 +87,198 @@ fn transport_button(
 		.into_element()
 }
 
+fn template_registered(ctrl: &Controller, template: SearchMcpTemplate) -> bool {
+	template.is_registered(&ctrl.mcp_servers.get())
+}
+
+fn template_button(
+	ctrl: &Controller,
+	template: SearchMcpTemplate,
+	test_id: &str,
+) -> AnyElement {
+	let registered_ctrl = ctrl.clone();
+	let bg_ctrl = ctrl.clone();
+	let icon_color_ctrl = ctrl.clone();
+	let name_color_ctrl = ctrl.clone();
+	let hint_ctrl = ctrl.clone();
+	let hint_color_ctrl = ctrl.clone();
+	let press_ctrl = ctrl.clone();
+	button()
+		.test_id(test_id)
+		.w_full()
+		.min_w_0()
+		.px_3()
+		.py_2()
+		.rounded_md()
+		.border_1()
+		.border_color(move || theme().border)
+		.disabled(move || template_registered(&registered_ctrl, template))
+		.bg(move || {
+			if template_registered(&bg_ctrl, template) {
+				theme().muted
+			} else if bg_ctrl.mcp_template.get() == Some(template) {
+				theme().primary
+			} else {
+				theme().card
+			}
+		})
+		.on_press(move || press_ctrl.apply_mcp_template(template))
+		.child(
+			view()
+				.flex_row()
+				.items_center()
+				.gap_2()
+				.child(
+					icon(Tabler::Search)
+						.size(px(16.0))
+						.text_color(move || {
+							if template_registered(&icon_color_ctrl, template) {
+								theme().muted_foreground
+							} else if icon_color_ctrl.mcp_template.get() == Some(template) {
+								theme().primary_foreground
+							} else {
+								theme().muted_foreground
+							}
+						}),
+				)
+				.child(
+					view()
+						.flex_col()
+						.items_start()
+						.gap_1()
+						.child(
+							text(template.name())
+								.text_size(px(12.0))
+								.font_weight(FontWeight::SEMIBOLD)
+								.text_color(move || {
+									if template_registered(&name_color_ctrl, template) {
+										theme().muted_foreground
+									} else if name_color_ctrl.mcp_template.get() == Some(template) {
+										theme().primary_foreground
+									} else {
+										theme().foreground
+									}
+								}),
+						)
+						.child(
+							text(move || {
+								if template_registered(&hint_ctrl, template) {
+									"登録済み".to_string()
+								} else {
+									template.requirement().to_string()
+								}
+							})
+							.text_size(px(10.0))
+							.text_color(move || {
+								if template_registered(&hint_color_ctrl, template) {
+									theme().muted_foreground
+								} else if hint_color_ctrl.mcp_template.get() == Some(template) {
+									theme().primary_foreground
+								} else {
+									theme().muted_foreground
+								}
+							}),
+						),
+				),
+		)
+		.into_element()
+}
+
+fn search_templates_section(ctrl: &Controller) -> AnyElement {
+	let mut templates = view().flex_col().gap_2();
+	for &template in SearchMcpTemplate::ALL {
+		let test_id = match template {
+			SearchMcpTemplate::Tavily => "mcp-template-tavily",
+			SearchMcpTemplate::Exa => "mcp-template-exa",
+			SearchMcpTemplate::BraveSearch => "mcp-template-brave",
+			SearchMcpTemplate::Perplexity => "mcp-template-perplexity",
+		};
+		templates = templates.child(template_button(ctrl, template, test_id));
+	}
+	let value_ctrl = ctrl.clone();
+	let change_ctrl = ctrl.clone();
+	let chevron_ctrl = ctrl.clone();
+	accordion()
+		.test_id("mcp-search-templates")
+		.flex_col()
+		.p_3()
+		.rounded_md()
+		.border_1()
+		.border_color(move || theme().border)
+		.value(move || {
+			if value_ctrl.mcp_templates_expanded.get() {
+				vec![SharedString::from("search-mcp-templates")]
+			} else {
+				Vec::new()
+			}
+		})
+		.on_change(move |next: &Vec<SharedString>| {
+			change_ctrl
+				.mcp_templates_expanded
+				.set(!next.is_empty());
+		})
+		.child(
+			accordion_item()
+				.value("search-mcp-templates")
+				.child(
+					accordion_header().child(
+						accordion_trigger()
+							.test_id("mcp-search-templates-toggle")
+							.w_full()
+							.flex_row()
+							.items_center()
+							.justify_between()
+							.gap_2()
+							.child(
+								view()
+									.flex_row()
+									.items_center()
+									.gap_2()
+									.child(
+										icon(Tabler::Search)
+											.size(px(14.0))
+											.text_color(move || theme().muted_foreground),
+									)
+									.child(
+										text("検索 MCP を追加")
+											.text_size(px(12.0))
+											.font_weight(FontWeight::SEMIBOLD)
+											.text_color(move || theme().muted_foreground),
+									),
+							)
+							.child(dynamic(move || {
+								let glyph = if chevron_ctrl.mcp_templates_expanded.get() {
+									Tabler::ChevronUp
+								} else {
+									Tabler::ChevronDown
+								};
+								icon(glyph)
+									.size(px(14.0))
+									.text_color(move || theme().muted_foreground)
+									.into_element()
+							})),
+					),
+				)
+				.child(
+					accordion_panel()
+						.accessibility_label("検索 MCP テンプレート")
+						.child(
+							view()
+								.flex_col()
+								.gap_2()
+								.pt_3()
+								.child(
+									text("検索用の MCP サーバーをテンプレートから追加します。選ぶと下の「サーバーを追加」フォームに設定が入るので、必須のトークンや API キーを入力して追加してください。登録済みのテンプレートは選べません。")
+										.text_size(px(11.0))
+										.text_color(move || theme().muted_foreground),
+								)
+								.child(templates),
+						),
+				),
+		)
+		.into_element()
+}
+
 fn add_server_form(ctrl: &Controller) -> AnyElement {
 	let name_value = ctrl.clone();
 	let name_change = ctrl.clone();
@@ -94,9 +293,12 @@ fn add_server_form(ctrl: &Controller) -> AnyElement {
 	let headers_value = ctrl.clone();
 	let headers_change = ctrl.clone();
 	let add_ctrl = ctrl.clone();
+	let clear_ctrl = ctrl.clone();
+	let error_ctrl = ctrl.clone();
 	let stdio_cond = ctrl.clone();
 	let http_cond = ctrl.clone();
 	view()
+		.test_id("mcp-add-server-form")
 		.flex_col()
 		.gap_2()
 		.p_3()
@@ -212,19 +414,46 @@ fn add_server_form(ctrl: &Controller) -> AnyElement {
 					)
 			},
 		))
+		.child(dynamic(move || match error_ctrl.error.get() {
+			Some(error) => text(format!("エラー: {error}"))
+				.test_id("mcp-error")
+				.text_size(px(12.0))
+				.text_color(move || theme().destructive)
+				.into_element(),
+			None => view().into_element(),
+		}))
 		.child(
-			view().flex_row().justify_end().child(
-				button()
-					.test_id("add-mcp-server")
-					.px_3()
-					.py_2()
-					.rounded_md()
-					.bg(move || theme().primary)
-					.on_press(move || add_ctrl.add_mcp_server())
-					.child(icon_label(Tabler::Plus, "追加", move || {
-						theme().primary_foreground
-					})),
-			),
+			view()
+				.flex_row()
+				.items_center()
+				.justify_end()
+				.gap_2()
+				.child(
+					button()
+						.test_id("clear-mcp-draft")
+						.px_3()
+						.py_2()
+						.rounded_md()
+						.border_1()
+						.border_color(move || theme().border)
+						.bg(move || theme().card)
+						.on_press(move || clear_ctrl.clear_mcp_draft())
+						.child(icon_label(Tabler::Eraser, "クリア", move || {
+							theme().foreground
+						})),
+				)
+				.child(
+					button()
+						.test_id("add-mcp-server")
+						.px_3()
+						.py_2()
+						.rounded_md()
+						.bg(move || theme().primary)
+						.on_press(move || add_ctrl.add_mcp_server())
+						.child(icon_label(Tabler::Plus, "追加", move || {
+							theme().primary_foreground
+						})),
+				),
 		)
 		.into_element()
 }
@@ -275,9 +504,13 @@ fn mcp_server_list(ctrl: &Controller) -> AnyElement {
 			)
 			.into_element();
 	}
-	let mut column = view().flex_col().gap_2();
+	let mut search_column = view().flex_col().gap_2();
+	let mut general_column = view().flex_col().gap_2();
 	let mut shown = 0usize;
+	let mut search_shown = 0usize;
+	let mut general_shown = 0usize;
 	for (index, server) in servers.into_iter().enumerate() {
+		let is_search = is_search_provider(&server);
 		let state = states.get(&server.name).cloned().unwrap_or_default();
 		let enabled = server.enabled;
 		let status_text = if !server.enabled {
@@ -321,6 +554,8 @@ fn mcp_server_list(ctrl: &Controller) -> AnyElement {
 		};
 		let toggle_ctrl = ctrl.clone();
 		let toggle_name = server.name.clone();
+		let edit_ctrl = ctrl.clone();
+		let edit_name = server.name.clone();
 		let remove_ctrl = ctrl.clone();
 		let remove_name = server.name.clone();
 		let mut summary = view()
@@ -402,6 +637,22 @@ fn mcp_server_list(ctrl: &Controller) -> AnyElement {
 					))
 					.child(
 						button()
+							.test_id(&format!("edit-mcp-server-{index}"))
+							.px_2()
+							.py_2()
+							.rounded_md()
+							.border_1()
+							.border_color(move || theme().border)
+							.bg(move || theme().card)
+							.on_press(move || edit_ctrl.open_edit_mcp_server(&edit_name))
+							.child(
+								labeled_icon(Tabler::Pencil, "編集")
+									.size(px(14.0))
+									.text_color(move || theme().muted_foreground),
+							),
+					)
+					.child(
+						button()
 							.test_id(&format!("remove-mcp-server-{index}"))
 							.px_2()
 							.py_2()
@@ -449,14 +700,315 @@ fn mcp_server_list(ctrl: &Controller) -> AnyElement {
 			}
 			card = card.child(tools);
 		}
-		column = column.child(card);
+		if is_search {
+			search_shown += 1;
+			search_column = search_column.child(card);
+		} else {
+			general_shown += 1;
+			general_column = general_column.child(card);
+		}
 	}
+	let mut result = view().flex_col().gap_3();
 	if shown == 0 {
-		column = column.child(
+		result = result.child(
 			text("一致する MCP サーバーがありません")
 				.text_size(px(12.0))
 				.text_color(move || theme().muted_foreground),
 		);
+		return result.into_element();
 	}
-	column.into_element()
+	let mut search_section = view()
+		.test_id("mcp-search-providers")
+		.flex_col()
+		.gap_2()
+		.child(label(Tabler::Search, "検索プロバイダー"));
+	if search_shown == 0 {
+		search_section = search_section.child(
+			text("登録済みの検索プロバイダーはありません。")
+				.text_size(px(12.0))
+				.text_color(move || theme().muted_foreground),
+		);
+	} else {
+		search_section = search_section.child(search_column);
+	}
+	result = result.child(search_section);
+	let mut general_section = view()
+		.test_id("mcp-mcp-list")
+		.flex_col()
+		.gap_2()
+		.child(label(Tabler::PlugConnected, "MCP一覧"));
+	if general_shown == 0 {
+		general_section = general_section.child(
+			text("登録済みの MCP サーバーはありません。")
+				.text_size(px(12.0))
+				.text_color(move || theme().muted_foreground),
+		);
+	} else {
+		general_section = general_section.child(general_column);
+	}
+	result.child(general_section).into_element()
+}
+
+/// The modal for editing a configured MCP server.
+pub(super) fn edit_mcp_dialog(ctrl: &Controller) -> impl IntoElement {
+	let ctrl = ctrl.clone();
+	when(
+		{
+			let ctrl = ctrl.clone();
+			move || ctrl.edit_mcp_target.get().is_some()
+		},
+		move || edit_mcp_dialog_panel(&ctrl),
+	)
+}
+
+fn edit_transport_button(
+	ctrl: &Controller,
+	transport: McpDraftTransport,
+	test_id: &str,
+	glyph: Icon,
+	title: &str,
+) -> AnyElement {
+	let bg_ctrl = ctrl.clone();
+	let color_ctrl = ctrl.clone();
+	let press_ctrl = ctrl.clone();
+	button()
+		.test_id(test_id)
+		.flex_1()
+		.px_3()
+		.py_2()
+		.rounded_md()
+		.border_1()
+		.border_color(move || theme().border)
+		.bg(move || {
+			if bg_ctrl.edit_mcp_transport.get() == transport {
+				theme().primary
+			} else {
+				theme().card
+			}
+		})
+		.on_press(move || press_ctrl.select_edit_mcp_transport(transport))
+		.child(icon_label(glyph, title, move || {
+			if color_ctrl.edit_mcp_transport.get() == transport {
+				theme().primary_foreground
+			} else {
+				theme().foreground
+			}
+		}))
+		.into_element()
+}
+
+fn edit_mcp_dialog_panel(ctrl: &Controller) -> AnyElement {
+	let close_ctrl = ctrl.clone();
+	let cancel_ctrl = ctrl.clone();
+	let save_ctrl = ctrl.clone();
+	let name_value = ctrl.clone();
+	let name_change = ctrl.clone();
+	let command_value = ctrl.clone();
+	let command_change = ctrl.clone();
+	let args_value = ctrl.clone();
+	let args_change = ctrl.clone();
+	let env_value = ctrl.clone();
+	let env_change = ctrl.clone();
+	let url_value = ctrl.clone();
+	let url_change = ctrl.clone();
+	let headers_value = ctrl.clone();
+	let headers_change = ctrl.clone();
+	let stdio_cond = ctrl.clone();
+	let http_cond = ctrl.clone();
+	modal_frame("MCP サーバーを編集", {
+		view()
+			.test_id("edit-mcp-server-dialog")
+			.w(px(460.0))
+			.flex_col()
+			.gap_3()
+			.rounded_lg()
+			.border_1()
+			.border_color(move || theme().border)
+			.bg(move || theme().background)
+			.text_color(move || theme().foreground)
+			.p_4()
+			.child(
+				view()
+					.flex_row()
+					.items_center()
+					.justify_between()
+					.child(icon_label(
+						Tabler::Pencil,
+						"MCP サーバーを編集",
+						move || theme().foreground,
+					))
+					.child(
+						button()
+							.test_id("close-edit-mcp-server")
+							.px_2()
+							.py_2()
+							.rounded_md()
+							.on_press(move || close_ctrl.close_edit_mcp_server())
+							.child(
+								labeled_icon(Tabler::X, "閉じる")
+									.size(px(16.0))
+									.text_color(move || theme().muted_foreground),
+							),
+					),
+			)
+			.child(
+				text("登録済みの MCP サーバー設定を変更します。保存すると新しい設定で再接続します。")
+					.text_size(px(12.0))
+					.text_color(move || theme().muted_foreground),
+			)
+			.child(field_caption("名前"))
+			.child(
+				input()
+					.test_id("mcp-edit-name-input")
+					.w_full()
+					.placeholder("例: filesystem")
+					.value(move || name_value.edit_mcp_name.get())
+					.on_change(move |value: &str| {
+						name_change.edit_mcp_name.set(value.to_string())
+					}),
+			)
+			.child(field_caption("接続方式"))
+			.child(
+				view()
+					.flex_row()
+					.gap_2()
+					.child(edit_transport_button(
+						ctrl,
+						McpDraftTransport::Stdio,
+						"mcp-edit-transport-stdio",
+						Tabler::Terminal,
+						"stdio",
+					))
+					.child(edit_transport_button(
+						ctrl,
+						McpDraftTransport::Http,
+						"mcp-edit-transport-http",
+						Tabler::World,
+						"Streamable HTTP",
+					)),
+			)
+			.child(when(
+				move || stdio_cond.edit_mcp_transport.get() == McpDraftTransport::Stdio,
+				move || {
+					view()
+						.flex_col()
+						.gap_2()
+						.child(field_caption("コマンド"))
+						.child(
+							input()
+								.test_id("mcp-edit-command-input")
+								.w_full()
+								.placeholder("例: npx")
+								.value(move || command_value.edit_mcp_command.get())
+								.on_change(move |value: &str| {
+									command_change
+										.edit_mcp_command
+										.set(value.to_string())
+								}),
+						)
+						.child(field_caption("引数（空白区切り）"))
+						.child(
+							input()
+								.test_id("mcp-edit-args-input")
+								.w_full()
+								.placeholder("例: -y @modelcontextprotocol/server-filesystem .")
+								.value(move || args_value.edit_mcp_args.get())
+								.on_change(move |value: &str| {
+									args_change.edit_mcp_args.set(value.to_string())
+								}),
+						)
+						.child(field_caption("環境変数（KEY=VALUE、1行に1つ）"))
+						.child(
+							input()
+								.test_id("mcp-edit-env-input")
+								.w_full()
+								.multiline(true)
+								.min_h(px(64.0))
+								.placeholder("例: API_KEY=xxx")
+								.value(move || env_value.edit_mcp_env.get())
+								.on_change(move |value: &str| {
+									env_change.edit_mcp_env.set(value.to_string())
+								}),
+						)
+				},
+			))
+			.child(when(
+				move || http_cond.edit_mcp_transport.get() == McpDraftTransport::Http,
+				move || {
+					view()
+						.flex_col()
+						.gap_2()
+						.child(field_caption("URL"))
+						.child(
+							input()
+								.test_id("mcp-edit-url-input")
+								.w_full()
+								.placeholder("例: http://localhost:8000/mcp")
+								.value(move || url_value.edit_mcp_url.get())
+								.on_change(move |value: &str| {
+									url_change.edit_mcp_url.set(value.to_string())
+								}),
+						)
+						.child(field_caption("HTTP ヘッダー（Name: Value、1行に1つ）"))
+						.child(
+							input()
+								.test_id("mcp-edit-headers-input")
+								.w_full()
+								.multiline(true)
+								.min_h(px(64.0))
+								.placeholder("例: Authorization: Bearer xxx")
+								.value(move || headers_value.edit_mcp_headers.get())
+								.on_change(move |value: &str| {
+									headers_change
+										.edit_mcp_headers
+										.set(value.to_string())
+								}),
+						)
+				},
+			))
+			.child(dynamic({
+				let error_ctrl = ctrl.clone();
+				move || match error_ctrl.edit_mcp_error.get() {
+					Some(error) => text(format!("エラー: {error}"))
+						.test_id("mcp-edit-error")
+						.text_size(px(12.0))
+						.text_color(move || theme().destructive)
+						.into_element(),
+					None => view().into_element(),
+				}
+			}))
+			.child(
+				view()
+					.flex_row()
+					.justify_end()
+					.gap_2()
+					.child(
+						button()
+							.test_id("cancel-edit-mcp-server")
+							.px_4()
+							.py_2()
+							.rounded_md()
+							.border_1()
+							.border_color(move || theme().border)
+							.bg(move || theme().card)
+							.on_press(move || cancel_ctrl.close_edit_mcp_server())
+							.child(icon_label(Tabler::X, "キャンセル", move || {
+								theme().foreground
+							})),
+					)
+					.child(
+						button()
+							.test_id("save-edit-mcp-server")
+							.px_4()
+							.py_2()
+							.rounded_md()
+							.bg(move || theme().primary)
+							.on_press(move || save_ctrl.save_edit_mcp_server())
+							.child(icon_label(Tabler::Check, "更新", move || {
+								theme().primary_foreground
+							})),
+					),
+			)
+	})
+	.into_element()
 }

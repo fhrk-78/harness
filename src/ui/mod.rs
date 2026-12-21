@@ -40,6 +40,7 @@ pub(crate) fn shell(ctrl: &Controller) -> impl IntoElement + use<> {
 			}
 		}))
 		.child(sidebar::confirm_delete_session_dialog(&ctrl))
+		.child(mcp_panel::edit_mcp_dialog(&ctrl))
 }
 
 /// The normal workspace: sidebar on the left, chat and review on the right.
