@@ -319,6 +319,7 @@ mod tests {
 	fn default_contents() -> Vec<String> {
 		DEFAULT_SEGMENTS
 			.iter()
+			.filter(|segment| segment.default_state)
 			.map(|segment| segment.content.to_string())
 			.collect()
 	}
@@ -378,7 +379,10 @@ mod tests {
 	#[test]
 	fn all_default_segments_can_be_disabled() {
 		let mut settings = PromptSettings::default();
-		for segment in DEFAULT_SEGMENTS {
+		for segment in DEFAULT_SEGMENTS
+			.iter()
+			.filter(|segment| segment.default_state)
+		{
 			settings.toggle_default(segment.id);
 		}
 		assert_eq!(compose(None, None, &settings, AgentMode::Action), "");
@@ -388,7 +392,7 @@ mod tests {
 		);
 		// Unknown ids are ignored.
 		settings.toggle_default("missing");
-		assert_eq!(settings.toggled_defaults.len(), DEFAULT_SEGMENTS.len());
+		assert_eq!(settings.toggled_defaults.len(), default_contents().len());
 	}
 
 	#[test]
@@ -400,7 +404,15 @@ mod tests {
 			default_state: false,
 		};
 		let mut settings = PromptSettings::default();
-		assert!(DEFAULT_SEGMENTS.iter().all(|segment| segment.default_state));
+		for built_in in DEFAULT_SEGMENTS {
+			assert_eq!(
+				settings.default_enabled(built_in.id),
+				built_in.default_state,
+				"{}",
+				built_in.id
+			);
+		}
+		assert!(!settings.default_enabled("nyan"));
 		assert!(!settings.segment_enabled(&segment));
 		settings.toggle_segment(&segment);
 		assert!(settings.segment_enabled(&segment));

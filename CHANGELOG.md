@@ -1,5 +1,7 @@
 # 26.alpha-3
 
+- Feat: 検索MCPのテンプレートを追加
+- Feat: チャットコマンド
 - Feat: `search_files`ツールを追加
 - Enhance: MCP Clientを追加しました
 - Enhance: 設定からスキルを管理できるようにしました

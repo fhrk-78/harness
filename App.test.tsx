@@ -333,15 +333,23 @@ test("manages titled system prompt segments and default toggles", async () => {
   await app.press("id:settings-tab-system-prompt");
   await app.waitFor("id:system-prompt-title-input");
 
-  // Default segments have titles and contents and start enabled.
+  // Default segments have titles and contents; segments with default_state
+  // true start enabled, while ご主人様にゃん starts disabled.
   expect(app.texts()).toContain("基本の役割");
   expect(app.texts()).toContain("編集前の確認");
-  expect(app.texts().filter((t) => t === "オフ").length).toBe(0);
+  expect(app.texts()).toContain("ご主人様にゃん");
+  expect(app.texts().filter((t) => t === "オフ").length).toBe(1);
+
+  // The default-off segment starts disabled and can be toggled on and off.
+  await app.press("id:toggle-default-segment-nyan");
+  await app.waitUntil(() => app.texts().filter((t) => t === "オフ").length === 0);
+  await app.press("id:toggle-default-segment-nyan");
+  await app.waitUntil(() => app.texts().filter((t) => t === "オフ").length === 1);
 
   await app.press("id:toggle-default-segment-read-before-edit");
-  await app.waitUntil(() => app.texts().filter((t) => t === "オフ").length === 1);
+  await app.waitUntil(() => app.texts().filter((t) => t === "オフ").length === 2);
   await app.press("id:toggle-default-segment-read-before-edit");
-  await app.waitUntil(() => app.texts().filter((t) => t === "オフ").length === 0);
+  await app.waitUntil(() => app.texts().filter((t) => t === "オフ").length === 1);
 
   // Both title and content are required; empty input is ignored.
   await app.press("id:add-system-prompt-segment");
@@ -365,15 +373,15 @@ test("manages titled system prompt segments and default toggles", async () => {
   expect(app.texts()).toContain("質問控えめ");
   expect(app.texts()).toContain("Don't ask too much");
 
-  // User segments can be toggled on/off too.
+  // User segments can be toggled on/off too (1 オフ: ご主人様にゃん).
+  await app.press("id:toggle-system-prompt-segment-0");
+  await app.waitUntil(() => app.texts().filter((t) => t === "オフ").length === 2);
   await app.press("id:toggle-system-prompt-segment-0");
   await app.waitUntil(() => app.texts().filter((t) => t === "オフ").length === 1);
-  await app.press("id:toggle-system-prompt-segment-0");
-  await app.waitUntil(() => app.texts().filter((t) => t === "オフ").length === 0);
 
   // Keep a default segment off, then switch tabs and reopen settings.
   await app.press("id:toggle-default-segment-read-before-edit");
-  await app.waitUntil(() => app.texts().filter((t) => t === "オフ").length === 1);
+  await app.waitUntil(() => app.texts().filter((t) => t === "オフ").length === 2);
   await app.press("id:settings-tab-providers");
   await app.waitFor("id:provider-openai");
   await app.press("id:settings-tab-system-prompt");
@@ -388,7 +396,7 @@ test("manages titled system prompt segments and default toggles", async () => {
   await app.waitFor("id:remove-system-prompt-segment-1");
   expect(app.texts()).toContain("応答言語");
   expect(app.texts()).toContain("質問控えめ");
-  expect(app.texts().filter((t) => t === "オフ").length).toBe(1);
+  expect(app.texts().filter((t) => t === "オフ").length).toBe(2);
 
   // Removing the first leaves the second as segment 0.
   await app.press("id:remove-system-prompt-segment-0");
@@ -399,7 +407,7 @@ test("manages titled system prompt segments and default toggles", async () => {
   expect(app.texts()).not.toContain("Reply in the user's language");
 
   await app.press("id:toggle-default-segment-read-before-edit");
-  await app.waitUntil(() => app.texts().filter((t) => t === "オフ").length === 0);
+  await app.waitUntil(() => app.texts().filter((t) => t === "オフ").length === 1);
 
   await app.press("id:remove-system-prompt-segment-0");
   await app.waitUntil(() => !app.shows("id:remove-system-prompt-segment-0"));
