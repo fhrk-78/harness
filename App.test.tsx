@@ -44,10 +44,13 @@ test("approves a proposed change and writes the file", async () => {
     await app.type("id:message-input", "hello.txt を作成して");
     await app.press("id:send");
 
-    // Streaming text and the proposed diff. While the turn is active the
-    // composer shows Stop instead of Send.
+    // Streaming text and the proposed diff. User and agent messages stay
+    // visible; tool calls/results are grouped in a collapsed accordion.
     await app.waitFor("id:approve");
+    expect(app.texts()).toContain("hello.txt を作成して");
     expect(app.texts().some((t) => t.includes("hello.txt を作成する提案をします"))).toBe(true);
+    expect(app.shows("id:toggle-tool-calls-1")).toBe(true);
+    expect(app.texts().some((t) => t.includes("ツール: write_file"))).toBe(false);
     expect(app.texts()).toContain("承認待ち: 1 件");
     expect(app.shows("id:send")).toBe(false);
     expect(app.shows("id:stop")).toBe(true);
@@ -98,20 +101,22 @@ test("approves a proposed command and shows its output", async () => {
     await app.waitFor("id:approve");
     expect(app.texts().some((t) => t.includes("$ echo mock-command-ok"))).toBe(true);
 
-    // Tool results are collapsed until their header is pressed.
+    expect(app.texts()).toContain("コマンドを実行して");
+    expect(app.texts().some((t) => t.includes("コマンドの実行を提案します"))).toBe(true);
+
+    // Tool calls and results are grouped in one collapsed accordion.
     await app.press("id:approve");
     await app.waitFor("text:コマンドを実行しました。完了です。");
     expect(app.texts().some((t) => t.includes("Command finished"))).toBe(false);
-    await app.press("id:toggle-tool-result-2");
-    await app.waitUntil(() => app.texts().some((t) => t.includes("Command finished")));
-    expect(app.texts().some((t) => t.includes("mock-command-ok"))).toBe(true);
-    // Pressing again folds it back.
-    await app.press("id:toggle-tool-result-2");
-    await app.waitUntil(() => !app.texts().some((t) => t.includes("Command finished")));
-    // Tool calls are collapsed too and can be expanded from their header.
     expect(app.texts().some((t) => t.includes("ツール: run_command"))).toBe(false);
     await app.press("id:toggle-tool-calls-1");
-    await app.waitUntil(() => app.texts().some((t) => t.includes("ツール: run_command")));
+    await app.waitUntil(() => app.texts().some((t) => t.includes("Command finished")));
+    expect(app.texts().some((t) => t.includes("mock-command-ok"))).toBe(true);
+    expect(app.texts().some((t) => t.includes("ツール: run_command"))).toBe(true);
+    // Pressing again folds calls and result together.
+    await app.press("id:toggle-tool-calls-1");
+    await app.waitUntil(() => !app.texts().some((t) => t.includes("Command finished")));
+    expect(app.texts().some((t) => t.includes("ツール: run_command"))).toBe(false);
   } finally {
     await removeWorkspace(dir);
   }
@@ -131,7 +136,7 @@ test("rejects a proposed command without running it", async () => {
     await app.press("id:reject");
     await app.waitFor("text:変更は適用しませんでした。");
     expect(app.texts().some((t) => t.includes("Command finished"))).toBe(false);
-    await app.waitFor("id:toggle-tool-result-2");
+    await app.waitFor("id:toggle-tool-calls-1");
   } finally {
     await removeWorkspace(dir);
   }
@@ -153,17 +158,51 @@ test("searches workspace files with a regex without approval", async () => {
     // search_files is read-only, so it runs without an approval proposal.
     expect(app.shows("id:approve")).toBe(false);
 
-    // Tool calls and results are collapsed until their headers are pressed.
+    // Tool calls and results are grouped and collapsed until the header is
+    // pressed.
     expect(app.texts().some((t) => t.includes("ツール: search_files"))).toBe(false);
+    expect(app.texts().some((t) => t.includes("notes.txt:2: Search Target here"))).toBe(false);
     await app.press("id:toggle-tool-calls-1");
     await app.waitUntil(() => app.texts().some((t) => t.includes("ツール: search_files")));
-    expect(
-      app.texts().some((t) => t.includes("notes.txt:2: Search Target here")),
-    ).toBe(false);
-    await app.press("id:toggle-tool-result-2");
     await app.waitUntil(() =>
       app.texts().some((t) => t.includes("notes.txt:2: Search Target here")),
     );
+  } finally {
+    await removeWorkspace(dir);
+  }
+});
+
+test("groups consecutive tool calls and results into one accordion", async () => {
+  const dir = makeWorkspace("tool-group");
+  await mkdir(dir, { recursive: true });
+  await writeFile(`${dir}/notes.txt`, "first match\nsecond match\n");
+  try {
+    const app = await open(".", WINDOW);
+    await app.type("id:workspace-input", dir);
+    await app.submit("id:workspace-input");
+    await app.type("id:message-input", "連続検索して");
+    await app.press("id:send");
+    await app.waitFor("text:連続検索が完了しました。");
+
+    // User and agent messages stay visible across both tool steps.
+    expect(app.texts()).toContain("連続検索して");
+    expect(app.texts().some((t) => t.includes("順番に検索します"))).toBe(true);
+    expect(app.texts().some((t) => t.includes("1件目を確認しました"))).toBe(true);
+    expect(app.texts().some((t) => t.includes("続けて検索します"))).toBe(true);
+
+    // Both calls and both results are folded into a single accordion.
+    expect(
+      app.texts().filter((t) => t.startsWith("ツール呼び出し・結果（")),
+    ).toEqual(["ツール呼び出し・結果（4 件）"]);
+    expect(app.texts().some((t) => t.includes("ツール: search_files"))).toBe(false);
+    expect(app.texts().some((t) => t.includes("first match"))).toBe(false);
+    expect(app.texts().some((t) => t.includes("second match"))).toBe(false);
+    await app.press("id:toggle-tool-calls-1");
+    await app.waitUntil(
+      () => app.texts().filter((t) => t.includes("ツール: search_files")).length === 2,
+    );
+    expect(app.texts().some((t) => t.includes("notes.txt:1: first match"))).toBe(true);
+    expect(app.texts().some((t) => t.includes("notes.txt:2: second match"))).toBe(true);
   } finally {
     await removeWorkspace(dir);
   }
@@ -991,7 +1030,7 @@ test("compresses older messages into a summary and keeps recent ones", async () 
     await app.waitFor("id:send");
 
     // Older messages were replaced by the summary; the recent messages
-    // remain in the thread.
+    // remain in the thread and messages are not collapsed.
     expect(app.texts()).toContain("コマンドを実行して");
     expect(app.texts().some((t) => t.includes("さらに追加の作業もお願いしたい"))).toBe(false);
   } finally {
@@ -1697,12 +1736,14 @@ test("configures MCP servers and approves discovered MCP tool calls", async () =
     // result to the model.
     await app.press("id:approve");
     await app.waitFor("text:MCP ツールを実行しました。完了です。");
-    // Tool results are collapsed; expanding shows the MCP result.
+    // Tool calls and results are grouped in one collapsed accordion.
+    expect(app.texts().some((t) => t.includes("ツール: mcp__mock__echo"))).toBe(false);
     expect(app.texts().some((t) => t.includes("MCP echo from mock: hello mcp"))).toBe(false);
-    await app.press("id:toggle-tool-result-2");
+    await app.press("id:toggle-tool-calls-1");
     await app.waitUntil(() =>
       app.texts().some((t) => t.includes("MCP echo from mock: hello mcp")),
     );
+    expect(app.texts().some((t) => t.includes("ツール: mcp__mock__echo"))).toBe(true);
     await app.waitFor("id:send");
   } finally {
     await removeWorkspace(dir);
@@ -2230,6 +2271,15 @@ test("copies individual messages from below each message", async () => {
     await app.press("id:approve");
     await app.waitFor("text:変更を適用しました。完了です。");
     await app.waitFor("id:send");
+
+    // User and assistant messages stay visible; tool calls/results are
+    // grouped in a collapsed accordion.
+    expect(app.shows("id:chat-message-0")).toBe(true);
+    expect(app.shows("id:copy-message-0")).toBe(true);
+    expect(app.shows("id:chat-message-1")).toBe(true);
+    expect(app.shows("id:copy-message-1")).toBe(true);
+    expect(app.shows("id:toggle-tool-calls-1")).toBe(true);
+    expect(app.texts().some((t) => t.includes("ツール: write_file"))).toBe(false);
 
     // Copy buttons sit below their message, not in the top bar.
     expect(app.shows("id:copy-chat")).toBe(false);

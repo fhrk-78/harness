@@ -265,9 +265,9 @@ pub(crate) struct Controller {
 	/// Draft content of the new system prompt segment.
 	pub(super) new_prompt_segment_content: Signal<String>,
 	pub(super) conversation: Signal<Vec<ProviderMessage>>,
-	/// Conversation message indices whose tool calls or tool result cards are
-	/// expanded in the chat thread (collapsed by default).
-	pub(super) expanded_tool_items: Signal<BTreeSet<usize>>,
+	/// Tool-group accordion keys currently expanded in the chat thread (all
+	/// collapsed by default).
+	pub(super) expanded_tool_groups: Signal<BTreeSet<String>>,
 	pub(super) proposals: Signal<Vec<ChangeProposal>>,
 	pub(super) busy: Signal<bool>,
 	/// Whether a context compression request is in flight.
@@ -360,7 +360,7 @@ impl Controller {
 			new_prompt_segment_title: signal(String::new()),
 			new_prompt_segment_content: signal(String::new()),
 			conversation: signal(Vec::new()),
-			expanded_tool_items: signal(BTreeSet::new()),
+			expanded_tool_groups: signal(BTreeSet::new()),
 			proposals: signal(Vec::new()),
 			busy: signal(false),
 			compacting: signal(false),
@@ -439,7 +439,7 @@ impl Controller {
 			);
 			self.workspace.set(session.workspace.clone());
 			self.conversation.set(session.conversation.clone());
-			self.expanded_tool_items.set(BTreeSet::new());
+			self.expanded_tool_groups.set(BTreeSet::new());
 			self.proposals.set(session.proposals.clone());
 			self.busy.set(pending);
 			self.selected_provider.set(provider);
@@ -977,19 +977,9 @@ impl Controller {
 		let _ = set_clipboard_text(text.to_string());
 	}
 
-	/// Whether the tool calls or tool result card at message `index` is
-	/// expanded in the chat thread.
-	pub(super) fn tool_item_expanded(&self, index: usize) -> bool {
-		self.expanded_tool_items.get().contains(&index)
-	}
-
-	/// Expands or collapses the tool calls or tool result card at `index`.
-	pub(super) fn toggle_tool_item(&self, index: usize) {
-		self.expanded_tool_items.update(|expanded| {
-			if !expanded.remove(&index) {
-				expanded.insert(index);
-			}
-		});
+	/// Whether the tool-group accordion item with `key` is expanded.
+	pub(super) fn tool_group_expanded(&self, key: &str) -> bool {
+		self.expanded_tool_groups.get().contains(key)
 	}
 
 	/// The configured model when its provider is enabled.
@@ -1614,7 +1604,7 @@ impl Controller {
 						let compacted = compact::compacted_messages(&messages, &summary);
 						batch(|| {
 							ctrl.conversation.set(compacted);
-							ctrl.expanded_tool_items.set(BTreeSet::new());
+							ctrl.expanded_tool_groups.set(BTreeSet::new());
 							ctrl.compacting.set(false);
 							ctrl.busy.set(false);
 							ctrl.error.set(None);
@@ -1787,7 +1777,7 @@ impl Controller {
 				self.workspace.set(None);
 				self.workspace_input.set(String::new());
 				self.conversation.set(Vec::new());
-				self.expanded_tool_items.set(BTreeSet::new());
+				self.expanded_tool_groups.set(BTreeSet::new());
 				self.proposals.set(Vec::new());
 				self.input_text.set(String::new());
 				self.busy.set(false);

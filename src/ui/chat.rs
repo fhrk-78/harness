@@ -1,12 +1,15 @@
 //! The chat column: the conversation thread, composer and controls.
 
 use nsh_base::text_view::{MarkdownOptions, text_view};
-use nsh_base::{SelectEntry, SelectGroup, SelectItem, button, input, select, theme};
+use nsh_base::{
+	SelectEntry, SelectGroup, SelectItem, accordion, accordion_header, accordion_item,
+	accordion_panel, accordion_trigger, button, input, select, theme,
+};
 use nsh_core::prelude::*;
-use nsh_icon_tabler::{Tabler, icon, labeled_icon};
+use nsh_icon_tabler::{Icon, Tabler, icon, labeled_icon};
 
 use crate::agent::genai_provider;
-use crate::agent::{AgentMode, ApprovalPolicy, ProviderMessage};
+use crate::agent::{AgentMode, ApprovalPolicy, ProviderMessage, ToolCall};
 use crate::settings::SendKey;
 use crate::workspace::ProposalStatus;
 
@@ -158,22 +161,95 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 					let ctrl = ctrl.clone();
 					move || {
 						let messages = ctrl.conversation.get();
-						let mut column = view()
+						let column = view()
 							.selectable(true)
 							.flex_col()
 							.gap_3()
 							.p_4()
 							.w_full();
 						if messages.is_empty() {
-							column = column.child(
+							return column.child(
 								text("メッセージを入力して、エージェントに依頼してください。")
 									.text_color(move || theme().muted_foreground),
 							);
 						}
-						for (index, message) in messages.into_iter().enumerate() {
-							column = column.child(render_message(&ctrl, index, message));
+						let mut thread = accordion()
+							.test_id("chat-thread-accordion")
+							.multiple(true)
+							.flex_col()
+							.gap_3()
+							.w_full()
+							.value({
+								let value_ctrl = ctrl.clone();
+								move || {
+									value_ctrl
+										.expanded_tool_groups
+										.get()
+										.into_iter()
+										.map(SharedString::from)
+										.collect::<Vec<_>>()
+								}
+							})
+							.on_change({
+								let change_ctrl = ctrl.clone();
+								move |next: &Vec<SharedString>| {
+									change_ctrl.expanded_tool_groups.set(
+										next.iter().map(|key| key.to_string()).collect(),
+									);
+								}
+							});
+						let mut index = 0;
+						let mut tool_group_start: Option<usize> = None;
+						let mut tool_entries: Vec<ToolEntry> = Vec::new();
+						while index < messages.len() {
+							match &messages[index] {
+								ProviderMessage::Assistant {
+									content,
+									tool_calls,
+								} if !tool_calls.is_empty() => {
+									if tool_group_start.is_none() {
+										tool_group_start = Some(index);
+									}
+									if !content.is_empty() {
+										thread = thread.child(render_assistant_response(
+											&ctrl,
+											index,
+											content.clone(),
+										));
+									}
+									for call in tool_calls {
+										tool_entries.push(ToolEntry::Call(call.clone()));
+									}
+									index += 1;
+								}
+								ProviderMessage::Tool { content, .. } => {
+									if tool_group_start.is_none() {
+										tool_group_start = Some(index);
+									}
+									tool_entries.push(ToolEntry::Result(content.clone()));
+									index += 1;
+								}
+								_ => {
+									if let Some(start) = tool_group_start.take() {
+										thread = thread.child(render_tool_group(
+											&ctrl,
+											start,
+											std::mem::take(&mut tool_entries),
+										));
+									}
+									thread = thread.child(render_message(
+										&ctrl,
+										index,
+										messages[index].clone(),
+									));
+									index += 1;
+								}
+							}
 						}
-						column
+						if let Some(start) = tool_group_start {
+							thread = thread.child(render_tool_group(&ctrl, start, tool_entries));
+						}
+						column.child(thread)
 					}
 				})),
 		)
@@ -677,7 +753,186 @@ fn copy_message_button(
 		)
 }
 
-/// One message of the conversation thread.
+/// A collapsed-by-default trigger for one grouped tool call/result accordion
+/// in the chat thread.
+fn thread_trigger(
+	ctrl: &Controller,
+	key: &str,
+	test_id: &str,
+	glyph: Icon,
+	title: String,
+) -> impl IntoElement + use<> {
+	let chevron_ctrl = ctrl.clone();
+	let key = key.to_string();
+	accordion_trigger()
+		.test_id(test_id)
+		.w_full()
+		.flex_row()
+		.items_center()
+		.gap_2()
+		.px_3()
+		.py_2()
+		.rounded_md()
+		.border_1()
+		.border_color(move || theme().border)
+		.bg(move || theme().muted)
+		.child(dynamic(move || {
+			let glyph = if chevron_ctrl.tool_group_expanded(&key) {
+				Tabler::ChevronDown
+			} else {
+				Tabler::ChevronRight
+			};
+			icon(glyph)
+				.size(px(14.0))
+				.text_color(move || theme().muted_foreground)
+				.into_element()
+		}))
+		.child(
+			icon(glyph)
+				.size(px(14.0))
+				.text_color(move || theme().muted_foreground),
+		)
+		.child(
+			text(title)
+				.text_size(px(12.0))
+				.text_color(move || theme().muted_foreground),
+		)
+}
+
+fn tool_result_ok(content: &str) -> bool {
+	content.starts_with("Applied")
+		|| content.starts_with("Command finished")
+		|| content.starts_with("MCP tool finished")
+}
+
+fn render_assistant_response(ctrl: &Controller, index: usize, content: String) -> AnyElement {
+	let copy = copy_message_button(ctrl, index, "AI のメッセージをコピー");
+	view()
+		.w_full()
+		.flex_col()
+		.gap_2()
+		.child(
+			text_view()
+				.test_id(&format!("chat-message-{index}"))
+				.markdown(content)
+				.options(MarkdownOptions {
+					streaming: true,
+					..Default::default()
+				})
+				.w_full(),
+		)
+		.child(view().w_full().flex_row().justify_start().child(copy))
+		.into_element()
+}
+
+enum ToolEntry {
+	Call(ToolCall),
+	Result(String),
+}
+
+/// One collapsed accordion grouping all consecutive tool calls and results
+/// in the thread (across multiple assistant tool-call steps).
+fn render_tool_group(ctrl: &Controller, index: usize, entries: Vec<ToolEntry>) -> AnyElement {
+	let key = format!("tool-group-{index}");
+	let total = entries.len();
+	let first_glyph = match entries.first() {
+		Some(ToolEntry::Call(call)) => tool_icon(&call.name),
+		Some(ToolEntry::Result(content)) if tool_result_ok(content) => Tabler::CircleCheck,
+		Some(ToolEntry::Result(_)) | None => Tabler::CircleX,
+	};
+	let mut panel = view().w_full().flex_col().gap_2().pt_2();
+	for entry in &entries {
+		match entry {
+			ToolEntry::Call(call) => {
+				let summary =
+					format!("ツール: {} {}", call.name, truncate(&call.arguments, 300));
+				let glyph = tool_icon(&call.name);
+				panel = panel.child(
+					view()
+						.w_full()
+						.flex_row()
+						.items_center()
+						.gap_2()
+						.rounded_md()
+						.p_3()
+						.bg(move || theme().muted)
+						.text_color(move || theme().muted_foreground)
+						.child(icon(glyph).size(px(14.0)))
+						.child(text(summary).text_size(px(12.0))),
+				);
+			}
+			ToolEntry::Result(content) => {
+				let ok = tool_result_ok(content);
+				let glyph = if ok {
+					Tabler::CircleCheck
+				} else {
+					Tabler::CircleX
+				};
+				let label = if ok {
+					"ツール結果（成功）"
+				} else {
+					"ツール結果（失敗）"
+				};
+				panel = panel.child(
+					view()
+						.w_full()
+						.flex_col()
+						.gap_1()
+						.rounded_md()
+						.p_3()
+						.bg(move || theme().muted)
+						.child(
+							view()
+								.w_full()
+								.flex_row()
+								.items_center()
+								.gap_2()
+								.child(
+									icon(glyph)
+										.size(px(14.0))
+										.text_color(move || theme().muted_foreground),
+								)
+								.child(
+									text(label.to_string())
+										.text_size(px(12.0))
+										.text_color(move || theme().muted_foreground),
+								),
+						)
+						.child(
+							text(truncate(content, 4_000))
+								.text_size(px(12.0))
+								.text_color(move || theme().muted_foreground),
+						),
+				);
+			}
+		}
+	}
+	view()
+		.w_full()
+		.child(
+			accordion_item()
+				.value(SharedString::from(key.clone()))
+				.child(
+					accordion_header().child(thread_trigger(
+						ctrl,
+						&key,
+						&format!("toggle-tool-calls-{index}"),
+						first_glyph,
+						format!("ツール呼び出し・結果（{total} 件）"),
+					)),
+				)
+				.child(
+					accordion_panel()
+						.accessibility_label("ツール呼び出し・結果")
+						.child(panel),
+				),
+		)
+		.into_element()
+}
+
+/// One message of the conversation thread. User and assistant messages and
+/// summaries stay visible; tool calls and results are grouped into collapsed
+/// accordions by the thread renderer.
 fn render_message(ctrl: &Controller, index: usize, message: ProviderMessage) -> AnyElement {
 	match message {
 		ProviderMessage::User { content } => {
@@ -704,163 +959,20 @@ fn render_message(ctrl: &Controller, index: usize, message: ProviderMessage) -> 
 				.child(view().w_full().flex_row().justify_end().child(copy))
 				.into_element()
 		}
-		ProviderMessage::Assistant {
-			content,
-			tool_calls,
-		} => {
-			let has_content = !content.is_empty();
-			let empty = !has_content && tool_calls.is_empty();
-			let mut column = view().w_full().flex_col().gap_2();
-			if has_content {
-				column = column.child(
-					text_view()
-						.test_id(&format!("chat-message-{index}"))
-						.markdown(content)
-						.options(MarkdownOptions {
-							streaming: true,
-							..Default::default()
-						})
-						.w_full(),
-				);
+		ProviderMessage::Assistant { content, .. } => {
+			if content.is_empty() {
+				return view()
+					.w_full()
+					.child(icon_label(
+						Tabler::Loader2,
+						"応答を待っています…",
+						move || theme().muted_foreground,
+					))
+					.into_element();
 			}
-			if !tool_calls.is_empty() {
-				let expanded = ctrl.tool_item_expanded(index);
-				let toggle_ctrl = ctrl.clone();
-				let count = tool_calls.len();
-				let first_glyph = tool_icon(&tool_calls[0].name);
-				let mut section = view().w_full().flex_col().gap_2().child(
-					button()
-						.test_id(&format!("toggle-tool-calls-{index}"))
-						.w_full()
-						.flex_row()
-						.items_center()
-						.gap_2()
-						.px_3()
-						.py_2()
-						.rounded_md()
-						.border_1()
-						.border_color(move || theme().border)
-						.bg(move || theme().muted)
-						.on_press(move || toggle_ctrl.toggle_tool_item(index))
-						.child(
-							icon(if expanded {
-								Tabler::ChevronDown
-							} else {
-								Tabler::ChevronRight
-							})
-							.size(px(14.0))
-							.text_color(move || theme().muted_foreground),
-						)
-						.child(
-							icon(first_glyph)
-								.size(px(14.0))
-								.text_color(move || theme().muted_foreground),
-						)
-						.child(
-							text(format!("ツール呼び出し（{count} 件）"))
-								.text_size(px(12.0))
-								.text_color(move || theme().muted_foreground),
-						),
-				);
-				if expanded {
-					for call in &tool_calls {
-						let summary =
-							format!("ツール: {} {}", call.name, truncate(&call.arguments, 300));
-						let glyph = tool_icon(&call.name);
-						section = section.child(
-							view()
-								.w_full()
-								.flex_row()
-								.items_center()
-								.gap_2()
-								.rounded_md()
-								.p_3()
-								.bg(move || theme().muted)
-								.text_color(move || theme().muted_foreground)
-								.child(icon(glyph).size(px(14.0)))
-								.child(text(summary).text_size(px(12.0))),
-						);
-					}
-				}
-				column = column.child(section);
-			}
-			if empty {
-				column = column.child(icon_label(
-					Tabler::Loader2,
-					"応答を待っています…",
-					move || theme().muted_foreground,
-				));
-			}
-			if has_content {
-				let copy = copy_message_button(ctrl, index, "AI のメッセージをコピー");
-				column = column.child(view().w_full().flex_row().justify_start().child(copy));
-			}
-			column.into_element()
+			render_assistant_response(ctrl, index, content)
 		}
-		ProviderMessage::Tool { content, .. } => {
-			let expanded = ctrl.tool_item_expanded(index);
-			let toggle_ctrl = ctrl.clone();
-			let ok = content.starts_with("Applied")
-				|| content.starts_with("Command finished")
-				|| content.starts_with("MCP tool finished");
-			let glyph = if ok {
-				Tabler::CircleCheck
-			} else {
-				Tabler::CircleX
-			};
-			let label = if ok {
-				"ツール結果（成功）"
-			} else {
-				"ツール結果（失敗）"
-			};
-			let mut card = view()
-				.w_full()
-				.flex_col()
-				.rounded_md()
-				.border_1()
-				.border_color(move || theme().border)
-				.bg(move || theme().muted)
-				.child(
-					button()
-						.test_id(&format!("toggle-tool-result-{index}"))
-						.w_full()
-						.flex_row()
-						.items_center()
-						.gap_2()
-						.px_3()
-						.py_2()
-						.on_press(move || toggle_ctrl.toggle_tool_item(index))
-						.child(
-							icon(if expanded {
-								Tabler::ChevronDown
-							} else {
-								Tabler::ChevronRight
-							})
-							.size(px(14.0))
-							.text_color(move || theme().muted_foreground),
-						)
-						.child(
-							icon(glyph)
-								.size(px(14.0))
-								.text_color(move || theme().muted_foreground),
-						)
-						.child(
-							text(label.to_string())
-								.text_size(px(12.0))
-								.text_color(move || theme().muted_foreground),
-						),
-				);
-			if expanded {
-				card = card.child(
-					view().w_full().px_3().pb_3().child(
-						text(truncate(&content, 4_000))
-							.text_size(px(12.0))
-							.text_color(move || theme().muted_foreground),
-					),
-				);
-			}
-			card.into_element()
-		}
+		ProviderMessage::Tool { .. } => view().into_element(),
 		ProviderMessage::Summary { content } => view()
 			.w_full()
 			.flex_col()

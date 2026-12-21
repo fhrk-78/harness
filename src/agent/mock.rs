@@ -80,6 +80,19 @@ impl AgentProvider for MockProvider {
 						arguments,
 					}]));
 				}
+				Some(ProviderMessage::User { content }) if content.contains("連続検索") => {
+					for chunk in ["了解しました。", " 順番に検索します。"] {
+						if !sleep(&cancel) || !send(ProviderEvent::TextDelta(chunk.into())) {
+							return;
+						}
+					}
+					let arguments = serde_json::json!({ "pattern": "first" }).to_string();
+					let _ = send(ProviderEvent::ToolCalls(vec![ToolCall {
+						id: "mock-chain-1".into(),
+						name: "search_files".into(),
+						arguments,
+					}]));
+				}
 				Some(ProviderMessage::User { content }) if content.contains("検索") => {
 					for chunk in ["了解しました。", " 正規表現でファイルを検索します。"]
 					{
@@ -113,8 +126,26 @@ impl AgentProvider for MockProvider {
 						arguments,
 					}]));
 				}
+				Some(ProviderMessage::Tool { call_id, .. }) if call_id == "mock-chain-1" => {
+					for chunk in ["1件目を確認しました。", " 続けて検索します。"] {
+						if !sleep(&cancel) || !send(ProviderEvent::TextDelta(chunk.into())) {
+							return;
+						}
+					}
+					let arguments = serde_json::json!({ "pattern": "second" }).to_string();
+					let _ = send(ProviderEvent::ToolCalls(vec![ToolCall {
+						id: "mock-chain-2".into(),
+						name: "search_files".into(),
+						arguments,
+					}]));
+				}
 				Some(ProviderMessage::Tool { call_id, .. }) if call_id == "mock-search-1" => {
 					if send(ProviderEvent::TextDelta("検索しました。完了です。".into())) {
+						let _ = send(ProviderEvent::Done);
+					}
+				}
+				Some(ProviderMessage::Tool { call_id, .. }) if call_id == "mock-chain-2" => {
+					if send(ProviderEvent::TextDelta("連続検索が完了しました。".into())) {
 						let _ = send(ProviderEvent::Done);
 					}
 				}

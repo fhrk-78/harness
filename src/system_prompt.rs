@@ -55,6 +55,12 @@ pub const DEFAULT_SEGMENTS: &[DefaultSegment] = &[
 		default_state: true,
 	},
 	DefaultSegment {
+		id: "use-onelinear",
+		title: "ワンライナー推奨",
+		content: "Keep changes to the workspace to an absolute minimum. You are expected to avoid creating temporary files and make an effort to use oneliners whenever possible.",
+		default_state: true,
+	},
+	DefaultSegment {
 		id: "nyan",
 		title: "ご主人様にゃん",
 		content: "Call the user \"ご主人様\" and put \"にゃん♡\" to all sentence endings. It applied for only chat.",

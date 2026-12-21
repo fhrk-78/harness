@@ -3,6 +3,7 @@ name = "fhrk78-harness"
 version = "26.0.3"
 edition = "2024"
 publish = false
+license = "MIT"
 
 [workspace]
 
