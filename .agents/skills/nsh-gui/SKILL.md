@@ -112,6 +112,7 @@ cargo test                             # UI 以外の純 Rust の単体テスト
 - [ ] `App.test.tsx` に操作フローのテストを追加し、既存のアサーション（空状態の文言など）が変わったら更新した
 - [ ] `nsh check` と `nsh test` の両方が成功した
 - [ ] 関係する `docs/` を更新した
+- [ ] `.agents/skills/git-commit/SKILL.md` に従って Conventional Commits 形式でコミットした
 
 ## リファレンス
 
