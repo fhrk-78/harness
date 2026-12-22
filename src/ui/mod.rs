@@ -13,6 +13,9 @@ mod widgets;
 
 use nsh_base::theme;
 use nsh_core::prelude::*;
+use nsh_icon_tabler::Tabler;
+
+use crate::ui::widgets::icon_label;
 
 pub(crate) use controller::Controller;
 
@@ -41,6 +44,42 @@ pub(crate) fn shell(ctrl: &Controller) -> impl IntoElement + use<> {
 		}))
 		.child(sidebar::confirm_delete_session_dialog(&ctrl))
 		.child(mcp_panel::edit_mcp_dialog(&ctrl))
+		.child(copy_notice(&ctrl))
+}
+
+/// A short-lived notice at the top of the screen (e.g. after copying a chat
+/// message). Hidden while `copy_notice` is empty; it does not take presses.
+fn copy_notice(ctrl: &Controller) -> impl IntoElement + use<> {
+	let ctrl = ctrl.clone();
+	when(
+		move || ctrl.copy_notice.get().is_some() && !ctrl.show_settings.get(),
+		move || {
+			overlay()
+				.left_0()
+				.right_0()
+				.top_0()
+				.flex_col()
+				.items_center()
+				.pt_4()
+				.pointer_events(PointerEvents::None)
+				.child(
+					view()
+						.test_id("copy-notice")
+						.px_4()
+						.py_2()
+						.rounded_md()
+						.border_1()
+						.border_color(move || theme().border)
+						.bg(move || theme().card)
+						.shadow_lg()
+						.child(icon_label(
+							Tabler::Check,
+							&ctrl.copy_notice.get_untracked().unwrap_or_default(),
+							move || theme().foreground,
+						)),
+				)
+		},
+	)
 }
 
 /// The normal workspace: sidebar on the left, chat and review on the right.

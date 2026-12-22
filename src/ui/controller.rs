@@ -268,12 +268,18 @@ pub(crate) struct Controller {
 	/// Tool-group accordion keys currently expanded in the chat thread (all
 	/// collapsed by default).
 	pub(super) expanded_tool_groups: Signal<BTreeSet<String>>,
+	/// Text of the short-lived notice shown at the top of the screen after
+	/// copying a chat message (`None`: hidden).
+	pub(super) copy_notice: Signal<Option<String>>,
 	pub(super) proposals: Signal<Vec<ChangeProposal>>,
 	pub(super) busy: Signal<bool>,
 	/// Whether a context compression request is in flight.
 	pub(super) compacting: Signal<bool>,
 	pub(super) error: Signal<Option<String>>,
 	generation: Rc<Cell<u64>>,
+	/// Bumped for every copy notice so an older hide timer does not clear a
+	/// newer notice.
+	copy_notice_generation: Rc<Cell<u64>>,
 	cancel: Rc<RefCell<Option<Arc<AtomicBool>>>>,
 	/// The App component's owner: tasks spawned under it survive the
 	/// re-rendering of dynamic regions (such as the review pane's buttons).
@@ -361,11 +367,13 @@ impl Controller {
 			new_prompt_segment_content: signal(String::new()),
 			conversation: signal(Vec::new()),
 			expanded_tool_groups: signal(BTreeSet::new()),
+			copy_notice: signal(None),
 			proposals: signal(Vec::new()),
 			busy: signal(false),
 			compacting: signal(false),
 			error: signal(None),
 			generation: Rc::new(Cell::new(0)),
+			copy_notice_generation: Rc::new(Cell::new(0)),
 			cancel: Rc::new(RefCell::new(None)),
 			owner: Owner::current(),
 			mcp,
@@ -975,6 +983,24 @@ impl Controller {
 			return;
 		};
 		let _ = set_clipboard_text(text.to_string());
+		self.show_copy_notice("コピーしました");
+	}
+
+	/// Shows a short-lived notice at the top of the screen that hides itself
+	/// after a few seconds. A newer notice replaces an older one and its timer.
+	pub(super) fn show_copy_notice(&self, message: &str) {
+		let generation = self.copy_notice_generation.get() + 1;
+		self.copy_notice_generation.set(generation);
+		self.copy_notice.set(Some(message.to_string()));
+		let ctrl = self.clone();
+		let owner = self.owner;
+		owner.run(move || {
+			set_timeout(Duration::from_secs(3), move || {
+				if ctrl.copy_notice_generation.get() == generation {
+					ctrl.copy_notice.set(None);
+				}
+			});
+		});
 	}
 
 	/// Whether the tool-group accordion item with `key` is expanded.

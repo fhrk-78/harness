@@ -2316,6 +2316,47 @@ test("copies individual messages from below each message", async () => {
   }
 });
 
+test("shows a short-lived notice at the top after copying a message", async () => {
+  const dir = makeWorkspace("copy-notice");
+  await mkdir(dir, { recursive: true });
+  try {
+    const app = await open(".", WINDOW);
+    await app.type("id:workspace-input", dir);
+    await app.submit("id:workspace-input");
+    await app.type("id:message-input", "hello.txt を作成して");
+    await app.press("id:send");
+    await app.waitFor("id:approve");
+    await app.press("id:approve");
+    await app.waitFor("text:変更を適用しました。完了です。");
+    await app.waitFor("id:send");
+
+    // No notice before copying.
+    expect(app.shows("id:copy-notice")).toBe(false);
+
+    // Copying shows the notice at the top of the screen.
+    await app.press("id:copy-message-0");
+    await app.waitFor("id:copy-notice");
+    expect(app.texts()).toContain("コピーしました");
+    const notice = app.layout("id:copy-notice");
+    expect(notice !== null).toBe(true);
+    if (notice) {
+      expect(notice.y).toBeLessThan(120);
+      expect(notice.x).toBeGreaterThanOrEqual(0);
+      expect(notice.x + notice.width).toBeLessThanOrEqual(WINDOW.width);
+    }
+
+    // The notice hides itself after a few seconds.
+    await app.waitUntil(() => !app.shows("id:copy-notice"));
+    expect(app.shows("id:copy-notice")).toBe(false);
+
+    // Copying again shows it again.
+    await app.press("id:copy-message-1");
+    await app.waitFor("id:copy-notice");
+    expect(app.clipboard() ?? "").toContain("了解しました。");
+  } finally {
+    await removeWorkspace(dir);
+  }
+});
 test("wraps long user messages inside the chat column", async () => {
   const dir = makeWorkspace("wrap");
   await mkdir(dir, { recursive: true });
