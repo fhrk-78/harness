@@ -289,10 +289,11 @@ pub(crate) struct Controller {
 	pub(super) mcp_status: Signal<BTreeMap<String, McpServerState>>,
 	/// The text typed in the MCP tab's server search field.
 	pub(super) mcp_search: Signal<String>,
-	/// The search MCP template currently loaded into the add-server form.
-	pub(super) mcp_template: Signal<Option<mcp::SearchMcpTemplate>>,
-	/// Whether the search MCP templates accordion is expanded.
-	pub(super) mcp_templates_expanded: Signal<bool>,
+	/// The MCP template currently loaded into the add-server form.
+	pub(super) mcp_template: Signal<Option<mcp::McpTemplate>>,
+	/// Purpose keys (`"search"`, `"browseruse"`) of the template accordions
+	/// currently expanded in the MCP tab.
+	pub(super) mcp_templates_expanded: Signal<BTreeSet<String>>,
 	/// Draft name in the MCP tab's add-server form.
 	pub(super) new_mcp_name: Signal<String>,
 	/// Selected transport in the MCP tab's add-server form.
@@ -420,7 +421,7 @@ impl Controller {
 			mcp_status: signal(BTreeMap::new()),
 			mcp_search: signal(String::new()),
 			mcp_template: signal(None),
-			mcp_templates_expanded: signal(false),
+			mcp_templates_expanded: signal(BTreeSet::new()),
 			new_mcp_name: signal(String::new()),
 			new_mcp_transport: signal(McpDraftTransport::Stdio),
 			new_mcp_command: signal(String::new()),
@@ -1308,9 +1309,9 @@ impl Controller {
 		batch(|| self.reset_mcp_draft_fields());
 	}
 
-	/// Loads a search MCP template into the MCP tab's add-server form.
-	/// Registered templates cannot be selected again.
-	pub(super) fn apply_mcp_template(&self, template: mcp::SearchMcpTemplate) {
+	/// Loads an MCP template into the MCP tab's add-server form. Registered
+	/// templates cannot be selected again.
+	pub(super) fn apply_mcp_template(&self, template: mcp::McpTemplate) {
 		if template.is_registered(&self.mcp_servers.get_untracked()) {
 			return;
 		}
@@ -1378,7 +1379,7 @@ impl Controller {
 		let purpose = self
 			.mcp_template
 			.get_untracked()
-			.map(|_| settings::MCP_PURPOSE_SEARCH.to_string());
+			.map(|template| template.purpose().key().to_string());
 		self.mcp_servers.update(|servers| {
 			servers.push(McpServerConfig {
 				name,
@@ -1541,7 +1542,7 @@ impl Controller {
 			self.show_settings.set(true);
 			self.provider_search.set(String::new());
 			self.mcp_search.set(String::new());
-			self.mcp_templates_expanded.set(false);
+			self.mcp_templates_expanded.set(BTreeSet::new());
 			self.reset_mcp_draft_fields();
 			self.edit_mcp_target.set(None);
 			self.edit_mcp_error.set(None);

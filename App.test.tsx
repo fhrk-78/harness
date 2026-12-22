@@ -1939,6 +1939,166 @@ test("uses search MCP templates with required credentials", async () => {
   await app.press("id:settings-tab-mcp");
   await app.waitFor("id:mcp-search-templates-toggle");
   expect(app.layout("id:mcp-template-tavily")).toBe(null);
+  expect(app.layout("id:mcp-template-playwright")).toBe(null);
+  await app.press("id:close-settings-dialog");
+  await app.waitUntil(() => !app.shows("id:settings-dialog"));
+});
+
+test("adds browser automation MCP templates and lists them under ブラウザ操作", async () => {
+  const app = await open(".", WINDOW);
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-mcp");
+  await app.waitFor("id:mcp-browser-templates-toggle");
+
+  // The browser templates live in their own collapsed accordion, below the
+  // search templates and above the add-server form.
+  expect(app.shows("id:mcp-browser-templates")).toBe(true);
+  expect(app.layout("id:mcp-template-playwright")).toBe(null);
+  const searchCard = app.layout("id:mcp-search-templates");
+  const browserCard = app.layout("id:mcp-browser-templates");
+  const addForm = app.layout("id:mcp-add-server-form");
+  expect(searchCard !== null && browserCard !== null && addForm !== null).toBe(true);
+  if (searchCard && browserCard && addForm) {
+    expect(searchCard.y).toBeLessThan(browserCard.y);
+    expect(browserCard.y + browserCard.height).toBeLessThanOrEqual(addForm.y);
+  }
+  expect(app.texts()).toContain("ブラウザ操作 MCP を追加");
+  // Search templates are still collapsed by the browser toggle.
+  expect(app.layout("id:mcp-template-tavily")).toBe(null);
+
+  await app.press("id:mcp-browser-templates-toggle");
+  await app.waitFor("id:mcp-template-playwright");
+  await app.waitFor("id:mcp-template-chrome-devtools");
+  await app.waitFor("id:mcp-template-firefox");
+  expect(app.layout("id:mcp-template-tavily")).toBe(null);
+
+  // Template buttons are stacked vertically.
+  const playwrightLayout = app.layout("id:mcp-template-playwright");
+  const chromeLayout = app.layout("id:mcp-template-chrome-devtools");
+  const firefoxLayout = app.layout("id:mcp-template-firefox");
+  expect(
+    playwrightLayout !== null && chromeLayout !== null && firefoxLayout !== null,
+  ).toBe(true);
+  if (playwrightLayout && chromeLayout && firefoxLayout) {
+    expect(Math.abs(playwrightLayout.x - chromeLayout.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(chromeLayout.x - firefoxLayout.x)).toBeLessThanOrEqual(1);
+    expect(playwrightLayout.y).toBeLessThan(chromeLayout.y);
+    expect(chromeLayout.y).toBeLessThan(firefoxLayout.y);
+  }
+  expect(app.texts()).toContain("認証不要");
+
+  // Both accordions can be open at the same time.
+  await app.press("id:mcp-search-templates-toggle");
+  await app.waitFor("id:mcp-template-tavily");
+  expect(app.layout("id:mcp-template-playwright")).not.toBe(null);
+
+  // Playwright loads the npx command; adding it needs no credentials.
+  await app.press("id:mcp-template-playwright");
+  await app.waitUntil(() => app.value("id:mcp-name-input") === "Playwright");
+  await app.waitFor("id:mcp-command-input");
+  expect(app.value("id:mcp-command-input")).toBe("npx");
+  expect(app.value("id:mcp-args-input")).toBe("@playwright/mcp@latest --headless");
+  expect(app.value("id:mcp-env-input")).toBe("");
+  expect(app.shows("id:mcp-url-input")).toBe(false);
+  await app.press("id:add-mcp-server");
+  await app.waitFor("id:remove-mcp-server-0");
+  expect(app.texts()).toContain("stdio: npx @playwright/mcp@latest --headless");
+  expect(app.shows("id:mcp-error")).toBe(false);
+  await app.waitUntil(() => app.texts().filter((t) => t === "登録済み").length === 1);
+
+  // Chrome Devtools.
+  await app.press("id:mcp-template-chrome-devtools");
+  await app.waitUntil(() => app.value("id:mcp-name-input") === "Chrome Devtools");
+  expect(app.value("id:mcp-command-input")).toBe("npx");
+  expect(app.value("id:mcp-args-input")).toBe(
+    "-y chrome-devtools-mcp@latest --no-usage-statistics",
+  );
+  await app.press("id:add-mcp-server");
+  await app.waitFor("id:remove-mcp-server-1");
+  expect(app.texts()).toContain(
+    "stdio: npx -y chrome-devtools-mcp@latest --no-usage-statistics",
+  );
+  await app.waitUntil(() => app.texts().filter((t) => t === "登録済み").length === 2);
+
+  // Firefox MCP.
+  await app.press("id:mcp-template-firefox");
+  await app.waitUntil(() => app.value("id:mcp-name-input") === "Firefox MCP");
+  expect(app.value("id:mcp-command-input")).toBe("npx");
+  expect(app.value("id:mcp-args-input")).toBe(
+    "-y @mozilla/firefox-mcp@latest --headless --viewport 1280x720",
+  );
+  await app.press("id:add-mcp-server");
+  await app.waitFor("id:remove-mcp-server-2");
+  expect(app.texts()).toContain(
+    "stdio: npx -y @mozilla/firefox-mcp@latest --headless --viewport 1280x720",
+  );
+  await app.waitUntil(() => app.texts().filter((t) => t === "登録済み").length === 3);
+
+  // Every browser template is now registered and cannot be selected again.
+  for (const id of [
+    "mcp-template-playwright",
+    "mcp-template-chrome-devtools",
+    "mcp-template-firefox",
+  ]) {
+    let blocked = false;
+    try {
+      await app.press(`id:${id}`);
+    } catch {
+      blocked = true;
+    }
+    expect(blocked).toBe(true);
+  }
+  expect(app.value("id:mcp-name-input")).toBe("");
+
+  // Browser servers are listed under the ブラウザ操作 category, above MCP一覧.
+  expect(app.texts()).toContain("ブラウザ操作");
+  expect(app.texts()).not.toContain("登録済みのブラウザ操作プロバイダーはありません。");
+  const browserSection = app.layout("id:mcp-browser-providers");
+  const listSection = app.layout("id:mcp-mcp-list");
+  const searchSection = app.layout("id:mcp-search-providers");
+  expect(
+    browserSection !== null && listSection !== null && searchSection !== null,
+  ).toBe(true);
+  if (browserSection && listSection && searchSection) {
+    expect(searchSection.y).toBeLessThan(browserSection.y);
+    expect(browserSection.y).toBeLessThan(listSection.y);
+    expect(browserSection.y + browserSection.height).toBeLessThanOrEqual(listSection.y);
+  }
+  for (const index of [0, 1, 2]) {
+    const card = app.layout(`id:mcp-server-${index}`);
+    expect(card).not.toBe(null);
+    if (card && browserSection) {
+      expect(card.y).toBeGreaterThanOrEqual(browserSection.y);
+      expect(card.y + card.height).toBeLessThanOrEqual(
+        browserSection.y + browserSection.height,
+      );
+    }
+  }
+  expect(app.texts()).toContain("登録済みの検索プロバイダーはありません。");
+
+  // The category is kept by the `for: "browseruse"` tag even after editing the
+  // server away from the template command.
+  await app.press("id:edit-mcp-server-0");
+  await app.waitFor("id:edit-mcp-server-dialog");
+  await app.clear("id:mcp-edit-name-input");
+  await app.type("id:mcp-edit-name-input", "my-browser");
+  await app.clear("id:mcp-edit-args-input");
+  await app.type("id:mcp-edit-args-input", "server.js");
+  await app.press("id:save-edit-mcp-server");
+  await app.waitUntil(() => !app.shows("id:edit-mcp-server-dialog"));
+  expect(app.texts()).toContain("stdio: npx server.js");
+  expect(app.texts().filter((t) => t === "登録済み").length).toBe(2);
+  const editedCard = app.layout("id:mcp-server-0");
+  const browserAfterEdit = app.layout("id:mcp-browser-providers");
+  expect(editedCard !== null && browserAfterEdit !== null).toBe(true);
+  if (editedCard && browserAfterEdit) {
+    expect(editedCard.y).toBeGreaterThanOrEqual(browserAfterEdit.y);
+    expect(editedCard.y + editedCard.height).toBeLessThanOrEqual(
+      browserAfterEdit.y + browserAfterEdit.height,
+    );
+  }
+
   await app.press("id:close-settings-dialog");
   await app.waitUntil(() => !app.shows("id:settings-dialog"));
 });

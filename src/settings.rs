@@ -130,8 +130,10 @@ pub enum McpTransport {
 }
 
 /// Internal purpose tag persisted as the `for` field (e.g. `"search"` for
-/// search MCP template servers; future tags such as `"browseruse"`).
+/// search MCP template servers, `"browseruse"` for browser automation ones).
 pub const MCP_PURPOSE_SEARCH: &str = "search";
+/// Purpose tag for servers added from the browser automation templates.
+pub const MCP_PURPOSE_BROWSERUSE: &str = "browseruse";
 
 /// One configured MCP server in `settings.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

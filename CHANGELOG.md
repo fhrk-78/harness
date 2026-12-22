@@ -1,5 +1,6 @@
 # 26.alpha-3
 
+- Enhance: MCP 設定にブラウザ操作（Browser-Use）MCP テンプレート（Playwright / Chrome Devtools / Firefox MCP）を追加し、一覧に「ブラウザ操作」カテゴリを追加
 - Enhance: チャット入力欄の `@` メンションでワークスペースのファイル（`@/README.md`）やスキル（`@skill-name`）をコンテキストに追加できるように
 - Enhance: チャットのコピーボタンで画面上部に数秒だけの「コピーしました」通知を表示するように
 - Docs: コミットハッシュ`a00755d8a13dcda280fd3852cedaf151b2a82472`からMITに変更

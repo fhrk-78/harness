@@ -57,7 +57,7 @@ rmcp = { version = "3.16", default-features = false, features = [
 
 - `name`: 一意な表示名（ツール名のプレフィックスにも使う）
 - `enabled`: 省略時は `true`。`false` のサーバーは接続せず、ツールも公開しない
-- `for`（任意）: 内部的な用途タグ（Rust 側は `McpServerConfig::purpose`、JSON は `#[serde(rename = "for")]`）。検索 MCP テンプレートから追加したサーバーは `"for": "search"` を保存する。通常のカスタム追加では省略。将来的に `"for": "browseruse"` などの値を追加できる。編集モーダルで設定を変更しても元の `for` は維持される
+- `for`（任意）: 内部的な用途タグ（Rust 側は `McpServerConfig::purpose`、JSON は `#[serde(rename = "for")]`）。テンプレートから追加したサーバーは用途に応じて `"for": "search"`（検索 MCP テンプレート）または `"for": "browseruse"`（ブラウザ操作 MCP テンプレート）を保存する。通常のカスタム追加では省略。編集モーダルで設定を変更しても元の `for` は維持される
 - `transport`: 内部タグ `type` で `stdio`（`command`・`args`・`env`）または `http`（`url`・`headers`）を表す
   - `env` / `headers` は省略可（既定は空）。値は `settings.json` に平文で保存される
 - 読み込み・保存時に正規化する:
@@ -74,14 +74,17 @@ rmcp = { version = "3.16", default-features = false, features = [
 
 設定フルページのタブ `settings-tab-mcp`（`src/ui/mcp_panel.rs`）:
 
-- サーバー表示（`mcp_server_list`、`dynamic`）は2つのカテゴリに分けて表示する:
+- サーバー表示（`mcp_server_list`、`dynamic`）は3つのカテゴリに分けて表示する:
   - 一番上に **検索プロバイダー** カテゴリ `mcp-search-providers`（`Search` 見出し「検索プロバイダー」）
-    - `for: "search"` を持つサーバー（検索 MCP テンプレートから追加したもの）と、`for` が無い旧設定で検索テンプレートのエンドポイント/コマンド構成（`SearchMcpTemplate::matches_transport`）に一致するサーバーを `mcp::is_search_provider` が対象にする
+    - `for: "search"` を持つサーバー（検索 MCP テンプレートから追加したもの）と、`for` が無い旧設定で検索テンプレートのエンドポイント/コマンド構成（`McpTemplate::matches_transport`）に一致するサーバーを `mcp::purpose_of` が `McpPurpose::Search` と判定する
     - 1件も無ければ「登録済みの検索プロバイダーはありません。」を表示
+  - その下に **ブラウザ操作** カテゴリ `mcp-browser-providers`（`Browser` 見出し「ブラウザ操作」）
+    - `for: "browseruse"` を持つサーバー（ブラウザ操作 MCP テンプレートから追加したもの）と、`for` が無い旧設定でブラウザテンプレートのコマンド構成に一致するサーバーを `mcp::purpose_of` が `McpPurpose::BrowserUse` と判定する
+    - 1件も無ければ「登録済みのブラウザ操作プロバイダーはありません。」を表示
   - その下に **MCP一覧** カテゴリ `mcp-mcp-list`（`PlugConnected` 見出し「MCP一覧」）
-    - 検索プロバイダー以外のサーバー（通常のカスタム追加や将来の `for: "browseruse"` など）を表示
+    - どちらの用途タグにも当てはまらないサーバー（通常のカスタム追加や未知の `for` タグ）を表示
     - 1件も無ければ「登録済みの MCP サーバーはありません。」を表示
-  - どちらのカテゴリも `mcp-server-{index}` の index は登録順の元の位置（0 始まり）を保ち、検索欄の絞り込みも適用する。一致が0件なら全体に「一致する MCP サーバーがありません」を表示
+  - どのカテゴリも `mcp-server-{index}` の index は登録順の元の位置（0 始まり）を保ち、検索欄の絞り込みも適用する。一致が0件なら全体に「一致する MCP サーバーがありません」を表示
   - 全サーバーが無いときは従来どおり「MCP サーバーは登録されていません。」だけを表示
   - 各カードの内容:
     - 名前、接続方式の要約（`stdio: command args...` / `Streamable HTTP: url`）、状態
@@ -94,15 +97,15 @@ rmcp = { version = "3.16", default-features = false, features = [
   - 編集ボタン `edit-mcp-server-{index}`（`Pencil`、accessibility label「編集」）→ 編集モーダル
   - 削除ボタン `remove-mcp-server-{index}`（`Tabler::Trash`、accessibility label「削除」）。設定から削除して切断
   - 有効かつ接続済みなら検出ツール名と説明の一覧を表示する
-- 検索 MCP テンプレートのカード `mcp-search-templates`（`dynamic` の外の静的ツリー）をタブの一番上に置き、その下に通常の追加フォーム `mcp-add-server-form`（「サーバーを追加」）を**別のカード**として置く。さらに下に検索欄 `mcp-search-input`、一番下にサーバー一覧を置く:
-  - 検索 MCP テンプレート部分は `nsh_base` の `Accordion` / `AccordionItem` / `AccordionHeader` / `AccordionTrigger` / `AccordionPanel` を使った**アコーディオン**。ヘッダーボタン `mcp-search-templates-toggle` に `Search` アイコン・「検索 MCP を追加」・状態に応じた `ChevronDown` / `ChevronUp`（`dynamic`）を置き、`Controller::mcp_templates_expanded: Signal<bool>` を `value` と `on_change` で制御する。初期状態は折りたたみ（設定フルページを開くたびに `open_settings` で false に戻る）。展開時だけ説明文とテンプレートボタン（`mcp-template-tavily` / `mcp-template-exa` / `mcp-template-brave` / `mcp-template-perplexity`）を `AccordionPanel` 内に**縦並び**（幅いっぱい）で表示する（後述）。
+- テンプレートのカードは用途ごとに2つある（どちらも `dynamic` の外の静的ツリー）: **検索 MCP を追加** `mcp-search-templates` と **ブラウザ操作 MCP を追加** `mcp-browser-templates` を縦に並べ、その下に通常の追加フォーム `mcp-add-server-form`（「サーバーを追加」）を**別のカード**として置く。さらに下に検索欄 `mcp-search-input`、一番下にサーバー一覧を置く:
+  - 各テンプレート部分は `nsh_base` の `Accordion` / `AccordionItem` / `AccordionHeader` / `AccordionTrigger` / `AccordionPanel` を使った**アコーディオン**。ヘッダーボタンは検索側 `mcp-search-templates-toggle`（`Search` アイコン・「検索 MCP を追加」）、ブラウザ側 `mcp-browser-templates-toggle`（`Browser` アイコン・「ブラウザ操作 MCP を追加」）で、状態に応じた `ChevronDown` / `ChevronUp`（`dynamic`）を置く。開閉状態は `Controller::mcp_templates_expanded: Signal<BTreeSet<String>>`（キーは用途タグ `"search"` / `"browseruse"`）を `value` と `on_change` で制御し、2つは独立して同時に開ける。初期状態は折りたたみ（設定フルページを開くたびに `open_settings` で空に戻る）。展開時だけ説明文とテンプレートボタン（検索: `mcp-template-tavily` / `mcp-template-exa` / `mcp-template-brave` / `mcp-template-perplexity`、ブラウザ: `mcp-template-playwright` / `mcp-template-chrome-devtools` / `mcp-template-firefox`）を `AccordionPanel` 内に**縦並び**（幅いっぱい）で表示する（後述）。
   - `mcp-add-server-form` の内容は通常のカスタム追加と同じ:
   - 名前 `mcp-name-input`
   - 接続方式の切替ボタン `mcp-transport-stdio`（`Terminal`、「stdio」）と `mcp-transport-http`（`World`、「Streamable HTTP」）。選択中は primary 背景＋primary_foreground。手動で押すとテンプレート選択は解除される
   - stdio 選択時: コマンド `mcp-command-input`、引数（空白区切り） `mcp-args-input`、環境変数 `mcp-env-input`（複数行、1行に1つ `KEY=VALUE`）
   - HTTP 選択時: URL `mcp-url-input`、HTTP ヘッダー `mcp-headers-input`（複数行、1行に1つ `Name: Value`）
   - ボタン行は右寄せで、左に「クリア」ボタン `clear-mcp-draft`（`Eraser`）、右に追加ボタン `add-mcp-server`（`Plus`、「追加」）。クリアは `Controller::clear_mcp_draft` を呼び、名前・接続方式（Stdio に戻す）・コマンド・引数・環境変数・URL・HTTP ヘッダー・テンプレート選択・エラーをすべて空にする（検索欄や登録済みサーバーには触れない）
-  - 追加ボタンは成功時はドラフト・テンプレート選択・エラーを空にして Stdio に戻し、設定を保存して接続を開始する。テンプレートを読み込んで追加した場合は `purpose = Some("search")`（JSON の `"for": "search"`）を付け、通常のカスタム追加では `purpose = None`
+  - 追加ボタンは成功時はドラフト・テンプレート選択・エラーを空にして Stdio に戻し、設定を保存して接続を開始する。テンプレートを読み込んで追加した場合は `purpose = Some("search")`（JSON の `"for": "search"`）または `purpose = Some("browseruse")`（JSON の `"for": "browseruse"`）を付け、通常のカスタム追加では `purpose = None`
   - 空名・重複名・空コマンド/URL は `error` シグナルにエラーを設定して追加しない。環境変数・ヘッダーは `KEY=VALUE` / `Name: Value` 形式でない行・空のキー・不正なヘッダー名/値を `mcp::parse_env_lines` / `parse_header_lines` が行番号付きで拒否する
   - エラーは追加ボタンの上に `mcp-error`（「エラー: ...」、destructive 色）として表示する
   - 設定フルページを開くたびにドラフト・テンプレート選択・検索欄は空へ戻る
@@ -131,11 +134,11 @@ rmcp = { version = "3.16", default-features = false, features = [
 - 編集でテンプレート対応の名前/URL/コマンド構成へ変えると登録済み判定が再計算されて該当テンプレートが無効になり、外すと再び選択可能になる。テンプレートから追加したサーバーは編集で構成を外しても `for: "search"` が残るため「検索プロバイダー」カテゴリに残る
 - モーダル表示中は `open_settings` / `close_settings` でも編集状態とエラーをクリアする
 
-### 検索 MCP テンプレート
+### MCP テンプレート（検索 / ブラウザ操作）
 
-検索用途の MCP サーバーに限り、通常の追加フォームとは別のカード `mcp-search-templates` のテンプレートボタンから設定を読み込める（`src/agent/mcp.rs` の `SearchMcpTemplate::ALL`）。ボタンは名前と必須認証の目安を表示し、選択中は primary 背景＋primary_foreground になる。押すと下の `mcp-add-server-form` に名前・接続方式・URL/コマンド・引数・認証欄の雛形を入れ、不要な側のドラフトはクリアする。テンプレート選択中に追加成功すると `for: "search"` が付く（接続方式ボタンを手動で押す・クリア・追加成功・設定ページ再オープンでテンプレート選択は解除される）。
+用途別の MCP サーバーは、通常の追加フォームとは別のカードのテンプレートボタンから設定を読み込める（`src/agent/mcp.rs` の `McpPurpose` と `McpTemplate`）。検索側は `mcp-search-templates`、ブラウザ操作側は `mcp-browser-templates` に分かれ、それぞれ `McpPurpose::templates()` の順にボタンが並ぶ。ボタンは名前と必須認証の目安（または「登録済み」）を表示し、選択中は primary 背景＋primary_foreground になる。押すと下の `mcp-add-server-form` に名前・接続方式・URL/コマンド・引数・認証欄の雛形を入れ、不要な側のドラフトはクリアする。テンプレート選択中に追加成功すると、検索テンプレートは `for: "search"`、ブラウザテンプレートは `for: "browseruse"` が付く（接続方式ボタンを手動で押す・クリア・追加成功・設定ページ再オープンでテンプレート選択は解除される）。
 
-- **登録済みテンプレートは選択不可**: `SearchMcpTemplate::matches` が名前（大文字小文字無視で `Tavily` / `Exa` / `Brave Search API` / `Perplexity` と一致）または同じエンドポイント/コマンドパッケージ（Tavily / Exa / Perplexity は URL、Brave はコマンド `npx` かつ引数に `@brave/brave-search-mcp-server`）を持つサーバーを登録済みとみなす（`is_registered`、`enabled` が false でも対象）。1件でも一致すればボタンを `disabled` にし、2行目の表示を「登録済み」、背景を muted にする。`Controller::apply_mcp_template` も登録済みなら無視する。登録済みサーバーを削除すると再び選択できるようになる
+- **登録済みテンプレートは選択不可**: `McpTemplate::matches` が名前（大文字小文字無視でテンプレート名と一致）または同じエンドポイント/コマンドパッケージ（Tavily / Exa / Perplexity は URL、Brave はコマンド `npx` かつ引数に `@brave/brave-search-mcp-server`、Playwright は `@playwright/mcp`、Chrome Devtools は `chrome-devtools-mcp`、Firefox は `@mozilla/firefox-mcp`。バージョン付きの `@latest` なども一致する）を持つサーバーを登録済みとみなす（`is_registered`、`enabled` が false でも対象）。1件でも一致すればボタンを `disabled` にし、2行目の表示を「登録済み」、背景を muted にする。`Controller::apply_mcp_template` も登録済みなら無視する。登録済みサーバーを削除すると再び選択できるようになる
 
 | テンプレート | ボタン test_id | 接続方式 | 読み込む内容 | 必須認証 |
 |---|---|---|---|---|
@@ -143,13 +146,17 @@ rmcp = { version = "3.16", default-features = false, features = [
 | Exa | `mcp-template-exa` | HTTP | 名前 `Exa`、URL `https://mcp.exa.ai/mcp`、ヘッダーなし | 不要 |
 | Brave Search API | `mcp-template-brave` | stdio | 名前 `Brave Search API`、コマンド `npx`、引数 `-y @brave/brave-search-mcp-server --transport stdio`、環境変数 `BRAVE_API_KEY=` | 環境変数 `BRAVE_API_KEY` |
 | Perplexity | `mcp-template-perplexity` | HTTP | 名前 `Perplexity`、URL `https://api.perplexity.ai/mcp`、ヘッダー `Authorization: Bearer ` | Bearer トークン |
+| Playwright | `mcp-template-playwright` | stdio | 名前 `Playwright`、コマンド `npx`、引数 `@playwright/mcp@latest --headless`、環境変数なし | 不要 |
+| Chrome Devtools | `mcp-template-chrome-devtools` | stdio | 名前 `Chrome Devtools`、コマンド `npx`、引数 `-y chrome-devtools-mcp@latest --no-usage-statistics`、環境変数なし | 不要 |
+| Firefox MCP | `mcp-template-firefox` | stdio | 名前 `Firefox MCP`、コマンド `npx`、引数 `-y @mozilla/firefox-mcp@latest --headless --viewport 1280x720`、環境変数なし | 不要 |
 
 - 必須認証は `mcp::validate_search_template_requirements` が追加時に検証する（テンプレートから読み込んだ場合に限らず、同じエンドポイント/パッケージの手動設定にも適用）:
   - Tavily / Perplexity（URL が末尾 `/` の有無を除いて `https://mcp.tavily.com/mcp/` / `https://api.perplexity.ai/mcp` と一致。エラー文には各プロバイダー名が入る）: `Authorization` ヘッダー（名前は大文字小文字不問）の値が `Bearer <空でないトークン>`（スキームは大文字小文字不問）であること。無ければエラー
   - Exa: 認証不要（検証なし）
   - Brave Search API（コマンド `npx` かつ引数に `@brave/brave-search-mcp-server`）: 環境変数 `BRAVE_API_KEY` が空でないこと。無ければエラー
+  - ブラウザ操作テンプレート（Playwright / Chrome Devtools / Firefox MCP）: 認証不要（検証なし）
 - トークン/キーはテンプレート読み込み後に `mcp-headers-input` の `Bearer ` の後ろ、または `mcp-env-input` の `=` の後ろへ追加入力する。不足したまま `add-mcp-server` を押すと `mcp-error` に行番号なしの日本語エラーを表示し、サーバーは追加しない。`clear-mcp-draft` を押すと入力途中の HTTP / stdio のフィールド・エラー・テンプレート選択がすべて初期状態に戻り、未登録のテンプレートを再選択できる
-- テンプレートは検索 MCP 用の4種類のみで、それ以外の MCP は通常の `mcp-add-server-form` から手動で追加する
+- テンプレートは検索 MCP 用の4種類とブラウザ操作用の3種類のみで、それ以外の MCP は通常の `mcp-add-server-form` から手動で追加する
 
 ## 接続管理（`src/agent/mcp.rs`）
 
@@ -221,7 +228,7 @@ MCP ツールは外部サーバーが任意の副作用を持つ可能性があ�
 ## 制限
 
 - MCP の resources / prompts / sampling / roots / elicitation / OAuth は未対応
-- 検索 MCP テンプレートは Tavily / Exa / Brave Search API / Perplexity の4種類で固定（カスタムテンプレートの保存は無い）。必須認証の検証は追加・編集時のみで、`settings.json` を直接編集した場合は適用されない。登録済み判定は `mcp_servers` から再計算されるため、編集でテンプレート名/エンドポイントを外すかサーバーを削除すると再び選べる
+- MCP テンプレートは検索用4種類（Tavily / Exa / Brave Search API / Perplexity）とブラウザ操作用3種類（Playwright / Chrome Devtools / Firefox MCP）の固定で、カスタムテンプレートの保存は無い。必須認証の検証は追加・編集時のみで、`settings.json` を直接編集した場合は適用されない。登録済み判定は `mcp_servers` から再計算されるため、編集でテンプレート名/エンドポイント/コマンドパッケージを外すかサーバーを削除すると再び選べる
 - ツール一覧は接続時に1回だけ取得し、`tools/list_changed` 通知による再取得は未実装（再接続で更新）
 - 接続エラー後の自動リトライは無い（オフ→オン、または削除→追加で再接続）
 - 複数サーバー間で公開名が衝突した場合は `_2` などの接尾辞で回避するが、モデルに見える名前は接続状態・ツール順に依存する

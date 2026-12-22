@@ -10,7 +10,7 @@ use nsh_core::prelude::*;
 use nsh_icon_tabler::{Icon, Tabler, icon, labeled_icon};
 
 use crate::agent::mcp::{
-	McpConnectionState, McpServerState, SearchMcpTemplate, is_search_provider,
+	McpConnectionState, McpPurpose, McpServerState, McpTemplate, purpose_of,
 };
 use crate::settings::{McpServerConfig, McpTransport};
 
@@ -32,7 +32,8 @@ pub(super) fn mcp_panel(ctrl: &Controller) -> AnyElement {
 				.text_size(px(12.0))
 				.text_color(move || theme().muted_foreground),
 		)
-		.child(search_templates_section(&ctrl))
+		.child(templates_section(&ctrl, McpPurpose::Search))
+		.child(templates_section(&ctrl, McpPurpose::BrowserUse))
 		.child(add_server_form(&ctrl))
 		.child(
 			input()
@@ -87,13 +88,32 @@ fn transport_button(
 		.into_element()
 }
 
-fn template_registered(ctrl: &Controller, template: SearchMcpTemplate) -> bool {
+fn template_registered(ctrl: &Controller, template: McpTemplate) -> bool {
 	template.is_registered(&ctrl.mcp_servers.get())
+}
+
+fn template_test_id(template: McpTemplate) -> &'static str {
+	match template {
+		McpTemplate::Tavily => "mcp-template-tavily",
+		McpTemplate::Exa => "mcp-template-exa",
+		McpTemplate::BraveSearch => "mcp-template-brave",
+		McpTemplate::Perplexity => "mcp-template-perplexity",
+		McpTemplate::Playwright => "mcp-template-playwright",
+		McpTemplate::ChromeDevtools => "mcp-template-chrome-devtools",
+		McpTemplate::FirefoxMcp => "mcp-template-firefox",
+	}
+}
+
+fn template_glyph(template: McpTemplate) -> Icon {
+	match template.purpose() {
+		McpPurpose::Search => Tabler::Search,
+		McpPurpose::BrowserUse => Tabler::Browser,
+	}
 }
 
 fn template_button(
 	ctrl: &Controller,
-	template: SearchMcpTemplate,
+	template: McpTemplate,
 	test_id: &str,
 ) -> AnyElement {
 	let registered_ctrl = ctrl.clone();
@@ -103,6 +123,7 @@ fn template_button(
 	let hint_ctrl = ctrl.clone();
 	let hint_color_ctrl = ctrl.clone();
 	let press_ctrl = ctrl.clone();
+	let glyph = template_glyph(template);
 	button()
 		.test_id(test_id)
 		.w_full()
@@ -129,7 +150,7 @@ fn template_button(
 				.items_center()
 				.gap_2()
 				.child(
-					icon(Tabler::Search)
+					icon(glyph)
 						.size(px(16.0))
 						.text_color(move || {
 							if template_registered(&icon_color_ctrl, template) {
@@ -184,46 +205,74 @@ fn template_button(
 		.into_element()
 }
 
-fn search_templates_section(ctrl: &Controller) -> AnyElement {
+fn templates_section(ctrl: &Controller, purpose: McpPurpose) -> AnyElement {
 	let mut templates = view().flex_col().gap_2();
-	for &template in SearchMcpTemplate::ALL {
-		let test_id = match template {
-			SearchMcpTemplate::Tavily => "mcp-template-tavily",
-			SearchMcpTemplate::Exa => "mcp-template-exa",
-			SearchMcpTemplate::BraveSearch => "mcp-template-brave",
-			SearchMcpTemplate::Perplexity => "mcp-template-perplexity",
-		};
-		templates = templates.child(template_button(ctrl, template, test_id));
+	for &template in purpose.templates() {
+		templates = templates.child(template_button(ctrl, template, template_test_id(template)));
 	}
+	let key = purpose.key().to_string();
+	let accordion_id = format!("{key}-mcp-templates");
+	let toggle_test_id = match purpose {
+		McpPurpose::Search => "mcp-search-templates-toggle",
+		McpPurpose::BrowserUse => "mcp-browser-templates-toggle",
+	};
+	let card_test_id = match purpose {
+		McpPurpose::Search => "mcp-search-templates",
+		McpPurpose::BrowserUse => "mcp-browser-templates",
+	};
+	let title = match purpose {
+		McpPurpose::Search => "検索 MCP を追加",
+		McpPurpose::BrowserUse => "ブラウザ操作 MCP を追加",
+	};
+	let description = match purpose {
+		McpPurpose::Search => {
+			"検索用の MCP サーバーをテンプレートから追加します。選ぶと下の「サーバーを追加」フォームに設定が入るので、必須のトークンや API キーを入力して追加してください。登録済みのテンプレートは選べません。"
+		}
+		McpPurpose::BrowserUse => {
+			"ブラウザ操作（Browser-Use）用の MCP サーバーをテンプレートから追加します。選ぶと下の「サーバーを追加」フォームに設定が入るので、内容を確認して追加してください。登録済みのテンプレートは選べません。"
+		}
+	};
+	let glyph = template_glyph_for(purpose);
 	let value_ctrl = ctrl.clone();
 	let change_ctrl = ctrl.clone();
 	let chevron_ctrl = ctrl.clone();
+	let value_key = key.clone();
+	let change_key = key.clone();
+	let chevron_key = key.clone();
+	let item_value = SharedString::from(accordion_id.clone());
+	let item_value_for_item = item_value.clone();
+	let item_value_for_value = item_value.clone();
 	accordion()
-		.test_id("mcp-search-templates")
+		.test_id(card_test_id)
 		.flex_col()
 		.p_3()
 		.rounded_md()
 		.border_1()
 		.border_color(move || theme().border)
 		.value(move || {
-			if value_ctrl.mcp_templates_expanded.get() {
-				vec![SharedString::from("search-mcp-templates")]
+			if value_ctrl.mcp_templates_expanded.get().contains(&value_key) {
+				vec![item_value_for_value.clone()]
 			} else {
 				Vec::new()
 			}
 		})
 		.on_change(move |next: &Vec<SharedString>| {
-			change_ctrl
-				.mcp_templates_expanded
-				.set(!next.is_empty());
+			let expanded = next.iter().any(|item| item.as_str() == accordion_id);
+			change_ctrl.mcp_templates_expanded.update(|keys| {
+				if expanded {
+					keys.insert(change_key.clone());
+				} else {
+					keys.remove(&change_key);
+				}
+			});
 		})
 		.child(
 			accordion_item()
-				.value("search-mcp-templates")
+				.value(item_value_for_item)
 				.child(
 					accordion_header().child(
 						accordion_trigger()
-							.test_id("mcp-search-templates-toggle")
+							.test_id(toggle_test_id)
 							.w_full()
 							.flex_row()
 							.items_center()
@@ -235,19 +284,23 @@ fn search_templates_section(ctrl: &Controller) -> AnyElement {
 									.items_center()
 									.gap_2()
 									.child(
-										icon(Tabler::Search)
+										icon(glyph)
 											.size(px(14.0))
 											.text_color(move || theme().muted_foreground),
 									)
 									.child(
-										text("検索 MCP を追加")
+										text(title)
 											.text_size(px(12.0))
 											.font_weight(FontWeight::SEMIBOLD)
 											.text_color(move || theme().muted_foreground),
 									),
 							)
 							.child(dynamic(move || {
-								let glyph = if chevron_ctrl.mcp_templates_expanded.get() {
+								let glyph = if chevron_ctrl
+									.mcp_templates_expanded
+									.get()
+									.contains(&chevron_key)
+								{
 									Tabler::ChevronUp
 								} else {
 									Tabler::ChevronDown
@@ -261,14 +314,17 @@ fn search_templates_section(ctrl: &Controller) -> AnyElement {
 				)
 				.child(
 					accordion_panel()
-						.accessibility_label("検索 MCP テンプレート")
+						.accessibility_label(match purpose {
+							McpPurpose::Search => "検索 MCP テンプレート",
+							McpPurpose::BrowserUse => "ブラウザ操作 MCP テンプレート",
+						})
 						.child(
 							view()
 								.flex_col()
 								.gap_2()
 								.pt_3()
 								.child(
-									text("検索用の MCP サーバーをテンプレートから追加します。選ぶと下の「サーバーを追加」フォームに設定が入るので、必須のトークンや API キーを入力して追加してください。登録済みのテンプレートは選べません。")
+									text(description)
 										.text_size(px(11.0))
 										.text_color(move || theme().muted_foreground),
 								)
@@ -277,6 +333,13 @@ fn search_templates_section(ctrl: &Controller) -> AnyElement {
 				),
 		)
 		.into_element()
+}
+
+fn template_glyph_for(purpose: McpPurpose) -> Icon {
+	match purpose {
+		McpPurpose::Search => Tabler::Search,
+		McpPurpose::BrowserUse => Tabler::Browser,
+	}
 }
 
 fn add_server_form(ctrl: &Controller) -> AnyElement {
@@ -505,12 +568,14 @@ fn mcp_server_list(ctrl: &Controller) -> AnyElement {
 			.into_element();
 	}
 	let mut search_column = view().flex_col().gap_2();
+	let mut browser_column = view().flex_col().gap_2();
 	let mut general_column = view().flex_col().gap_2();
 	let mut shown = 0usize;
 	let mut search_shown = 0usize;
+	let mut browser_shown = 0usize;
 	let mut general_shown = 0usize;
 	for (index, server) in servers.into_iter().enumerate() {
-		let is_search = is_search_provider(&server);
+		let category = purpose_of(&server);
 		let state = states.get(&server.name).cloned().unwrap_or_default();
 		let enabled = server.enabled;
 		let status_text = if !server.enabled {
@@ -700,12 +765,19 @@ fn mcp_server_list(ctrl: &Controller) -> AnyElement {
 			}
 			card = card.child(tools);
 		}
-		if is_search {
-			search_shown += 1;
-			search_column = search_column.child(card);
-		} else {
-			general_shown += 1;
-			general_column = general_column.child(card);
+		match category {
+			Some(McpPurpose::Search) => {
+				search_shown += 1;
+				search_column = search_column.child(card);
+			}
+			Some(McpPurpose::BrowserUse) => {
+				browser_shown += 1;
+				browser_column = browser_column.child(card);
+			}
+			None => {
+				general_shown += 1;
+				general_column = general_column.child(card);
+			}
 		}
 	}
 	let mut result = view().flex_col().gap_3();
@@ -717,21 +789,30 @@ fn mcp_server_list(ctrl: &Controller) -> AnyElement {
 		);
 		return result.into_element();
 	}
-	let mut search_section = view()
-		.test_id("mcp-search-providers")
-		.flex_col()
-		.gap_2()
-		.child(label(Tabler::Search, "検索プロバイダー"));
-	if search_shown == 0 {
-		search_section = search_section.child(
-			text("登録済みの検索プロバイダーはありません。")
-				.text_size(px(12.0))
-				.text_color(move || theme().muted_foreground),
-		);
-	} else {
-		search_section = search_section.child(search_column);
+	for (purpose, shown_in_category, column) in [
+		(McpPurpose::Search, search_shown, search_column),
+		(McpPurpose::BrowserUse, browser_shown, browser_column),
+	] {
+		let (section_id, glyph) = match purpose {
+			McpPurpose::Search => ("mcp-search-providers", Tabler::Search),
+			McpPurpose::BrowserUse => ("mcp-browser-providers", Tabler::Browser),
+		};
+		let mut section = view()
+			.test_id(section_id)
+			.flex_col()
+			.gap_2()
+			.child(label(glyph, purpose.label()));
+		if shown_in_category == 0 {
+			section = section.child(
+				text(purpose.empty_label())
+					.text_size(px(12.0))
+					.text_color(move || theme().muted_foreground),
+			);
+		} else {
+			section = section.child(column);
+		}
+		result = result.child(section);
 	}
-	result = result.child(search_section);
 	let mut general_section = view()
 		.test_id("mcp-mcp-list")
 		.flex_col()
