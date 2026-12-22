@@ -11,6 +11,7 @@ mod agent;
 mod approval;
 mod compact;
 mod context;
+mod mentions;
 mod session;
 mod settings;
 mod skills;

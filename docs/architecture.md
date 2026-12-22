@@ -29,6 +29,7 @@ src/
   title.rs              # セッションタイトル生成用ミニモデルの呼び出し（Chat モード・ツールなし）とタイトルの整形（NSH 非依存）
   approval.rs           # 自動判断用のリスク判定プロンプト・リスクレベル解析・判定モデル呼び出し（Chat モード・ツールなし、NSH 非依存）
   context.rs            # コンテキスト使用量の文字数ベース概算（トークン推定・設定可能な上限基準の割合・自動圧縮しきい値・上限入力の解析、NSH 非依存）
+  mentions.rs           # チャット入力欄の `@` メンション（`@/path` ワークスペースファイル・`@skill-name` スキルの解析、入力末尾の `@` トークン検出、添付コンテキストの 20,000 文字切り詰め、NSH 非依存）
   skills.rs             # ~/.agents/skills とワークスペースの .agents/skills の探索・frontmatter 解析・カタログ生成・read_skill 用の読み込み（NSH 非依存）
   system_prompt.rs      # 基本セグメント（オン/オフ可）+ タイトル・内容付きユーザーセグメント + AGENTS.md + スキルカタログの連結、system_prompt.json の保存（NSH 非依存）
   workspace.rs          # パス検証、読み書き、正規表現検索（search_files の単一/複数ファイル検索）、ChangeProposal、適用・競合検出、コマンド実行（NSH 非依存）
@@ -40,7 +41,7 @@ AGENTS.md               # エージェント向けの入口（読むべき docs 
 
 ## 依存の向きと可視性
 
-- `agent/`・`approval.rs`・`compact.rs`・`context.rs`・`settings.rs`・`title.rs`・`skills.rs`・`system_prompt.rs`・`storage.rs`・`workspace.rs`・`session.rs` は NSH UI に依存させない（`cargo test` で検証するため）。`agent/genai_provider.rs` は genai crate に、`agent/mcp.rs` は rmcp crate に依存するが NSH には依存しない
+- `agent/`・`approval.rs`・`compact.rs`・`context.rs`・`mentions.rs`・`settings.rs`・`title.rs`・`skills.rs`・`system_prompt.rs`・`storage.rs`・`workspace.rs`・`session.rs` は NSH UI に依存させない（`cargo test` で検証するため）。`agent/genai_provider.rs` は genai crate に、`agent/mcp.rs` は rmcp crate に依存するが NSH には依存しない
 - `ui/controller.rs` は状態とアクションだけを持ち、NSH のウィジェット（`button` / `input` / `diff_view` など）は描画しない。各 view モジュールは `Controller` のシグナルを読み、`pub(super)` のアクションメソッドを呼ぶ。`ui/mod.rs` の `shell` は `show_settings` が true の間、ワークスペース（サイドバー + チャット + レビュー）の代わりに設定フルページ（`settings_dialog::settings_page`）を `dynamic` で表示し、閉じると元のワークスペース表示へ戻る。設定ページのタブは `nsh_base` の `Tabs` / `Tab`（`tabs()` / `tab()`）を使い、`Tab` の `selected` と `on_press` を `Controller::settings_tab` に接続する
 - `Controller` のフィールドと UI から使うメソッドは `pub(super)`（`ui` サブツリー内で共有）、`Controller::new` と `ui::shell` は `pub(crate)`（`lib.rs` から利用）
 - UI（`src/ui/`）は `Controller` 経由で状態を更新し、プロバイダ固有の実装（genai の型）をビューに持ち込まない（プロバイダー一覧のラベルや環境変数名は `agent::genai_provider` のヘルパー経由）
@@ -61,12 +62,13 @@ AGENTS.md               # エージェント向けの入口（読むべき docs 
 
 UI とコアは `AgentProvider` trait と共通イベント（`TextDelta` / `ToolCalls` / `Done` / `Error`）だけを扱います。新しいバックエンドはアダプタを追加するだけです。
 
-- 会話は `ProviderMessage`（`User` / `Assistant { content, tool_calls }` / `Tool { call_id, content }` / 圧縮後の `Summary { content }`）の列。genai の `ChatMessage` / `ChatRequest` への変換は `agent/genai_provider.rs` 内（`Summary` は要約であることを示す接頭辞付きの user メッセージとして送る）
+- 会話は `ProviderMessage`（`User { content, attachments }` / `Assistant { content, tool_calls }` / `Tool { call_id, content }` / 圧縮後の `Summary { content }`）の列。genai の `ChatMessage` / `ChatRequest` への変換は `agent/genai_provider.rs` 内（`Summary` は要約であることを示す接頭辞付きの user メッセージとして送る）。`User::attachments` は `@` メンションで添付したファイル・スキル（`mentions::ContextAttachment`、`@` メンションが無ければ空で JSON にも出力しない）で、プロバイダへは `[Attached context: @/README.md]` の見出し付きで user メッセージの本文に連結して送る（`agent::message_with_attachments`）
 - プロバイダのターンは「テキスト差分 → `ToolCalls` か `Done` か `Error`」。ツール呼び出し後は承認/読み取り結果を `Tool` メッセージとして追加し、すべて決着したら次のターンを自動で開始する。MCP ツールも同じ承認パイプライン（`ProposalKind::McpCall`）を通す
 - 各アダプタは `stream_turn(&self, messages, cancel, tx)` を実装し、専用スレッドで genai の `Client::exec_chat_stream`（現在は `GenaiProvider` のみ）を実行しながら `tokio::sync::mpsc::UnboundedSender<ProviderEvent>` にイベントを送る。genai は tokio ランタイム上で動くため、`genai_provider::block_on` が共有のマルチスレッドランタイムで非同期呼び出しを回す。`ToolCall` は `ChatStreamEvent::End` の `captured_tool_calls()` から作る
 - システムプロンプトは `system_prompt::compose` がセグメント単位で組み立てる。有効なデフォルトセグメント（`DEFAULT_SEGMENTS` の `default_state` と `PromptSettings::toggled_defaults` による反転でオン/オフ）→ 有効なユーザーセグメント（`PromptSegment { title, content, enabled }`、`Controller::prompt_settings` で毎ターン渡す）→ ワークスペースの `AGENTS.md` → スキルカタログの順に空行で区切って連結し、genai の `ChatRequest::with_system`（`instructions` 相当）に渡す（[providers.md](providers.md) 参照）
 - ワークスペース直下の `AGENTS.md` は `Controller::active_provider` が毎ターン読み込み（`Workspace::agents_md`、20,000 文字で切り詰め）、`ProviderConfig::agents_md` として渡す（[providers.md](providers.md) 参照）
 - スキルも `Controller::active_provider` が毎ターン探索する（`SkillCatalog::discover`）。`~/.agents/skills/<name>/SKILL.md` とワークスペースの `.agents/skills/<name>/SKILL.md` を読み、設定「スキル」タブでオフにしたスキル名（`Controller::disabled_skills`、`settings.json` の `disabled_skills`、既定は空）を `SkillCatalog::without` で除外し、`# Skills` セクションを `ProviderConfig::skills_catalog` として追記する。本文の読み込みは `read_skill` ツールが `SkillCatalog::read` で行い、ここでもオフのスキルは除外される（[tools-and-safety.md](tools-and-safety.md) 参照）
+- `@` メンションは `src/mentions.rs`（NSH 非依存）が解析する。`Controller::send` が送信前に `Controller::resolve_mentions` で `@/path` を `Workspace::read`、`@skill-name` を `SkillCatalog::doc_body`（frontmatter を除いた `SKILL.md` 本文、オフのスキルは除外）で解決し、`ProviderMessage::User::attachments` に添付する（20,000 文字上限）。解決できないメンションは無視して `エラー: ...` に表示する。添付は `agent::message_with_attachments` が user メッセージ本文に連結してプロバイダへ送り、`context::messages_tokens` の推定と `compact::transcript`（ラベルと文字数のみ）にも含まれる。入力中の候補は `Controller::mention_candidates` が返し、`@/...` は `Workspace::list` のファイル一覧、それ以外は `SkillCatalog` のスキル名を部分一致で絞り込む（最大 20 件）
 - コンテキスト使用量は `src/context.rs` が文字数から概算する（ASCII 約4文字/トークン、非 ASCII 約1文字/トークン、設定可能なコンテキスト上限（既定 128k トークン、`settings.json` の `context_limit_tokens`）基準）。`Controller::system_prompt_tokens` が有効なセグメント・`AGENTS.md`・スキルカタログ（オフのスキルを除く）・ツール定義のトークン数を計算し、右レビューペイン下部の `context_footer` が会話履歴のトークン数を足して割合とプログレスバーを表示し、使用量表示の下の `context_limit_editor`（`context-limit-main-input`）から設定の「全般」タブと同じアクションで上限を編集できる
 - コンテキスト圧縮は `src/compact.rs` が会話の古い接頭辞を現在のチャットモデル（Chat モード・ツールなし）で要約し、`ProviderMessage::Summary` 1件 + 直近 `KEEP_RECENT_MESSAGES`（4）件のメッセージに置き換える。分割位置はツール結果やツール呼び出しの途中にならない安全な境界に調整する。`Controller::compact_context` が手動、`maybe_auto_compact` がターン終了時の自動圧縮（`AppSettings::auto_compact` がオンで推定使用率が `AUTO_COMPACT_PERCENT`（80%）以上、基準は設定した `context_limit_tokens`）を担当する（[providers.md](providers.md) 参照）
 - `AgentMode` はセッションごとの実行モード。`Action` はツールカタログ付き（現在のエージェント動作）、`Chat` はツール定義・ツール用プロンプトセグメント・スキルカタログを送らない通常チャット。Chat モードのシステムプロンプトは `CHAT_MODE_SEGMENT` + ユーザー追加セグメント + `AGENTS.md` になる。モードは `Controller::mode` に保持し、`SessionData::mode` として保存・復元する（旧セッションファイルは `Action`）
@@ -112,7 +114,7 @@ UI とコアは `AgentProvider` trait と共通イベント（`TextDelta` / `Too
 - `sessions/<session-id>.json` は `SessionData`（`id`, `workspace`, `title`, `selected_provider`, `selected_model`, `mode`, `approval_policy`, `conversation`, `proposals`, `updated_at`）
 - 旧 `session.json` が残っていて `sessions/index.json` が無い場合、`session::load_all` が1セッションとして新レイアウトに移行して書き出す
 - セッション削除: サイドバーの `delete-session-{index}` → `Controller::ask_delete_session` が確認用の `session_delete` シグナル（`SessionMeta`）を立て、`confirm-delete-session` ダイアログの確定で `Controller::confirm_delete_session` がストアと `sessions/<id>.json`（`session::delete_one`）を削除する。アクティブなセッションを削除した場合は `cancel_active` の後に残っている最も近いセッションへ切り替え、残りが無ければアクティブ・ワークスペース・会話を空にする。保存先が `None` のヘッドレステストではファイル削除は行わない
-- セッションIDは `s-<millis hex>-<sequence hex>`。ファイル名に使うため英数字・`-`・`_` のみ許可し、それ以外は拒否する
+- セッションIDは `s-<millis hex>-<sequence hex>`。ファイル名に使うため英数字・`-`・`_` のみ許可し、それ以外は拒否する。`ProviderMessage::User::attachments`（`@` メンションの添付）もセッションに保存される
 - `Controller` は `sessions: Signal<Vec<SessionMeta>>`（サイドバー表示用、新しい順）、`active_session: Signal<Option<String>>`、全セッションの `store: Rc<RefCell<Vec<SessionData>>>` を持つ
 - アクティブなセッションのライブ状態は従来どおり信号（workspace / conversation / proposals / selected_provider / selected_model / mode / approval_policy）に置き、`save_session()` でストアへ同期して `sessions/<active>.json` と `sessions/index.json` を書き、`sessions` シグナルを更新する
 - 起動時: 保存された `active` セッションのワークスペースが存在すれば復元する。承認待ち（または実行中）の提案が残っていれば `busy` を立てて復帰する

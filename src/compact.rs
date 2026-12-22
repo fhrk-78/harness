@@ -35,9 +35,19 @@ fn transcript(messages: &[ProviderMessage]) -> String {
 	let mut out = String::new();
 	for message in messages {
 		match message {
-			ProviderMessage::User { content } => {
+			ProviderMessage::User {
+				content,
+				attachments,
+			} => {
 				out.push_str("ユーザー:\n");
 				out.push_str(&clip(content));
+				for attachment in attachments {
+					out.push_str(&format!(
+						"\n\n添付: {}（{} 文字）",
+						attachment.label,
+						attachment.content.chars().count()
+					));
+				}
 				out.push_str("\n\n");
 			}
 			ProviderMessage::Assistant {
@@ -202,6 +212,7 @@ mod tests {
 	fn user(content: &str) -> ProviderMessage {
 		ProviderMessage::User {
 			content: content.into(),
+			attachments: Vec::new(),
 		}
 	}
 
@@ -316,6 +327,19 @@ mod tests {
 
 		let huge = transcript(&[user(&"あ".repeat(30_000))]);
 		assert!(huge.chars().count() <= MAX_TRANSCRIPT_CHARS + 10);
+
+		// Attachments are noted by label and size, not by full content.
+		let attached = ProviderMessage::User {
+			content: "look".into(),
+			attachments: vec![crate::mentions::ContextAttachment::new(
+				"@/README.md",
+				"# Readme\n",
+			)],
+		};
+		let text = transcript(&[attached]);
+		assert!(text.contains("ユーザー:\nlook"), "{text}");
+		assert!(text.contains("添付: @/README.md（9 文字）"), "{text}");
+		assert!(!text.contains("# Readme"), "{text}");
 	}
 
 	#[test]

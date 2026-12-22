@@ -298,7 +298,10 @@ pub(crate) fn build_chat_request(
 
 fn convert_message(message: &ProviderMessage) -> ChatMessage {
 	match message {
-		ProviderMessage::User { content } => ChatMessage::user(content.clone()),
+		ProviderMessage::User {
+			content,
+			attachments,
+		} => ChatMessage::user(super::message_with_attachments(content, attachments)),
 		ProviderMessage::Summary { content } => {
 			ChatMessage::user(super::summary_prompt(content))
 		}
@@ -534,6 +537,7 @@ mod tests {
 		let messages = vec![
 			ProviderMessage::User {
 				content: "hi".into(),
+				attachments: Vec::new(),
 			},
 			ProviderMessage::Assistant {
 				content: "calling".into(),
@@ -611,6 +615,22 @@ mod tests {
 		let summary = request.messages[3].content.first_text().unwrap();
 		assert!(summary.contains("Summary of the earlier conversation"));
 		assert!(summary.contains("earlier"));
+
+		// `@` mention attachments are appended to the user message text.
+		let attached = vec![ProviderMessage::User {
+			content: "look at this".into(),
+			attachments: vec![crate::mentions::ContextAttachment::new(
+				"@/README.md",
+				"# Readme\n",
+			)],
+		}];
+		let request = build_chat_request(&config, &attached);
+		let text = request.messages[0].content.first_text().unwrap();
+		assert!(text.starts_with("look at this"), "{text}");
+		assert!(
+			text.contains("[Attached context: @/README.md]\n# Readme"),
+			"{text}"
+		);
 
 		let mut chat = config.clone();
 		chat.mode = AgentMode::Chat;
@@ -793,6 +813,7 @@ mod tests {
 		let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
 		let messages = vec![ProviderMessage::User {
 			content: "hi".into(),
+			attachments: Vec::new(),
 		}];
 		provider.stream_turn(&messages, cancel, tx.clone());
 		drop(tx);

@@ -40,7 +40,20 @@ pub fn messages_tokens(messages: &[ProviderMessage]) -> usize {
 	messages
 		.iter()
 		.map(|message| match message {
-			ProviderMessage::User { content } => estimate_tokens(content) + MESSAGE_OVERHEAD_TOKENS,
+			ProviderMessage::User {
+				content,
+				attachments,
+			} => {
+				let attached = attachments
+					.iter()
+					.map(|attachment| {
+						estimate_tokens(&attachment.label)
+							+ estimate_tokens(&attachment.content)
+							+ MESSAGE_OVERHEAD_TOKENS
+					})
+					.sum::<usize>();
+				estimate_tokens(content) + attached + MESSAGE_OVERHEAD_TOKENS
+			}
 			ProviderMessage::Assistant {
 				content,
 				tool_calls,
@@ -169,6 +182,7 @@ mod tests {
 		let messages = vec![
 			ProviderMessage::User {
 				content: "hello".into(),
+				attachments: Vec::new(),
 			},
 			ProviderMessage::Assistant {
 				content: "calling".into(),
@@ -199,6 +213,19 @@ mod tests {
 			user + assistant + tool_result + summary
 		);
 		assert!(messages_tokens(&messages) > 0);
+		// Attached context counts toward the user message.
+		let attached = vec![ProviderMessage::User {
+			content: "hello".into(),
+			attachments: vec![crate::mentions::ContextAttachment::new(
+				"@/README.md",
+				"# Readme\n\nSome text.",
+			)],
+		}];
+		let expected = estimate_tokens("hello")
+			+ estimate_tokens("@/README.md")
+			+ estimate_tokens("# Readme\n\nSome text.")
+			+ MESSAGE_OVERHEAD_TOKENS * 2;
+		assert_eq!(messages_tokens(&attached), expected);
 	}
 
 	#[test]

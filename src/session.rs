@@ -154,7 +154,7 @@ fn valid_id(id: &str) -> bool {
 /// there is no user message yet.
 pub fn title_from_messages(messages: &[ProviderMessage]) -> String {
 	for message in messages {
-		if let ProviderMessage::User { content } = message {
+		if let ProviderMessage::User { content, .. } = message {
 			let title = short_title(content);
 			if title != DEFAULT_TITLE {
 				return title;
@@ -330,6 +330,7 @@ mod tests {
 		let conversation = vec![
 			ProviderMessage::User {
 				content: text.into(),
+				attachments: Vec::new(),
 			},
 			ProviderMessage::Assistant {
 				content: "hi".into(),
@@ -458,11 +459,15 @@ mod tests {
 			},
 			ProviderMessage::User {
 				content: "  hello\n  world  ".into(),
+				attachments: Vec::new(),
 			},
 		];
 		assert_eq!(title_from_messages(&messages), "hello world");
 		let long = "あ".repeat(40);
-		let title = title_from_messages(&[ProviderMessage::User { content: long }]);
+		let title = title_from_messages(&[ProviderMessage::User {
+			content: long,
+			attachments: Vec::new(),
+		}]);
 		assert_eq!(title.chars().count(), TITLE_MAX_CHARS + 1);
 		assert!(title.ends_with('…'));
 		assert_ne!(new_id(), new_id());

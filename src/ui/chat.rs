@@ -65,7 +65,8 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 			if ctrl.show_settings.get() || !ctrl.composer_focused.get() {
 				return;
 			}
-			if matching_slash_commands(&ctrl.input_text.get()).is_empty() {
+			let mentions_active = !ctrl.mention_candidates().is_empty();
+			if !mentions_active && matching_slash_commands(&ctrl.input_text.get()).is_empty() {
 				return;
 			}
 			let options = |repeat: bool| KeyOptions {
@@ -77,13 +78,21 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 			for (keys, delta) in [("up", -1isize), ("down", 1isize)] {
 				let move_ctrl = ctrl.clone();
 				on_key_with(keys, options(true), move |_| {
-					move_ctrl.move_slash_candidate(delta)
+					if mentions_active {
+						move_ctrl.move_mention_candidate(delta);
+					} else {
+						move_ctrl.move_slash_candidate(delta);
+					}
 				});
 			}
 			for keys in ["enter", "tab"] {
 				let accept_ctrl = ctrl.clone();
 				on_key_with(keys, options(false), move |_| {
-					let _ = accept_ctrl.accept_slash_candidate();
+					if mentions_active {
+						let _ = accept_ctrl.accept_mention_candidate();
+					} else {
+						let _ = accept_ctrl.accept_slash_candidate();
+					}
 				});
 			}
 		});
@@ -266,7 +275,7 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 						.flex_col()
 						.child(dynamic({
 							let ctrl = ctrl.clone();
-							move || slash_command_candidates(&ctrl, input_ref)
+							move || composer_candidates(&ctrl, input_ref)
 						}))
 						.child(
 							view()
@@ -366,6 +375,148 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 						})),
 				),
 		)
+}
+
+/// Candidate panels above the composer: the `@` mention panel while an `@`
+/// mention is being typed, otherwise the slash command panel. Pressing one
+/// fills the input and returns focus.
+fn composer_candidates(ctrl: &Controller, input_ref: ElementRef) -> AnyElement {
+	if !ctrl.mention_candidates().is_empty() {
+		return mention_candidates(ctrl, input_ref);
+	}
+	slash_command_candidates(ctrl, input_ref)
+}
+
+/// `@` mention candidates shown above the composer while an `@` mention is
+/// being typed at the end of the input: `@/...` lists workspace files and
+/// `@name` lists recognized skills.
+fn mention_candidates(ctrl: &Controller, input_ref: ElementRef) -> AnyElement {
+	let candidates = ctrl.mention_candidates();
+	if candidates.is_empty() {
+		return view().into_element();
+	}
+	let selected = ctrl
+		.mention_candidate_index
+		.get()
+		.min(candidates.len().saturating_sub(1));
+	let mut panel = view()
+		.test_id("mention-candidates")
+		.w_full()
+		.flex_col()
+		.gap_1()
+		.p_2()
+		.rounded_md()
+		.border_1()
+		.border_color(move || theme().border)
+		.bg(move || theme().card)
+		.child(
+			view()
+				.flex_row()
+				.items_center()
+				.justify_between()
+				.gap_2()
+				.child(
+					view()
+						.flex_row()
+						.items_center()
+						.gap_1()
+						.child(
+							icon(Tabler::At)
+								.size(px(12.0))
+								.text_color(move || theme().muted_foreground),
+						)
+						.child(
+							text("ファイル・スキルを追加")
+								.text_size(px(11.0))
+								.text_color(move || theme().muted_foreground),
+						),
+				)
+				.child(
+					text("↑↓ 選択 / Enter・Tab 決定")
+						.text_size(px(10.0))
+						.text_color(move || theme().muted_foreground),
+				),
+		);
+	for (index, candidate) in candidates.into_iter().enumerate() {
+		let highlighted = index == selected;
+		let press_ctrl = ctrl.clone();
+		let label = candidate.label();
+		let press_label = label.clone();
+		let kind = candidate.kind_label();
+		let description = candidate.description().map(str::to_string);
+		let test_id = format!(
+			"mention-candidate-{}",
+			label.trim_start_matches('@').trim_start_matches('/')
+		);
+		let mut row = button()
+			.test_id(&test_id)
+			.w_full()
+			.flex_row()
+			.items_center()
+			.justify_between()
+			.gap_3()
+			.px_2()
+			.py_1()
+			.rounded_md()
+			.bg(move || {
+				if highlighted {
+					theme().primary
+				} else {
+					theme().muted
+				}
+			})
+			.on_press(move || {
+				press_ctrl.accept_mention(&press_label);
+				input_ref.focus();
+			})
+			.child(
+				view()
+					.flex_row()
+					.items_center()
+					.gap_2()
+					.min_w_0()
+					.child(
+						text(label)
+							.text_size(px(12.0))
+							.font_weight(FontWeight::SEMIBOLD)
+							.number_of_lines(1)
+							.text_color(move || {
+								if highlighted {
+									theme().primary_foreground
+								} else {
+									theme().foreground
+								}
+							}),
+					)
+					.child(
+						text(kind)
+							.text_size(px(10.0))
+							.text_color(move || {
+								if highlighted {
+									theme().primary_foreground
+								} else {
+									theme().muted_foreground
+								}
+							}),
+					),
+			);
+		if let Some(description) = description {
+			row = row.child(
+				text(description)
+					.text_size(px(11.0))
+					.number_of_lines(1)
+					.text_color(move || {
+						if highlighted {
+							theme().primary_foreground
+						} else {
+							theme().muted_foreground
+						}
+					}),
+			);
+		}
+		panel = panel.child(row);
+	}
+	view().w_full().pb_2().child(panel).into_element()
 }
 
 /// Candidate slash commands shown above the composer while the input is a
@@ -935,27 +1086,54 @@ fn render_tool_group(ctrl: &Controller, index: usize, entries: Vec<ToolEntry>) -
 /// accordions by the thread renderer.
 fn render_message(ctrl: &Controller, index: usize, message: ProviderMessage) -> AnyElement {
 	match message {
-		ProviderMessage::User { content } => {
+		ProviderMessage::User {
+			content,
+			attachments,
+		} => {
 			let copy = copy_message_button(ctrl, index, "ユーザーメッセージをコピー");
+			let mut bubble = view()
+				.test_id(&format!("chat-message-{index}"))
+				.max_w(px(560.0))
+				.flex_col()
+				.gap_1()
+				.rounded_lg()
+				.px_4()
+				.py_3()
+				.bg(move || theme().secondary)
+				.child(
+					text(content)
+						.text_size(px(14.0))
+						.text_color(move || theme().secondary_foreground),
+				);
+			for attachment in attachments {
+				bubble = bubble.child(
+					view()
+						.test_id("message-attachment")
+						.flex_row()
+						.items_center()
+						.gap_1()
+						.px_2()
+						.py_1()
+						.rounded_md()
+						.bg(move || theme().muted)
+						.child(
+							icon(Tabler::At)
+								.size(px(12.0))
+								.text_color(move || theme().muted_foreground),
+						)
+						.child(
+							text(attachment.label)
+								.text_size(px(12.0))
+								.text_color(move || theme().muted_foreground),
+						),
+				);
+			}
 			view()
 				.w_full()
 				.flex_col()
 				.items_end()
 				.gap_1()
-				.child(
-					view()
-						.test_id(&format!("chat-message-{index}"))
-						.max_w(px(560.0))
-						.rounded_lg()
-						.px_4()
-						.py_3()
-						.bg(move || theme().secondary)
-						.child(
-							text(content)
-								.text_size(px(14.0))
-								.text_color(move || theme().secondary_foreground),
-						),
-				)
+				.child(bubble)
 				.child(view().w_full().flex_row().justify_end().child(copy))
 				.into_element()
 		}

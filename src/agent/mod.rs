@@ -20,13 +20,19 @@ use genai::adapter::AdapterKind;
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::UnboundedSender;
 
+use crate::mentions::ContextAttachment;
 use crate::system_prompt::PromptSettings;
 
 /// One message of the conversation, in the provider-independent form.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ProviderMessage {
-	/// What the user asked.
-	User { content: String },
+	/// What the user asked, with the `@` mention attachments resolved when it
+	/// was sent (`@/path` workspace files, `@skill-name` skills).
+	User {
+		content: String,
+		#[serde(default, skip_serializing_if = "Vec::is_empty")]
+		attachments: Vec<ContextAttachment>,
+	},
 	/// What the model said, optionally asking for tools.
 	Assistant {
 		content: String,
@@ -43,6 +49,25 @@ pub enum ProviderMessage {
 /// summary clearly marked as context from the earlier conversation.
 pub(crate) fn summary_prompt(content: &str) -> String {
 	format!("[Summary of the earlier conversation]\n{content}")
+}
+
+/// The text a [`ProviderMessage::User`] with `@` mention attachments is sent
+/// to a provider as: the message followed by the attached context.
+pub(crate) fn message_with_attachments(
+	content: &str,
+	attachments: &[crate::mentions::ContextAttachment],
+) -> String {
+	if attachments.is_empty() {
+		return content.to_string();
+	}
+	let mut out = content.to_string();
+	for attachment in attachments {
+		out.push_str("\n\n[Attached context: ");
+		out.push_str(&attachment.label);
+		out.push_str("]\n");
+		out.push_str(&attachment.content);
+	}
+	out
 }
 
 /// A tool call the model asked for.

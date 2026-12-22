@@ -22,6 +22,7 @@ use crate::agent::{
 use crate::approval::{self, RiskLevel};
 use crate::compact;
 use crate::context;
+use crate::mentions;
 use crate::session::{self, SessionData, SessionMeta};
 use crate::settings::{
 	self, AppSettings, McpServerConfig, McpTransport, ModelChoice, SendKey, ThemeMode,
@@ -94,6 +95,81 @@ pub(super) enum McpDraftTransport {
 	#[default]
 	Stdio,
 	Http,
+}
+
+/// How many `@` mention candidates the composer panel shows at once.
+pub(super) const MAX_MENTION_CANDIDATES: usize = 20;
+
+/// One candidate offered by the composer's `@` mention panel: a workspace file
+/// (`@/path`) or a skill (`@skill-name`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum MentionCandidate {
+	/// A workspace file, relative to the workspace root (`/` separators).
+	File { path: String },
+	/// A recognized skill with its catalog description.
+	Skill { name: String, description: String },
+}
+
+impl MentionCandidate {
+	/// The mention text inserted into the composer (`@/README.md`, `@nsh-gui`).
+	pub(super) fn label(&self) -> String {
+		match self {
+			MentionCandidate::File { path } => format!("@/{path}"),
+			MentionCandidate::Skill { name, .. } => format!("@{name}"),
+		}
+	}
+
+	/// The caption shown after the label (`ファイル` / `スキル`).
+	pub(super) fn kind_label(&self) -> &'static str {
+		match self {
+			MentionCandidate::File { .. } => "ファイル",
+			MentionCandidate::Skill { .. } => "スキル",
+		}
+	}
+
+	/// The secondary line: the skill description (`None` for files).
+	pub(super) fn description(&self) -> Option<&str> {
+		match self {
+			MentionCandidate::File { .. } => None,
+			MentionCandidate::Skill { description, .. } => Some(description),
+		}
+	}
+}
+
+/// The `@` mention candidates for `query` (the text after `@`): `@/...`
+/// matches workspace files by path, any other text matches skills by name.
+/// Both are case-insensitive substring matches capped at
+/// [`MAX_MENTION_CANDIDATES`].
+fn mention_candidates_for(
+	query: &str,
+	workspace: Option<&str>,
+	skills: &SkillCatalog,
+) -> Vec<MentionCandidate> {
+	if let Some(filter) = query.strip_prefix('/') {
+		let Some(workspace) = workspace.and_then(|root| Workspace::open(root).ok()) else {
+			return Vec::new();
+		};
+		let filter = filter.to_lowercase();
+		return workspace
+			.list(None)
+			.unwrap_or_default()
+			.into_iter()
+			.filter(|path| path.to_lowercase().contains(&filter))
+			.take(MAX_MENTION_CANDIDATES)
+			.map(|path| MentionCandidate::File { path })
+			.collect();
+	}
+	let query = query.to_lowercase();
+	skills
+		.skills()
+		.iter()
+		.filter(|skill| skill.name.contains(&query))
+		.take(MAX_MENTION_CANDIDATES)
+		.map(|skill| MentionCandidate::Skill {
+			name: skill.name.clone(),
+			description: skill.description.clone(),
+		})
+		.collect()
 }
 
 fn env_lines(env: &BTreeMap<String, String>) -> String {
@@ -194,6 +270,8 @@ pub(crate) struct Controller {
 	pub(super) input_text: Signal<String>,
 	/// Highlighted candidate in the composer's slash command candidate panel.
 	pub(super) slash_candidate_index: Signal<usize>,
+	/// Highlighted candidate in the composer's `@` mention candidate panel.
+	pub(super) mention_candidate_index: Signal<usize>,
 	/// Whether the message input has the keyboard focus (Ctrl+Enter send).
 	pub(super) composer_focused: Signal<bool>,
 	/// Which key sends a chat message (Enter or Ctrl+Enter).
@@ -332,6 +410,7 @@ impl Controller {
 			session_delete: signal(None),
 			input_text: signal(String::new()),
 			slash_candidate_index: signal(0),
+			mention_candidate_index: signal(0),
 			composer_focused: signal(false),
 			send_key: signal(send_key),
 			theme_mode: signal(theme_mode),
@@ -940,12 +1019,14 @@ impl Controller {
 	pub(super) fn set_input_text(&self, value: &str) {
 		self.input_text.set(value.to_string());
 		self.slash_candidate_index.set(0);
+		self.mention_candidate_index.set(0);
 	}
 
 	/// Fills the composer with a slash command chosen from the candidate list.
 	pub(super) fn select_slash_command(&self, command: &str) {
 		self.input_text.set(command.to_string());
 		self.slash_candidate_index.set(0);
+		self.mention_candidate_index.set(0);
 	}
 
 	/// Moves the slash command candidate highlight by `delta`, wrapping
@@ -974,6 +1055,116 @@ impl Controller {
 		};
 		self.select_slash_command(commands[index].name);
 		true
+	}
+
+	/// The `@` mention candidates matching the mention being typed at the end
+	/// of the composer (`@/...` workspace files, `@name` skills). Empty when
+	/// the input does not end with an `@` mention.
+	pub(super) fn mention_candidates(&self) -> Vec<MentionCandidate> {
+		let input = self.input_text.get();
+		let Some(query) = mentions::trailing_mention(&input) else {
+			return Vec::new();
+		};
+		let workspace = self.workspace.get();
+		let skills = SkillCatalog::discover(
+			storage::home_dir().as_deref(),
+			workspace.as_deref().map(std::path::Path::new),
+		)
+		.without(&self.disabled_skills.get());
+		mention_candidates_for(query, workspace.as_deref(), &skills)
+	}
+
+	/// Moves the `@` mention candidate highlight by `delta`, wrapping around
+	/// the matching candidates. Does nothing when none match.
+	pub(super) fn move_mention_candidate(&self, delta: isize) {
+		let candidates = self.mention_candidates();
+		if candidates.is_empty() {
+			return;
+		}
+		let current = self
+			.mention_candidate_index
+			.get_untracked()
+			.min(candidates.len() - 1) as isize;
+		let next = (current + delta).rem_euclid(candidates.len() as isize) as usize;
+		self.mention_candidate_index.set(next);
+	}
+
+	/// Replaces the `@` mention being typed with `label` followed by a space
+	/// and resets the candidate highlight. Returns false when no mention is
+	/// being typed.
+	pub(super) fn accept_mention(&self, label: &str) -> bool {
+		let input = self.input_text.get_untracked();
+		let Some((start, _)) = mentions::trailing_token(&input) else {
+			return false;
+		};
+		if mentions::trailing_mention(&input).is_none() {
+			return false;
+		}
+		let mut next = String::with_capacity(input.len() + label.len() + 1);
+		next.push_str(&input[..start]);
+		next.push_str(label);
+		next.push(' ');
+		self.set_input_text(&next);
+		true
+	}
+
+	/// Replaces the `@` mention being typed with the highlighted candidate.
+	/// Returns false when no candidates match.
+	pub(super) fn accept_mention_candidate(&self) -> bool {
+		let candidates = self.mention_candidates();
+		if candidates.is_empty() {
+			return false;
+		}
+		let index = self
+			.mention_candidate_index
+			.get_untracked()
+			.min(candidates.len() - 1);
+		self.accept_mention(&candidates[index].label())
+	}
+
+	/// Resolves the `@` mentions in `input` into attachments: `@/path` reads a
+	/// workspace file, `@skill-name` reads a skill's `SKILL.md` body (disabled
+	/// skills are left out). Mentions that cannot be resolved are reported in
+	/// the returned error list and skipped.
+	fn resolve_mentions(&self, input: &str) -> (Vec<mentions::ContextAttachment>, Vec<String>) {
+		let mut attachments = Vec::new();
+		let mut errors = Vec::new();
+		let workspace = self
+			.workspace
+			.get_untracked()
+			.and_then(|root| Workspace::open(root).ok());
+		for mention in mentions::parse_mentions(input) {
+			let label = mention.label();
+			match mention {
+				mentions::Mention::File(path) => {
+					let Some(workspace) = workspace.as_ref() else {
+						errors.push(format!("{label}: ワークスペースが開かれていません"));
+						continue;
+					};
+					match workspace.read(&path) {
+						Ok(Some(content)) => {
+							attachments.push(mentions::ContextAttachment::new(&label, &content))
+						}
+						Ok(None) => errors.push(format!("{label}: ファイルが見つかりません")),
+						Err(error) => errors.push(format!("{label}: {error}")),
+					}
+				}
+				mentions::Mention::Skill(name) => {
+					let catalog = SkillCatalog::discover(
+						storage::home_dir().as_deref(),
+						workspace.as_ref().map(Workspace::root),
+					)
+					.without(&self.disabled_skills.get_untracked());
+					match catalog.doc_body(&name) {
+						Ok(content) => {
+							attachments.push(mentions::ContextAttachment::new(&label, &content))
+						}
+						Err(_) => errors.push(format!("{label}: スキルが見つかりません")),
+					}
+				}
+			}
+		}
+		(attachments, errors)
 	}
 
 	/// Copies one user or assistant message at `index` to the clipboard.
@@ -1913,10 +2104,17 @@ impl Controller {
 			self.store.borrow_mut().insert(0, session);
 		}
 		let user_text = text.clone();
+		let (attachments, mention_errors) = self.resolve_mentions(&text);
 		self.conversation
-			.update(|messages| messages.push(ProviderMessage::User { content: text }));
+			.update(|messages| messages.push(ProviderMessage::User {
+				content: text,
+				attachments,
+			}));
 		let messages = self.conversation.get_untracked();
 		self.start_turn(messages);
+		if !mention_errors.is_empty() && self.error.get_untracked().is_none() {
+			self.error.set(Some(mention_errors.join(" / ")));
+		}
 		self.save_session();
 		if first_user_message {
 			self.request_session_title(user_text);
@@ -2641,7 +2839,7 @@ impl Controller {
 /// results, summaries and empty messages).
 fn message_copy_text(message: &ProviderMessage) -> Option<&str> {
 	match message {
-		ProviderMessage::User { content } | ProviderMessage::Assistant { content, .. }
+		ProviderMessage::User { content, .. } | ProviderMessage::Assistant { content, .. }
 			if !content.trim().is_empty() =>
 		{
 			Some(content)

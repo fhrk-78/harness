@@ -50,7 +50,7 @@ impl AgentProvider for MockProvider {
 					}
 					let _ = send(ProviderEvent::Done);
 				}
-				Some(ProviderMessage::User { content }) if content.contains("コマンド") => {
+				Some(ProviderMessage::User { content, .. }) if content.contains("コマンド") => {
 					for chunk in ["了解しました。", " コマンドの実行を提案します。"]
 					{
 						if !sleep(&cancel) || !send(ProviderEvent::TextDelta(chunk.into())) {
@@ -65,7 +65,7 @@ impl AgentProvider for MockProvider {
 						arguments,
 					}]));
 				}
-				Some(ProviderMessage::User { content }) if content.contains("MCP") => {
+				Some(ProviderMessage::User { content, .. }) if content.contains("MCP") => {
 					for chunk in ["了解しました。", " MCP ツールの実行を提案します。"]
 					{
 						if !sleep(&cancel) || !send(ProviderEvent::TextDelta(chunk.into())) {
@@ -80,7 +80,7 @@ impl AgentProvider for MockProvider {
 						arguments,
 					}]));
 				}
-				Some(ProviderMessage::User { content }) if content.contains("連続検索") => {
+				Some(ProviderMessage::User { content, .. }) if content.contains("連続検索") => {
 					for chunk in ["了解しました。", " 順番に検索します。"] {
 						if !sleep(&cancel) || !send(ProviderEvent::TextDelta(chunk.into())) {
 							return;
@@ -93,7 +93,7 @@ impl AgentProvider for MockProvider {
 						arguments,
 					}]));
 				}
-				Some(ProviderMessage::User { content }) if content.contains("検索") => {
+				Some(ProviderMessage::User { content, .. }) if content.contains("検索") => {
 					for chunk in ["了解しました。", " 正規表現でファイルを検索します。"]
 					{
 						if !sleep(&cancel) || !send(ProviderEvent::TextDelta(chunk.into())) {

@@ -2357,6 +2357,73 @@ test("shows a short-lived notice at the top after copying a message", async () =
     await removeWorkspace(dir);
   }
 });
+test("attaches workspace files and skills with @ mentions", async () => {
+  const dir = makeWorkspace("mentions");
+  const skillDir = `${dir}/.agents/skills/alpha-skill`;
+  await mkdir(skillDir, { recursive: true });
+  await writeFile(`${dir}/README.md`, "# Readme\n\nMention target text.\n");
+  await writeFile(
+    `${skillDir}/SKILL.md`,
+    "---\nname: alpha-skill\ndescription: Alpha skill for tests\n---\n\n# Alpha body\n",
+  );
+  try {
+    const app = await open(".", WINDOW);
+    await app.type("id:workspace-input", dir);
+    await app.submit("id:workspace-input");
+    await app.waitFor("id:session-0");
+
+    // Typing `@` opens the mention panel with the workspace files; `@/` only
+    // lists files.
+    expect(app.shows("id:mention-candidates")).toBe(false);
+    await app.type("id:message-input", "@");
+    await app.waitFor("id:mention-candidates");
+    expect(app.shows("id:mention-candidate-README.md")).toBe(false);
+    await app.clear("id:message-input");
+    await app.type("id:message-input", "@/");
+    await app.waitFor("id:mention-candidates");
+    expect(app.shows("id:mention-candidate-README.md")).toBe(true);
+    expect(app.shows("id:mention-candidate-alpha-skill")).toBe(false);
+    await app.type("id:message-input", "README");
+    await app.waitUntil(
+      () => app.shows("id:mention-candidate-README.md") &&
+        !app.shows("id:mention-candidate-.agents/skills/alpha-skill/SKILL.md"),
+    );
+    expect(app.texts()).toContain("ファイル・スキルを追加");
+
+    // Pressing a candidate fills the composer with `@/README.md ` and closes
+    // the panel without sending.
+    await app.press("id:mention-candidate-README.md");
+    expect(app.value("id:message-input")).toBe("@/README.md ");
+    expect(app.shows("id:mention-candidates")).toBe(false);
+    expect(app.shows("id:approve")).toBe(false);
+
+    // `@name` lists recognized skills (disabled skills are left out).
+    await app.type("id:message-input", "@");
+    await app.waitFor("id:mention-candidate-alpha-skill");
+    expect(app.texts()).toContain("スキル");
+    expect(app.texts()).toContain("Alpha skill for tests");
+    await app.keyboard.press("enter");
+    expect(app.value("id:message-input")).toBe("@/README.md @alpha-skill ");
+    expect(app.shows("id:mention-candidates")).toBe(false);
+
+    // Sending attaches both mentions to the user message; the bubble shows
+    // the attachment labels.
+    await app.type("id:message-input", "を見て");
+    await app.press("id:send");
+    await app.waitFor("id:chat-message-0");
+    expect(app.texts()).toContain("@/README.md");
+    expect(app.texts()).toContain("@alpha-skill");
+    await app.waitFor("id:approve");
+    await app.press("id:reject");
+  } finally {
+    await unlink(`${skillDir}/SKILL.md`).catch(() => {});
+    await rmdir(skillDir).catch(() => {});
+    await rmdir(`${dir}/.agents/skills`).catch(() => {});
+    await rmdir(`${dir}/.agents`).catch(() => {});
+    await removeWorkspace(dir);
+  }
+});
+
 test("wraps long user messages inside the chat column", async () => {
   const dir = makeWorkspace("wrap");
   await mkdir(dir, { recursive: true });
