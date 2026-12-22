@@ -15,17 +15,20 @@ git clone https://github.com/fhrk-78/harness.git
 
 nsh run --target tui # TUI
 nsh run --target windows # Windows
+nsh run --target linux # Linux (環境ごとにちょっとパッケージが必要だったり; 自分で調べろ)
 ```
 
 ## ビルド
 
-`/.nsh/out`に出力される
-
 ```bash
 # TUI
-nsh package --target tui
+nsh package --target tui -o out/tui-windows
+nsh package --target tui -o out/tui-linux # WindowsはWSLでやる
 
 # Windows
-winget install JRSofrware.InnoSetup #インストーラーを作るため
-nsh package --target windows
+winget install JRSofrware.InnoSetup # Windows (さいしょ)
+nsh package --target windows -o out/windows
+
+# Linux
+nsh package --target linux -o out/linux
 ```
