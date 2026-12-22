@@ -21,7 +21,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use super::mcp::McpToolSpec;
 use super::tools::{mcp_tool_specs, system_prompt, tool_specs};
 use super::{
-	AgentMode, AgentProvider, ProviderConfig, ProviderEvent, ProviderMessage, ToolCall,
+	AgentMode, AgentProvider, ProviderConfig, ProviderEvent, ProviderMessage, ToolCall, ToolScope,
 };
 
 /// Every built-in genai provider, in genai's canonical order.
@@ -290,8 +290,8 @@ pub(crate) fn build_chat_request(
 	for message in messages {
 		request = request.append_message(convert_message(message));
 	}
-	if config.mode.tools_enabled() {
-		request = request.with_tools(tool_definitions(&config.mcp_tools));
+	if config.scope().tools_enabled() {
+		request = request.with_tools(tool_definitions(config.scope(), &config.mcp_tools));
 	}
 	request
 }
@@ -331,12 +331,16 @@ fn convert_message(message: &ProviderMessage) -> ChatMessage {
 	}
 }
 
-fn tool_definitions(mcp_tools: &[McpToolSpec]) -> Vec<Tool> {
+fn tool_definitions(scope: ToolScope, mcp_tools: &[McpToolSpec]) -> Vec<Tool> {
 	let mut tools: Vec<Tool> = tool_specs()
 		.as_array()
 		.map(|specs| {
 			specs
 				.iter()
+				.filter(|spec| {
+					let name = spec.get("name").and_then(|value| value.as_str()).unwrap_or("");
+					scope.all_tools() || crate::agent::is_read_only_tool(name)
+				})
 				.filter_map(|spec| {
 					let name = spec.get("name")?.as_str()?;
 					let description = spec
@@ -356,6 +360,9 @@ fn tool_definitions(mcp_tools: &[McpToolSpec]) -> Vec<Tool> {
 				.collect()
 		})
 		.unwrap_or_default();
+	if !scope.all_tools() {
+		return tools;
+	}
 	for spec in mcp_tool_specs(mcp_tools)
 		.as_array()
 		.map(Vec::as_slice)
@@ -482,6 +489,7 @@ mod tests {
 			prompt_settings: Default::default(),
 			mode: AgentMode::Action,
 			mcp_tools: Vec::new(),
+			tool_scope: ToolScope::All,
 		}
 	}
 
@@ -561,7 +569,8 @@ mod tests {
 		assert!(system.contains("Follow AGENTS.md."), "{system}");
 		assert!(system.contains("# Skills"), "{system}");
 		let tools = request.tools.as_ref().unwrap();
-		assert_eq!(tools.len(), 7);
+		assert_eq!(tools.len(), 8);
+		assert!(tools.iter().any(|tool| tool.name.as_str() == "subagent"));
 		assert!(tools.iter().any(|tool| tool.name.as_str() == "read_skill"));
 		assert!(tools.iter().any(|tool| tool.name.as_str() == "search_files"));
 
@@ -578,7 +587,7 @@ mod tests {
 		});
 		let request = build_chat_request(&config, &messages);
 		let tools = request.tools.as_ref().unwrap();
-		assert_eq!(tools.len(), 8);
+		assert_eq!(tools.len(), 9);
 		let mcp_tool = tools
 			.iter()
 			.find(|tool| tool.name.as_str() == "mcp__mock__echo")
@@ -640,6 +649,18 @@ mod tests {
 		assert!(system.starts_with(crate::system_prompt::CHAT_MODE_SEGMENT));
 		assert!(!system.contains("# Skills"));
 		assert!(system.contains("Don't ask too much"));
+
+		// Read-only sub-agent scope: only the read-only built-in tools, no
+		// mutating tools and no MCP tools.
+		let mut subagent = config.clone();
+		subagent.tool_scope = ToolScope::ReadOnly;
+		let request = build_chat_request(&subagent, &messages);
+		let tools = request.tools.as_ref().unwrap();
+		let names: Vec<&str> = tools.iter().map(|tool| tool.name.as_str()).collect();
+		assert_eq!(names, vec!["list_files", "search_files", "read_file", "read_skill"]);
+		assert!(!names.contains(&"write_file"));
+		assert!(!names.contains(&"run_command"));
+		assert!(!names.contains(&"mcp__mock__echo"));
 	}
 
 	#[test]

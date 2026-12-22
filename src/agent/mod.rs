@@ -10,7 +10,9 @@ mod tools;
 mod complete;
 
 pub(crate) use complete::complete_text;
-pub(crate) use tools::{mcp_tool_specs, tool_specs};
+pub(crate) use tools::{
+	is_read_only_tool, mcp_tool_specs, run_read_only_tool, tool_specs,
+};
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -131,6 +133,33 @@ impl AgentMode {
 	}
 }
 
+/// Which tools a turn may use: the full catalog (Action), plain chat without
+/// tools (Chat) or only the read-only tools (sub-agents).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ToolScope {
+	/// Every built-in tool plus connected MCP tools.
+	#[default]
+	All,
+	/// No tools at all.
+	None,
+	/// Only the read-only built-in tools (`list_files`, `search_files`,
+	/// `read_file`, `read_skill`), used by sub-agents.
+	ReadOnly,
+}
+
+impl ToolScope {
+	/// Whether any tool definitions are sent to the provider.
+	pub fn tools_enabled(self) -> bool {
+		matches!(self, ToolScope::All | ToolScope::ReadOnly)
+	}
+
+	/// Whether the full tool catalog (including mutating and MCP tools) is
+	/// offered.
+	pub fn all_tools(self) -> bool {
+		matches!(self, ToolScope::All)
+	}
+}
+
 /// Approval policy for mutating tool calls (file changes and commands).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -198,4 +227,18 @@ pub struct ProviderConfig {
 	pub mode: AgentMode,
 	/// Tools discovered from connected MCP servers (Action mode only).
 	pub mcp_tools: Vec<mcp::McpToolSpec>,
+	/// Which tools are offered (`All` for normal turns, `ReadOnly` for
+	/// sub-agents, `None` for plain chat).
+	pub tool_scope: ToolScope,
+}
+
+impl ProviderConfig {
+	/// The tools this turn offers: plain chat never offers tools, otherwise
+	/// the configured scope.
+	pub fn scope(&self) -> ToolScope {
+		match self.mode {
+			AgentMode::Chat => ToolScope::None,
+			AgentMode::Action => self.tool_scope,
+		}
+	}
 }

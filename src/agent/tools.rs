@@ -4,6 +4,8 @@ use serde_json::{Value, json};
 
 use super::AgentMode;
 use super::mcp::McpToolSpec;
+use crate::skills::SkillCatalog;
+use crate::workspace::Workspace;
 
 /// The system instructions sent to the model: the enabled built-in
 /// segments, enabled user segments, the workspace's `AGENTS.md` and the
@@ -81,6 +83,33 @@ pub(crate) fn tool_specs() -> Value {
 			}
 		},
 		{
+			"name": "subagent",
+			"description": "Starts and manages background read-only research sub-agents. action=run starts a new sub-agent with a prompt and returns its id immediately; action=status returns one sub-agent's state (id) or all of them (no id); action=wait returns the final result of a sub-agent, waiting until it finishes when it is still running; action=cancel stops a running sub-agent; action=list lists every sub-agent. Sub-agents can use the read-only tools (list_files, search_files, read_file, read_skill) only, cannot change files or run commands, and report their final answer as text.",
+			"parameters": {
+				"type": "object",
+				"properties": {
+					"action": {
+						"type": "string",
+						"enum": ["run", "status", "wait", "cancel", "list"],
+						"description": "What to do: run, status, wait, cancel or list."
+					},
+					"prompt": {
+						"type": "string",
+						"description": "The task for the new sub-agent (required for action=run)."
+					},
+					"name": {
+						"type": "string",
+						"description": "Optional short label for the sub-agent (action=run)."
+					},
+					"id": {
+						"type": "string",
+						"description": "The sub-agent id (required for status, wait and cancel)."
+					}
+				},
+				"required": ["action"]
+			}
+		},
+		{
 			"name": "write_file",
 			"description": "Proposes creating or replacing a file with the given full content. The user must approve the change before it is written.",
 			"parameters": {
@@ -117,6 +146,121 @@ pub(crate) fn tool_specs() -> Value {
 			}
 		}
 	])
+}
+
+/// The built-in tools that only read: they run immediately without the
+/// approval flow. These are the only tools offered to sub-agents.
+pub(crate) fn is_read_only_tool(name: &str) -> bool {
+	matches!(
+		name,
+		"list_files" | "search_files" | "read_file" | "read_skill"
+	)
+}
+
+/// Runs one read-only built-in tool (`list_files`, `search_files`,
+/// `read_file`, `read_skill`) and returns its output text, or `None` when
+/// `name` is not a read-only tool.
+pub(crate) fn run_read_only_tool(
+	workspace: &Workspace,
+	skills: &SkillCatalog,
+	name: &str,
+	arguments: &Value,
+) -> Option<String> {
+	let arg = |key: &str| -> Option<String> {
+		arguments
+			.get(key)
+			.and_then(|value| value.as_str())
+			.map(str::to_owned)
+	};
+	match name {
+		"list_files" => {
+			let path = arg("path");
+			let output = match workspace.list(path.as_deref()) {
+				Ok(files) if files.is_empty() => "(ファイルはありません)".to_string(),
+				Ok(files) => files.join("\n"),
+				Err(error) => format!("Error: {error}"),
+			};
+			Some(output)
+		}
+		"search_files" => {
+			let Some(pattern) = arg("pattern") else {
+				return Some("Error: pattern が必要です".into());
+			};
+			let path = arg("path");
+			let include = arg("include");
+			let output = match workspace.search(&pattern, path.as_deref(), include.as_deref()) {
+				Ok(result) if result.matches.is_empty() => "(一致する行はありません)".to_string(),
+				Ok(result) => {
+					let mut lines: Vec<String> = result
+						.matches
+						.iter()
+						.map(|item| {
+							format!(
+								"{}:{}: {}",
+								item.path,
+								item.line,
+								truncate_search_line(&item.text)
+							)
+						})
+						.collect();
+					if result.truncated {
+						lines.push(format!(
+							"…(一致が {} 件に達したため打ち切り)",
+							result.matches.len()
+						));
+					}
+					lines.join("\n")
+				}
+				Err(error) => format!("Error: {error}"),
+			};
+			Some(output)
+		}
+		"read_file" => {
+			let Some(path) = arg("path") else {
+				return Some("Error: path が必要です".into());
+			};
+			let output = match workspace.read(&path) {
+				Ok(Some(content)) => truncate(&content, 20_000),
+				Ok(None) => format!("Error: ファイルが見つかりません: {path}"),
+				Err(error) => format!("Error: {error}"),
+			};
+			Some(output)
+		}
+		"read_skill" => {
+			let Some(name) = arg("name") else {
+				return Some("Error: name が必要です".into());
+			};
+			let path = arg("path");
+			let output = match skills.read(&name, path.as_deref()) {
+				Ok(content) => content,
+				Err(error) => format!("Error: {error}"),
+			};
+			Some(output)
+		}
+		_ => None,
+	}
+}
+
+/// Truncates `text` to `max_chars` characters, appending a note when it was
+/// cut.
+fn truncate(text: &str, max_chars: usize) -> String {
+	if text.chars().count() <= max_chars {
+		return text.to_string();
+	}
+	let mut out: String = text.chars().take(max_chars).collect();
+	out.push_str("\n…(省略)");
+	out
+}
+
+/// Truncates one search result line to 300 characters for the tool result.
+fn truncate_search_line(line: &str) -> String {
+	if line.chars().count() <= 300 {
+		line.to_string()
+	} else {
+		let mut out: String = line.chars().take(300).collect();
+		out.push('…');
+		out
+	}
 }
 
 /// MCP tools in the same flat spec shape as [`tool_specs`].

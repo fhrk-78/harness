@@ -17,10 +17,10 @@ src/
     review.rs           # レビューペイン（DiffView / コマンド / MCP 提案、承認・拒否、コンテキスト使用量フッター）
     widgets.rs          # 共通ヘルパー（icon_label, label, field_caption, tool_icon, truncate, modal_frame 等。modal_frame はセッション削除確認用）
   agent/
-    mod.rs              # プロバイダ非依存の型・AgentMode・ApprovalPolicy・AgentProvider trait・ProviderConfig（NSH 非依存）
+    mod.rs              # プロバイダ非依存の型・AgentMode・ToolScope・ApprovalPolicy・AgentProvider trait・ProviderConfig（NSH 非依存）
     genai_provider.rs   # genai crate 連携（AdapterKind キー変換、AuthResolver による API キー上書き、モデル一覧、GenaiProvider のチャットストリーミング、補助モデル用 complete_text。NSH 非依存）
     complete.rs         # 補助モデル用のワンショット Chat モード呼び出しラッパー（genai_provider::complete_text、NSH 非依存）
-    tools.rs            # システムプロンプト連結とフラットなツール定義（組み込み7ツール + MCP ツール変換、NSH 非依存）
+    tools.rs            # システムプロンプト連結とフラットなツール定義（組み込み8ツール + MCP ツール変換）、読み取り専用ツールの実行（`run_read_only_tool` / `is_read_only_tool`、NSH 非依存）
     mcp.rs              # rmcp client による MCP 接続管理（stdio / Streamable HTTP）、ツール一覧・名前空間付き公開名・呼び出し結果整形（NSH 非依存）
     mock.rs             # 決定論的 MockProvider（ヘッドレス E2E 専用。実アプリの UI には表示しない）
   storage.rs            # 半永続保存ディレクトリ `~/.fhrk78-harness` の解決（main.rs 用、NSH 非依存）
@@ -31,6 +31,7 @@ src/
   context.rs            # コンテキスト使用量の文字数ベース概算（トークン推定・設定可能な上限基準の割合・自動圧縮しきい値・上限入力の解析、NSH 非依存）
   mentions.rs           # チャット入力欄の `@` メンション（`@/path` ワークスペースファイル・`@skill-name` スキルの解析、入力末尾の `@` トークン検出、添付コンテキストの 20,000 文字切り詰め、NSH 非依存）
   skills.rs             # ~/.agents/skills とワークスペースの .agents/skills の探索・frontmatter 解析・カタログ生成・read_skill 用の読み込み（NSH 非依存）
+  subagent.rs           # `subagent` ツールの読み取り専用サブエージェント（バックグラウンド実行・状態/結果/キャンセル管理・SubagentManager、NSH 非依存）
   system_prompt.rs      # 基本セグメント（オン/オフ可）+ タイトル・内容付きユーザーセグメント + AGENTS.md + スキルカタログの連結、system_prompt.json の保存（NSH 非依存）
   workspace.rs          # パス検証、読み書き、正規表現検索（search_files の単一/複数ファイル検索）、ChangeProposal、適用・競合検出、コマンド実行（NSH 非依存）
   session.rs            # セッションの保存・復元（sessions/index.json + sessions/<id>.json、旧 session.json 移行、NSH 非依存）
@@ -41,7 +42,7 @@ AGENTS.md               # エージェント向けの入口（読むべき docs 
 
 ## 依存の向きと可視性
 
-- `agent/`・`approval.rs`・`compact.rs`・`context.rs`・`mentions.rs`・`settings.rs`・`title.rs`・`skills.rs`・`system_prompt.rs`・`storage.rs`・`workspace.rs`・`session.rs` は NSH UI に依存させない（`cargo test` で検証するため）。`agent/genai_provider.rs` は genai crate に、`agent/mcp.rs` は rmcp crate に依存するが NSH には依存しない
+- `agent/`・`approval.rs`・`compact.rs`・`context.rs`・`mentions.rs`・`settings.rs`・`title.rs`・`skills.rs`・`subagent.rs`・`system_prompt.rs`・`storage.rs`・`workspace.rs`・`session.rs` は NSH UI に依存させない（`cargo test` で検証するため）。`agent/genai_provider.rs` は genai crate に、`agent/mcp.rs` は rmcp crate に依存するが NSH には依存しない
 - `ui/controller.rs` は状態とアクションだけを持ち、NSH のウィジェット（`button` / `input` / `diff_view` など）は描画しない。各 view モジュールは `Controller` のシグナルを読み、`pub(super)` のアクションメソッドを呼ぶ。`ui/mod.rs` の `shell` は `show_settings` が true の間、ワークスペース（サイドバー + チャット + レビュー）の代わりに設定フルページ（`settings_dialog::settings_page`）を `dynamic` で表示し、閉じると元のワークスペース表示へ戻る。設定ページのタブは `nsh_base` の `Tabs` / `Tab`（`tabs()` / `tab()`）を使い、`Tab` の `selected` と `on_press` を `Controller::settings_tab` に接続する
 - `Controller` のフィールドと UI から使うメソッドは `pub(super)`（`ui` サブツリー内で共有）、`Controller::new` と `ui::shell` は `pub(crate)`（`lib.rs` から利用）
 - UI（`src/ui/`）は `Controller` 経由で状態を更新し、プロバイダ固有の実装（genai の型）をビューに持ち込まない（プロバイダー一覧のラベルや環境変数名は `agent::genai_provider` のヘルパー経由）

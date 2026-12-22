@@ -17,7 +17,7 @@ use crate::agent::mcp::{
 };
 use crate::agent::{
 	self, AgentMode, AgentProvider, ApprovalPolicy, ProviderConfig, ProviderEvent, ProviderMessage,
-	ToolCall,
+	ToolCall, ToolScope,
 };
 use crate::approval::{self, RiskLevel};
 use crate::compact;
@@ -29,6 +29,7 @@ use crate::settings::{
 };
 use crate::skills::SkillCatalog;
 use crate::storage;
+use crate::subagent::{self, SubagentEvent, SubagentInfo, SubagentManager};
 use crate::system_prompt;
 use crate::title;
 use crate::workspace::{ChangeProposal, CommandOutput, ProposalKind, ProposalStatus, Workspace};
@@ -230,6 +231,13 @@ pub(super) struct ProviderModelState {
 	pub error: Option<String>,
 }
 
+/// One `subagent` tool call (`action=wait`) waiting for a sub-agent to finish.
+struct SubagentWait {
+	call_id: String,
+	subagent_id: String,
+	generation: u64,
+}
+
 /// The controller: all state of one app instance and the actions that change it.
 #[derive(Clone)]
 pub(crate) struct Controller {
@@ -350,6 +358,12 @@ pub(crate) struct Controller {
 	/// Text of the short-lived notice shown at the top of the screen after
 	/// copying a chat message (`None`: hidden).
 	pub(super) copy_notice: Signal<Option<String>>,
+	/// Read-only background sub-agents started through the `subagent` tool,
+	/// as reported to the UI (`id` order).
+	pub(super) subagents: Signal<Vec<SubagentInfo>>,
+	/// `subagent` tool calls waiting for a running sub-agent to finish
+	/// (`action=wait`): answered when the sub-agent reports `Finished`.
+	pending_subagent_waits: Rc<RefCell<Vec<SubagentWait>>>,
 	pub(super) proposals: Signal<Vec<ChangeProposal>>,
 	pub(super) busy: Signal<bool>,
 	/// Whether a context compression request is in flight.
@@ -365,6 +379,8 @@ pub(crate) struct Controller {
 	owner: Owner,
 	/// Running MCP client connections and their tool caches.
 	mcp: McpManager,
+	/// Background sub-agents started by the `subagent` tool.
+	subagent_manager: SubagentManager,
 	/// Where the session and providers are kept (`None` in headless tests).
 	data_dir: Option<PathBuf>,
 }
@@ -391,6 +407,8 @@ impl Controller {
 		let active_on_disk = loaded.active;
 		let (mcp_events_tx, mcp_events_rx) = tokio::sync::mpsc::unbounded_channel();
 		let mcp = McpManager::new(mcp_events_tx, mock_available);
+		let (subagent_events_tx, subagent_events_rx) = tokio::sync::mpsc::unbounded_channel();
+		let subagent_manager = SubagentManager::new(subagent_events_tx);
 		let ctrl = Self {
 			workspace: signal(None),
 			workspace_input: signal(String::new()),
@@ -448,6 +466,8 @@ impl Controller {
 			conversation: signal(Vec::new()),
 			expanded_tool_groups: signal(BTreeSet::new()),
 			copy_notice: signal(None),
+			subagents: signal(Vec::new()),
+			pending_subagent_waits: Rc::new(RefCell::new(Vec::new())),
 			proposals: signal(Vec::new()),
 			busy: signal(false),
 			compacting: signal(false),
@@ -457,11 +477,13 @@ impl Controller {
 			cancel: Rc::new(RefCell::new(None)),
 			owner: Owner::current(),
 			mcp,
+			subagent_manager,
 			data_dir: data_dir.clone(),
 		};
 		set_color_scheme(theme_appearance(theme_mode));
 		ctrl.reconcile_model_settings();
 		ctrl.start_mcp_events(mcp_events_rx);
+		ctrl.start_subagent_events(subagent_events_rx);
 		ctrl.sync_mcp_servers();
 		// Restore the active session when its workspace still exists.
 		if let Some(active_id) = &active_on_disk {
@@ -1271,6 +1293,83 @@ impl Controller {
 		self.mcp.sync_servers(&self.mcp_servers.get_untracked());
 	}
 
+	/// Starts the task receiving finished-sub-agent events from the
+	/// sub-agent manager and refreshing the UI's sub-agent list. Any
+	/// `subagent` tool call waiting for that sub-agent is answered here.
+	fn start_subagent_events(&self, mut rx: tokio::sync::mpsc::UnboundedReceiver<SubagentEvent>) {
+		let ctrl = self.clone();
+		let owner = self.owner;
+		owner.run(move || {
+			spawn(async move {
+				while let Some(SubagentEvent::Finished) = rx.recv().await {
+					ctrl.refresh_subagents();
+					ctrl.answer_finished_subagent_waits();
+				}
+			});
+		});
+	}
+
+	/// Mirrors the sub-agent manager's registry into the `subagents` signal
+	/// shown in the review pane.
+	fn refresh_subagents(&self) {
+		self.subagents
+			.set(self.subagent_manager.status(None).unwrap_or_default());
+	}
+
+	/// Whether any `subagent` tool call is waiting for a sub-agent to finish.
+	fn has_pending_subagent_waits(&self) -> bool {
+		!self.pending_subagent_waits.borrow().is_empty()
+	}
+
+	/// Answers `subagent` tool calls waiting for a sub-agent that has now
+	/// finished: appends the result as a `Tool` message and continues the turn
+	/// once nothing else is open.
+	fn answer_finished_subagent_waits(&self) {
+		let generation = self.generation.get();
+		let mut ready: Vec<SubagentWait> = Vec::new();
+		{
+			let mut waits = self
+				.pending_subagent_waits
+				.borrow_mut();
+			let mut index = 0;
+			while index < waits.len() {
+				let finished = self
+					.subagent_manager
+					.info(&waits[index].subagent_id)
+					.is_none_or(|info| info.status != subagent::SubagentStatus::Running);
+				if finished {
+					ready.push(waits.remove(index));
+				} else {
+					index += 1;
+				}
+			}
+		}
+		if ready.is_empty() {
+			return;
+		}
+		let answers: Vec<(String, String)> = ready
+			.into_iter()
+			.filter(|wait| wait.generation == generation)
+			.filter_map(|wait| {
+				self.subagent_manager
+					.info(&wait.subagent_id)
+					.map(|info| (wait.call_id, info.result_text()))
+			})
+			.collect();
+		if answers.is_empty() {
+			return;
+		}
+		batch(|| {
+			self.conversation.update(|messages| {
+				for (call_id, content) in answers {
+					messages.push(ProviderMessage::Tool { call_id, content });
+				}
+			});
+			self.maybe_continue_turn();
+		});
+		self.save_session();
+	}
+
 	/// The MCP tool specs currently offered to the model (tracks signals).
 	pub(super) fn mcp_tool_specs(&self) -> Vec<McpToolSpec> {
 		mcp::collect_tool_specs(&self.mcp_servers.get(), &self.mcp_status.get())
@@ -1649,10 +1748,21 @@ impl Controller {
 	/// each turn, and passed to the model. The built-in Mock provider is only
 	/// available in headless tests.
 	fn active_provider(&self) -> Result<Box<dyn AgentProvider>, String> {
+		self.build_provider(ToolScope::All)
+	}
+
+	/// Builds the provider for a read-only sub-agent turn: the same model,
+	/// keys and prompts, but only the read-only tools are offered (and no MCP
+	/// tools).
+	fn subagent_provider(&self) -> Result<Box<dyn AgentProvider>, String> {
+		self.build_provider(ToolScope::ReadOnly)
+	}
+
+	fn build_provider(&self, tool_scope: ToolScope) -> Result<Box<dyn AgentProvider>, String> {
 		let mode = self.mode.get_untracked();
 		match self.selected_provider.get_untracked() {
 			None if self.mock_available => {
-				Ok(Box::new(agent::mock::MockProvider::new(mode)))
+				Ok(Box::new(agent::mock::MockProvider::new(mode).with_scope(tool_scope)))
 			}
 			None => Err(
 				"プロバイダが選択されていません。設定の「プロバイダー」タブでプロバイダをオンにして API キーを設定するか、環境変数を設定してください。"
@@ -1693,6 +1803,7 @@ impl Controller {
 					prompt_settings: self.prompt_settings.get_untracked(),
 					mode,
 					mcp_tools: self.mcp_tool_specs_untracked(),
+					tool_scope,
 				};
 				Ok(Box::new(agent::genai_provider::GenaiProvider::new(config)))
 			}
@@ -1851,6 +1962,8 @@ impl Controller {
 		}
 		self.compacting.set(false);
 		self.generation.set(self.generation.get() + 1);
+		self.subagent_manager.cancel_all();
+		self.refresh_subagents();
 	}
 
 	/// Opens the folder typed in the workspace input: selects the session
@@ -2192,6 +2305,9 @@ impl Controller {
 		let running = proposals
 			.iter()
 			.any(|p| p.status == ProposalStatus::Running);
+		// `subagent` tool calls waiting for a sub-agent that was just cancelled
+		// are answered so the conversation stays valid.
+		let waited: Vec<SubagentWait> = std::mem::take(&mut *self.pending_subagent_waits.borrow_mut());
 		batch(|| {
 			if !pending.is_empty() {
 				self.proposals.update(|list| {
@@ -2217,6 +2333,16 @@ impl Controller {
 						messages.push(ProviderMessage::Tool {
 							call_id: proposal.call_id.clone(),
 							content: cancelled.into(),
+						});
+					}
+				});
+			}
+			if !waited.is_empty() {
+				self.conversation.update(|messages| {
+					for wait in &waited {
+						messages.push(ProviderMessage::Tool {
+							call_id: wait.call_id.clone(),
+							content: "Cancelled by the user. The sub-agent was stopped.".into(),
 						});
 					}
 				});
@@ -2321,6 +2447,7 @@ impl Controller {
 				}
 				if ctrl.generation.get() == generation
 					&& ctrl.busy.get_untracked()
+					&& !ctrl.has_pending_subagent_waits()
 					&& !ctrl
 						.proposals
 						.get_untracked()
@@ -2333,6 +2460,100 @@ impl Controller {
 				}
 			});
 		});
+	}
+
+	/// Handles the `subagent` tool: starts a background read-only sub-agent
+	/// (`run`) or reports, waits for, cancels or lists sub-agents.
+	///
+	/// Returns the tool result text, or `None` when the call is `action=wait`
+	/// on a still-running sub-agent: the call is recorded in
+	/// `pending_subagent_waits` and answered when the sub-agent finishes.
+	fn run_subagent_tool(&self, call_id: &str, arg: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+		let action = arg("action").unwrap_or_default();
+		let action = action.trim();
+		Some(match action {
+			"run" => {
+				let Some(prompt) = arg("prompt").filter(|prompt| !prompt.trim().is_empty()) else {
+					return Some("Error: prompt が必要です".into());
+				};
+				let Some(root) = self.workspace.get_untracked() else {
+					return Some("Error: ワークスペースが開かれていません".into());
+				};
+				let provider = match self.subagent_provider() {
+					Ok(provider) => provider,
+					Err(error) => return Some(format!("Error: {error}")),
+				};
+				let home = storage::home_dir();
+				let skills = SkillCatalog::discover(home.as_deref(), Some(std::path::Path::new(&root)))
+					.without(&self.disabled_skills.get_untracked());
+				let id = self.subagent_manager.start(
+					arg("name"),
+					prompt,
+					PathBuf::from(root),
+					skills,
+					provider,
+				);
+				self.refresh_subagents();
+				format!(
+					"Started sub-agent {id}. Use action=status or action=wait with id={id} to collect its result."
+				)
+			}
+			"status" | "wait" => {
+				let id = arg("id");
+				let Some(id) = id.as_deref().filter(|id| !id.trim().is_empty()) else {
+					return Some(self.describe_subagents());
+				};
+				let Some(info) = self.subagent_manager.info(id) else {
+					return Some(format!("Error: サブエージェントが見つかりません: {id}"));
+				};
+				if action == "wait" && info.status == subagent::SubagentStatus::Running {
+					self.pending_subagent_waits.borrow_mut().push(SubagentWait {
+						call_id: call_id.to_string(),
+						subagent_id: id.to_string(),
+						generation: self.generation.get(),
+					});
+					return None;
+				}
+				if action == "wait" {
+					info.result_text()
+				} else {
+					info.describe()
+				}
+			}
+			"cancel" => {
+				let Some(id) = arg("id").filter(|id| !id.trim().is_empty()) else {
+					return Some("Error: id が必要です".into());
+				};
+				match self.subagent_manager.cancel(&id) {
+					Ok(()) => format!("Sub-agent {id} に停止を要求しました。"),
+					Err(error) => format!("Error: {error}"),
+				}
+			}
+			"list" => self.describe_subagents(),
+			other => format!(
+				"Error: 不明な action です: {other}（run / status / wait / cancel / list）"
+			),
+		})
+	}
+
+	/// Asks the running sub-agent `id` to stop (UI button).
+	pub(super) fn cancel_subagent(&self, id: &str) {
+		if self.subagent_manager.cancel(id).is_ok() {
+			self.refresh_subagents();
+		}
+	}
+
+	/// The `list` / `status` (without id) text: one line per sub-agent.
+	fn describe_subagents(&self) -> String {
+		let agents = self.subagent_manager.status(None).unwrap_or_default();
+		if agents.is_empty() {
+			return "(サブエージェントはありません)".to_string();
+		}
+		agents
+			.iter()
+			.map(SubagentInfo::summary)
+			.collect::<Vec<_>>()
+			.join("\n")
 	}
 
 	/// Runs the tools a model turn asked for: read-only ones immediately,
@@ -2354,6 +2575,7 @@ impl Controller {
 		};
 		let mut results: Vec<(String, String)> = Vec::new();
 		let mut added: Vec<ChangeProposal> = Vec::new();
+		let mut waiting_on_subagent = false;
 		let mut next_id = self
 			.proposals
 			.get_untracked()
@@ -2373,82 +2595,23 @@ impl Controller {
 					.map(str::to_owned)
 			};
 			match call.name.as_str() {
-				"list_files" => {
-					let path = arg("path");
-					let output = match workspace.list(path.as_deref()) {
-						Ok(files) if files.is_empty() => "(ファイルはありません)".to_string(),
-						Ok(files) => files.join("\n"),
-						Err(error) => format!("Error: {error}"),
-					};
-					results.push((call.id, output));
-				}
-				"search_files" => {
-					let Some(pattern) = arg("pattern") else {
-						results.push((call.id, "Error: pattern が必要です".into()));
-						continue;
-					};
-					let path = arg("path");
-					let include = arg("include");
-					let output =
-						match workspace.search(&pattern, path.as_deref(), include.as_deref()) {
-							Ok(result) if result.matches.is_empty() => {
-								"(一致する行はありません)".to_string()
-							}
-							Ok(result) => {
-								let mut lines: Vec<String> = result
-									.matches
-									.iter()
-									.map(|item| {
-										format!(
-											"{}:{}: {}",
-											item.path,
-											item.line,
-											truncate_search_line(&item.text)
-										)
-									})
-									.collect();
-								if result.truncated {
-									lines.push(format!(
-										"…(一致が {} 件に達したため打ち切り)",
-										result.matches.len()
-									));
-								}
-								lines.join("\n")
-							}
-							Err(error) => format!("Error: {error}"),
-						};
-					results.push((call.id, output));
-				}
-				"read_file" => {
-					let path = match arg("path") {
-						Some(path) => path,
-						None => {
-							results.push((call.id, "Error: path が必要です".into()));
-							continue;
-						}
-					};
-					let output = match workspace.read(&path) {
-						Ok(Some(content)) => truncate(&content, 20_000),
-						Ok(None) => format!("Error: ファイルが見つかりません: {path}"),
-						Err(error) => format!("Error: {error}"),
-					};
-					results.push((call.id, output));
-				}
-				"read_skill" => {
-					let Some(name) = arg("name") else {
-						results.push((call.id, "Error: name が必要です".into()));
-						continue;
-					};
-					let path = arg("path");
+				other if agent::is_read_only_tool(other) => {
 					let home = storage::home_dir();
 					let skills = SkillCatalog::discover(home.as_deref(), Some(workspace.root()))
 						.without(&self.disabled_skills.get_untracked());
-					let output = match skills.read(&name, path.as_deref()) {
-						Ok(content) => content,
-						Err(error) => format!("Error: {error}"),
-					};
+					let output = agent::run_read_only_tool(&workspace, &skills, other, &arguments)
+						.unwrap_or_else(|| format!("Error: 未知のツールです: {other}"));
 					results.push((call.id, output));
 				}
+				"subagent" => match self.run_subagent_tool(&call.id, &arg) {
+					Some(output) => results.push((call.id, output)),
+					None => {
+						// `action=wait` on a running sub-agent: the call is
+						// answered when the sub-agent finishes, so no result
+						// is pushed and the turn waits for it.
+						waiting_on_subagent = true;
+					}
+				},
 				"write_file" => {
 					let Some(path) = arg("path") else {
 						results.push((call.id, "Error: path が必要です".into()));
@@ -2563,6 +2726,11 @@ impl Controller {
 				}
 			});
 		}
+		if waiting_on_subagent {
+			// The `wait` call is answered when its sub-agent finishes;
+			// keep the turn alive until then.
+			return;
+		}
 		if added.is_empty() {
 			let messages = self.conversation.get_untracked();
 			self.start_turn(messages);
@@ -2651,6 +2819,9 @@ impl Controller {
 			.iter()
 			.any(|p| matches!(p.status, ProposalStatus::Pending | ProposalStatus::Running))
 		{
+			return;
+		}
+		if self.has_pending_subagent_waits() {
 			return;
 		}
 		let messages = self.conversation.get_untracked();
@@ -2890,17 +3061,6 @@ fn same_workspace(a: &str, b: &str) -> bool {
 		a.eq_ignore_ascii_case(b)
 	} else {
 		a == b
-	}
-}
-
-/// Truncates one search result line to 300 characters for the tool result.
-fn truncate_search_line(line: &str) -> String {
-	if line.chars().count() <= 300 {
-		line.to_string()
-	} else {
-		let mut out: String = line.chars().take(300).collect();
-		out.push('…');
-		out
 	}
 }
 

@@ -221,7 +221,97 @@ pub(super) fn review_pane(ctrl: &Controller) -> impl IntoElement {
 					)
 			}
 		}))
+		.child(dynamic({
+			let ctrl = ctrl.clone();
+			move || subagent_section(&ctrl)
+		}))
 		.child(context_footer(&ctrl))
+}
+
+/// The sub-agents started through the `subagent` tool, shown between the
+/// proposal area and the context footer (empty when there are none).
+fn subagent_section(ctrl: &Controller) -> AnyElement {
+	let agents = ctrl.subagents.get();
+	if agents.is_empty() {
+		return view().into_element();
+	}
+	let mut section = view()
+		.test_id("subagent-list")
+		.w_full()
+		.flex_col()
+		.gap_2()
+		.px_4()
+		.py_3()
+		.border_t_1()
+		.border_color(move || theme().border)
+		.child(icon_label(Tabler::Robot, "サブエージェント", move || {
+			theme().card_foreground
+		}));
+	for agent in agents {
+		let id = agent.id.clone();
+		let name = agent.name.clone();
+		let status = agent.status.label();
+		let running = agent.status == crate::subagent::SubagentStatus::Running;
+		let detail = match &agent.status {
+			crate::subagent::SubagentStatus::Completed(text) => truncate(text, 400),
+			crate::subagent::SubagentStatus::Failed(error) => truncate(error, 400),
+			_ => agent.prompt.clone(),
+		};
+		let cancel_ctrl = ctrl.clone();
+		let mut row = view()
+			.test_id(&format!("subagent-{id}"))
+			.w_full()
+			.flex_col()
+			.gap_1()
+			.p_2()
+			.rounded_md()
+			.bg(move || theme().muted)
+			.child(
+				view()
+					.flex_row()
+					.items_center()
+					.justify_between()
+					.gap_2()
+					.child(
+						text(format!("{name} ({id})"))
+							.text_size(px(12.0))
+							.font_weight(FontWeight::SEMIBOLD)
+							.text_color(move || theme().card_foreground),
+					)
+					.child(
+						text(status.to_string())
+							.text_size(px(11.0))
+							.text_color(move || {
+								if running {
+									theme().muted_foreground
+								} else {
+									theme().card_foreground
+								}
+							}),
+					),
+			)
+			.child(
+				text(detail)
+					.text_size(px(11.0))
+					.text_color(move || theme().muted_foreground),
+			);
+		if running {
+			row = row.child(
+				button()
+					.test_id(&format!("cancel-subagent-{id}"))
+					.px_2()
+					.py_1()
+					.rounded_md()
+					.border_1()
+					.border_color(move || theme().border)
+					.bg(move || theme().card)
+					.on_press(move || cancel_ctrl.cancel_subagent(&id))
+					.child(icon_label(Tabler::X, "停止", move || theme().foreground)),
+			);
+		}
+		section = section.child(row);
+	}
+	section.into_element()
 }
 
 /// The bottom footer showing estimated context window usage. The system

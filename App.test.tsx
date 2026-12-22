@@ -2584,6 +2584,39 @@ test("attaches workspace files and skills with @ mentions", async () => {
   }
 });
 
+test("runs read-only sub-agents through the subagent tool", async () => {
+  const dir = makeWorkspace("subagent");
+  await mkdir(dir, { recursive: true });
+  await writeFile(`${dir}/notes.txt`, "Search Target line\n");
+  try {
+    const app = await open(".", WINDOW);
+    await app.type("id:workspace-input", dir);
+    await app.submit("id:workspace-input");
+    await app.type("id:message-input", "サブエージェントに調査させて");
+    await app.press("id:send");
+    await app.waitFor("text:サブエージェントの結果を受け取りました。完了です。");
+    await app.waitFor("id:send");
+
+    // The sub-agent ran with the read-only tool set (search_files) and its
+    // result was handed back to the main model.
+    expect(app.texts().some((t) => t.includes("サブエージェントを呼び出します"))).toBe(true);
+    expect(app.texts().some((t) => t.includes("ツール: subagent"))).toBe(false);
+    await app.press("id:toggle-tool-calls-1");
+    await app.waitUntil(() => app.texts().some((t) => t.includes("ツール: subagent")));
+    expect(app.texts().some((t) => t.includes("Started sub-agent sub-1"))).toBe(true);
+    expect(app.texts().some((t) => t.includes("Sub-agent sub-1 completed"))).toBe(true);
+
+    // The sub-agent is listed in the review pane with its status.
+    await app.waitFor("id:subagent-list");
+    await app.waitFor("id:subagent-sub-1");
+    expect(app.texts()).toContain("サブエージェント");
+    expect(app.texts().some((t) => t.includes("調査 (sub-1)"))).toBe(true);
+    expect(app.texts()).toContain("completed");
+  } finally {
+    await removeWorkspace(dir);
+  }
+});
+
 test("wraps long user messages inside the chat column", async () => {
   const dir = makeWorkspace("wrap");
   await mkdir(dir, { recursive: true });

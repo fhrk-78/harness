@@ -16,6 +16,7 @@ mod session;
 mod settings;
 mod skills;
 pub mod storage;
+mod subagent;
 mod system_prompt;
 mod title;
 mod ui;
