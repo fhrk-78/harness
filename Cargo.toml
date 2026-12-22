@@ -1,6 +1,6 @@
 [package]
 name = "fhrk78-harness"
-version = "26.0.3"
+version = "26.1.0"
 edition = "2024"
 publish = false
 license = "MIT"
