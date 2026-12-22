@@ -1,10 +1,11 @@
 {
   "name": "fhrk78-harness",
   "id": "dev.hapichan.harness",
-  "version": "1.0.0",
+  "version": "26.0.3",
   "build": 1,
   "rust": ".",
   "root": "App",
+  "icon": "resources/icon.png",
   "dataDir": "${homeDir}/.fhrk78-harness",
   "dependencies": {
     "nsh-icon": "^0.2.5",
@@ -12,6 +13,12 @@
   },
   "capabilities": {
     "homeDir": true,
+    "windows": true,
+    "application": true,
+    "clipboard": true,
+    "openUrl": {
+      "schemes": ["https"]
+    },
     "fs": {
       "read": ["${homeDir}"],
       "write": ["${homeDir}"]

@@ -154,7 +154,7 @@ fn valid_id(id: &str) -> bool {
 /// there is no user message yet.
 pub fn title_from_messages(messages: &[ProviderMessage]) -> String {
 	for message in messages {
-		if let ProviderMessage::User { content } = message {
+		if let ProviderMessage::User { content, .. } = message {
 			let title = short_title(content);
 			if title != DEFAULT_TITLE {
 				return title;
@@ -266,6 +266,19 @@ pub fn save_one(data_dir: &Path, session: &SessionData) -> Result<(), String> {
 		.map_err(|error| format!("セッションを保存できません: {error}"))
 }
 
+/// Removes the session file for `id` under `data_dir`; a missing file is not
+/// an error. Returns the filesystem error as a user-facing message.
+pub fn delete_one(data_dir: &Path, id: &str) -> Result<(), String> {
+	if !valid_id(id) {
+		return Err(format!("セッションIDが不正です: {id}"));
+	}
+	match std::fs::remove_file(session_path(data_dir, id)) {
+		Ok(()) => Ok(()),
+		Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+		Err(error) => Err(format!("セッションを削除できません: {error}")),
+	}
+}
+
 /// Writes `sessions/index.json`: the active id and each session's folder
 /// mapping and title.
 pub fn save_index(
@@ -317,10 +330,14 @@ mod tests {
 		let conversation = vec![
 			ProviderMessage::User {
 				content: text.into(),
+				attachments: Vec::new(),
 			},
 			ProviderMessage::Assistant {
 				content: "hi".into(),
 				tool_calls: Vec::new(),
+			},
+			ProviderMessage::Summary {
+				content: "earlier summary".into(),
 			},
 		];
 		SessionData {
@@ -362,6 +379,23 @@ mod tests {
 		);
 		assert_eq!(index.sessions[1].title, "alpha の作業");
 		assert!(session_path(&dir, &first.id).is_file());
+		let _ = std::fs::remove_dir_all(&dir);
+	}
+
+	#[test]
+	fn deletes_a_session_file_and_ignores_missing_files() {
+		let dir = temp_dir("delete");
+		let session = sample("C:\\work\\alpha", "alpha");
+		save_one(&dir, &session).unwrap();
+		let path = session_path(&dir, &session.id);
+		assert!(path.is_file());
+
+		delete_one(&dir, &session.id).unwrap();
+		assert!(!path.is_file());
+		// Deleting a file that is already gone is not an error.
+		delete_one(&dir, &session.id).unwrap();
+		// An unsafe id is refused.
+		assert!(delete_one(&dir, "../escape").is_err());
 		let _ = std::fs::remove_dir_all(&dir);
 	}
 
@@ -425,11 +459,15 @@ mod tests {
 			},
 			ProviderMessage::User {
 				content: "  hello\n  world  ".into(),
+				attachments: Vec::new(),
 			},
 		];
 		assert_eq!(title_from_messages(&messages), "hello world");
 		let long = "あ".repeat(40);
-		let title = title_from_messages(&[ProviderMessage::User { content: long }]);
+		let title = title_from_messages(&[ProviderMessage::User {
+			content: long,
+			attachments: Vec::new(),
+		}]);
 		assert_eq!(title.chars().count(), TITLE_MAX_CHARS + 1);
 		assert!(title.ends_with('…'));
 		assert_ne!(new_id(), new_id());

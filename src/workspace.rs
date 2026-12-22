@@ -6,7 +6,36 @@ use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
+use regex::Regex;
 use serde::{Deserialize, Serialize};
+
+/// At most this many matching lines are returned by [`Workspace::search`].
+const SEARCH_MATCH_LIMIT: usize = 200;
+/// Files larger than this many bytes are skipped by [`Workspace::search`].
+const SEARCH_FILE_BYTES_LIMIT: u64 = 1_048_576;
+/// At most this many files are visited by [`Workspace::search`].
+const SEARCH_FILE_LIMIT: usize = 2_000;
+
+/// One matching line returned by [`Workspace::search`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchMatch {
+	/// Workspace-relative path with `/` separators.
+	pub path: String,
+	/// 1-based line number.
+	pub line: usize,
+	/// The matching line's text.
+	pub text: String,
+}
+
+/// The result of [`Workspace::search`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchResult {
+	/// Matching lines in file path and line order, up to
+	/// [`SEARCH_MATCH_LIMIT`].
+	pub matches: Vec<SearchMatch>,
+	/// Whether searching stopped early at a match or file limit.
+	pub truncated: bool,
+}
 
 /// A change an agent proposed, waiting for the user's decision: a file edit
 /// or a shell command.
@@ -38,6 +67,15 @@ pub enum ProposalKind {
 	Command {
 		/// The command line as the agent wrote it.
 		command: String,
+	},
+	/// Call a tool exposed by a connected MCP server.
+	McpCall {
+		/// Configured MCP server name.
+		server: String,
+		/// Tool name on the MCP server.
+		tool: String,
+		/// JSON arguments passed to the tool.
+		arguments: serde_json::Value,
 	},
 }
 
@@ -316,6 +354,153 @@ impl Workspace {
 		files.sort();
 		Ok(files)
 	}
+
+	/// Searches file contents with the regular expression `pattern`.
+	///
+	/// `path` may name a single file (search just that file) or a folder
+	/// (search recursively); when omitted, the whole workspace is searched.
+	/// `include`, when given, is a regular expression matched against
+	/// workspace-relative paths (with `/` separators) while walking a folder.
+	/// Matching lines are returned in path and line order, up to 200 matches.
+	pub fn search(
+		&self,
+		pattern: &str,
+		path: Option<&str>,
+		include: Option<&str>,
+	) -> Result<SearchResult, String> {
+		let pattern = pattern.trim();
+		if pattern.is_empty() {
+			return Err("pattern が空です".into());
+		}
+		let regex = Regex::new(pattern).map_err(|error| format!("無効な正規表現: {error}"))?;
+		let include = match include.map(str::trim).filter(|source| !source.is_empty()) {
+			Some(source) => Some(
+				Regex::new(source).map_err(|error| format!("無効な include 正規表現: {error}"))?,
+			),
+			None => None,
+		};
+		let start = match path.map(str::trim).filter(|path| !path.is_empty()) {
+			Some(path) => {
+				let resolved = self.resolve(path)?;
+				if !resolved.exists() {
+					return Err(format!("パスが見つかりません: {path}"));
+				}
+				resolved
+			}
+			None => self.root.clone(),
+		};
+		let mut result = SearchResult {
+			matches: Vec::new(),
+			truncated: false,
+		};
+		if start.is_file() {
+			let relative = self.relative_string(&start);
+			self.search_file(&start, &relative, &regex, &mut result)?;
+			return Ok(result);
+		}
+		if !start.is_dir() {
+			return Err(format!("ファイルでもフォルダでもありません: {}", start.display()));
+		}
+		let mut files_seen = 0usize;
+		self.search_dir(&start, &regex, include.as_ref(), &mut files_seen, &mut result);
+		Ok(result)
+	}
+
+	fn search_dir(
+		&self,
+		dir: &Path,
+		regex: &Regex,
+		include: Option<&Regex>,
+		files_seen: &mut usize,
+		result: &mut SearchResult,
+	) {
+		if result.truncated {
+			return;
+		}
+		let entries = match std::fs::read_dir(dir) {
+			Ok(entries) => entries,
+			Err(_) => return,
+		};
+		let mut paths: Vec<PathBuf> = entries
+			.filter_map(|entry| entry.ok().map(|entry| entry.path()))
+			.collect();
+		paths.sort();
+		for path in paths {
+			if result.truncated {
+				return;
+			}
+			let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+				continue;
+			};
+			let Ok(file_type) = path.symlink_metadata().map(|metadata| metadata.file_type()) else {
+				continue;
+			};
+			// Never follow symlinks: they could point outside the workspace.
+			if file_type.is_symlink() {
+				continue;
+			}
+			if file_type.is_dir() {
+				if matches!(name, ".git" | "target" | ".nsh" | "node_modules") {
+					continue;
+				}
+				self.search_dir(&path, regex, include, files_seen, result);
+			} else if file_type.is_file() {
+				if *files_seen >= SEARCH_FILE_LIMIT {
+					result.truncated = true;
+					return;
+				}
+				*files_seen += 1;
+				let relative = self.relative_string(&path);
+				if include.is_some_and(|include| !include.is_match(&relative)) {
+					continue;
+				}
+				let _ = self.search_file(&path, &relative, regex, result);
+			}
+		}
+	}
+
+	fn search_file(
+		&self,
+		path: &Path,
+		relative: &str,
+		regex: &Regex,
+		result: &mut SearchResult,
+	) -> Result<(), String> {
+		let metadata = std::fs::metadata(path)
+			.map_err(|error| format!("ファイルを確認できません ({relative}): {error}"))?;
+		if metadata.len() > SEARCH_FILE_BYTES_LIMIT {
+			return Ok(());
+		}
+		let bytes = std::fs::read(path)
+			.map_err(|error| format!("ファイルを読めません ({relative}): {error}"))?;
+		// Skip binary files (NUL bytes).
+		if bytes.contains(&0) {
+			return Ok(());
+		}
+		let content = String::from_utf8_lossy(&bytes);
+		for (index, line) in content.lines().enumerate() {
+			if !regex.is_match(line) {
+				continue;
+			}
+			if result.matches.len() >= SEARCH_MATCH_LIMIT {
+				result.truncated = true;
+				return Ok(());
+			}
+			result.matches.push(SearchMatch {
+				path: relative.to_string(),
+				line: index + 1,
+				text: line.to_string(),
+			});
+		}
+		Ok(())
+	}
+
+	fn relative_string(&self, path: &Path) -> String {
+		path.strip_prefix(&self.root)
+			.unwrap_or(path)
+			.to_string_lossy()
+			.replace('\\', "/")
+	}
 }
 
 #[cfg(test)]
@@ -434,5 +619,94 @@ mod tests {
 		let files = workspace.list(None).unwrap();
 		assert_eq!(files, vec!["src/new/file.txt".to_string()]);
 		assert!(base.join("src/new/file.txt").exists());
+	}
+
+	#[test]
+	fn search_finds_regex_matches_in_single_or_multiple_files() {
+		let (workspace, _base) = temp_workspace("search");
+		workspace
+			.write(
+				"src/main.rs",
+				"fn main() {\n    let value = 42;\n    println!(\"value {value}\");\n}\n",
+			)
+			.unwrap();
+		workspace
+			.write("src/other.rs", "// nothing here\nfn helper() {}\n")
+			.unwrap();
+		workspace
+			.write("notes.txt", "value is 42\nanother value\n")
+			.unwrap();
+		workspace.write("target/generated.rs", "value 42\n").unwrap();
+		workspace.write("binary.dat", "value 42\0").unwrap();
+
+		// A single file path searches just that file.
+		let single = workspace
+			.search(r"value\s*=\s*\d+", Some("src/main.rs"), None)
+			.unwrap();
+		assert!(!single.truncated);
+		assert_eq!(
+			single.matches,
+			vec![SearchMatch {
+				path: "src/main.rs".into(),
+				line: 2,
+				text: "    let value = 42;".into(),
+			}]
+		);
+
+		// Omitting the path searches the whole workspace recursively, skipping
+		// excluded folders and binary files.
+		let all = workspace.search("value", None, None).unwrap();
+		let locations: Vec<(String, usize)> = all
+			.matches
+			.iter()
+			.map(|item| (item.path.clone(), item.line))
+			.collect();
+		assert_eq!(
+			locations,
+			vec![
+				("notes.txt".to_string(), 1),
+				("notes.txt".to_string(), 2),
+				("src/main.rs".to_string(), 2),
+				("src/main.rs".to_string(), 3),
+			]
+		);
+
+		// A folder path searches multiple files under it; include filters by
+		// workspace-relative path.
+		let folder = workspace
+			.search("value", Some("src"), Some(r"\.rs$"))
+			.unwrap();
+		assert_eq!(folder.matches.len(), 2);
+		assert!(folder.matches.iter().all(|item| item.path == "src/main.rs"));
+		let filtered = workspace
+			.search("nothing", Some("src"), Some(r"other\.rs$"))
+			.unwrap();
+		assert_eq!(filtered.matches.len(), 1);
+		assert_eq!(filtered.matches[0].path, "src/other.rs");
+
+		// Invalid patterns, missing paths and escapes are errors.
+		assert!(
+			workspace
+				.search("(unclosed", None, None)
+				.unwrap_err()
+				.contains("無効な正規表現")
+		);
+		assert!(
+			workspace
+				.search("value", Some("missing.txt"), None)
+				.unwrap_err()
+				.contains("パスが見つかりません")
+		);
+		assert!(workspace.search("value", Some("../outside"), None).is_err());
+	}
+
+	#[test]
+	fn search_truncates_at_the_match_limit() {
+		let (workspace, _base) = temp_workspace("search-limit");
+		let content = "hit\n".repeat(SEARCH_MATCH_LIMIT + 5);
+		workspace.write("many.txt", &content).unwrap();
+		let result = workspace.search("hit", None, None).unwrap();
+		assert_eq!(result.matches.len(), SEARCH_MATCH_LIMIT);
+		assert!(result.truncated);
 	}
 }

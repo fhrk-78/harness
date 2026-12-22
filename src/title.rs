@@ -1,8 +1,11 @@
-//! Generates a concise session title with a configured mini model using the
-//! OpenAI-compatible adapters in Chat mode (no tools). Nothing here depends
-//! on NSH.
+//! Generates a concise session title with a configured mini model through
+//! the provider in Chat mode (no tools). Nothing here depends on NSH.
 
-use crate::providers::ApiFlavor;
+use std::collections::BTreeMap;
+
+#[cfg(test)]
+use genai::adapter::AdapterKind;
+
 use crate::session;
 
 fn title_prompt(user_message: &str) -> String {
@@ -37,17 +40,38 @@ pub fn clean_title(raw: &str) -> Option<String> {
 	}
 }
 
-/// Calls `model` (through `api`) in Chat mode to generate a title for
-/// `user_message`. The returned title is cleaned and capped to 28 characters.
+/// Calls `model` in Chat mode to generate a title for `user_message`.
+/// The returned title is cleaned and capped to 28 characters.
 pub fn generate_title(
-	api: ApiFlavor,
-	base_url: &str,
-	api_key: &str,
+	provider_key: &str,
+	model: &str,
+	api_keys: &BTreeMap<String, String>,
+	user_message: &str,
+) -> Result<String, String> {
+	let raw = crate::agent::complete_text(
+		provider_key,
+		model,
+		api_keys,
+		&title_prompt(user_message),
+	)?;
+	clean_title(&raw).ok_or_else(|| "タイトルを生成できませんでした".into())
+}
+
+/// Like [`generate_title`] but with an already-configured genai client (used
+/// by tests pointing the OpenAI adapter at a local server).
+#[cfg(test)]
+pub(crate) fn generate_title_with_client(
+	client: &genai::Client,
+	kind: AdapterKind,
 	model: &str,
 	user_message: &str,
 ) -> Result<String, String> {
-	let raw =
-		crate::agent::complete_text(api, base_url, api_key, model, &title_prompt(user_message))?;
+	let raw = crate::agent::genai_provider::complete_text_with_client(
+		client,
+		kind,
+		model,
+		&title_prompt(user_message),
+	)?;
 	clean_title(&raw).ok_or_else(|| "タイトルを生成できませんでした".into())
 }
 
@@ -112,30 +136,33 @@ mod tests {
 				body.starts_with("POST /v1/chat/completions HTTP/1.1"),
 				"{body}"
 			);
+			assert!(body.contains("Bearer test-key"), "{body}");
 			assert!(body.contains("\"model\":\"mini-model\""), "{body}");
-			assert!(!body.contains("\"tools\""), "{body}");
-			assert!(body.contains("text-only chat"), "{body}");
-			let response_body = concat!(
-				"data: {\"choices\":[{\"delta\":{\"content\":\"\\\"Fix login bug\\\"\"}}]}\n\n",
-				"data: [DONE]\n\n",
-			);
+			assert!(body.contains("Write a concise title"), "{body}");
+			assert!(body.contains("Fix the login bug"), "{body}");
+			let response_body = r#"{"id":"chatcmpl-test","object":"chat.completion","created":0,"model":"mini-model","choices":[{"index":0,"message":{"role":"assistant","content":"\"Fix login bug\""},"finish_reason":"stop"}]}"#;
 			write!(
 				stream,
-				"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+				"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
 				response_body.len(),
 				response_body
 			)
 			.unwrap();
 		});
 
-		let title = generate_title(
-			ApiFlavor::ChatCompletions,
-			&format!("http://{addr}/v1"),
-			"test-key",
-			"mini-model",
-			"Fix the login bug",
-		)
-		.unwrap();
+		let kind = AdapterKind::OpenAI;
+		let client = genai::Client::builder()
+			.append_provider_config(
+				kind,
+				(
+					genai::resolver::Endpoint::from_owned(format!("http://{addr}/v1/")),
+					genai::resolver::AuthData::from_single("test-key"),
+				),
+			)
+			.build()
+			.unwrap();
+		let title =
+			generate_title_with_client(&client, kind, "mini-model", "Fix the login bug").unwrap();
 		server.join().unwrap();
 		assert_eq!(title, "Fix login bug");
 	}

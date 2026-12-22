@@ -1,147 +1,169 @@
-# プロバイダ登録・モデル切替・API 仕様
+# プロバイダー管理・モデル切替・genai 仕様
 
-## モデル
+## 方針
 
-プロバイダは「名前 / ベース URL / トークン / モデル名の配列 / API の種類（`ApiFlavor`）」を1セットとする `ProviderProfile`（`src/providers.rs`）として複数登録できる。
+プロバイダー管理と実際の API 呼び出しは [genai](https://github.com/jeremychone/rust-genai) crate（`genai = "0.7"`）に委ねる。独自のプロバイダプロファイル（`providers.json`）、プリセット、HTTP クライアント、Responses API のリクエスト組み立ては持たない。
 
-```rust
-pub enum ApiFlavor { ChatCompletions, Responses } // 既定: ChatCompletions
+- プロバイダーは `genai::adapter::AdapterKind` の一覧（`AdapterKind::all()`）をそのまま使う
+- モデルの送信・ストリーミング・ツール呼び出し・補助モデル（タイトル生成・承認判定・圧縮）はすべて genai の `Client` 経由
+- アプリが持つ設定は「プロバイダーのオン/オフ」「API キーの上書き」「取得したモデル一覧」のみ
+- 実際の genai 連携は `src/agent/genai_provider.rs` に集約する（NSH 非依存）
 
-pub struct ProviderProfile {
-    pub name: String,
-    pub base_url: String,
-    pub token: String,
-    pub models: Vec<String>,
-    pub api: ApiFlavor,
-}
-```
+## プロバイダー一覧と設定画面
 
-`providers.json` の旧形式（`api` なし）は `serde(default)` で `ChatCompletions` になる。プロファイルはデータディレクトリ `~/.fhrk78-harness`（Windows は `%USERPROFILE%\.fhrk78-harness`）直下の `providers.json` に保存される（`providers::load` / `providers::save`）。`data_dir()` が `None` のヘッドレステストでは保存されない。データディレクトリの詳細は [architecture.md](architecture.md) の「セッションの永続化」を参照。
+- 設定フルページの「プロバイダー」タブ（`settings-tab-providers`）に、`AdapterKind::all()` のプロバイダーをカード（`provider-{key}`）で並べる。`key` は `AdapterKind::as_lower_str()`（例: `openai`, `openai_resp`, `anthropic`, `groq`, `xai`, `open_router`, `ollama`, `opencode_go`, `qwen_cloud`）
+- カード一覧の上に検索欄 `provider-search-input`（placeholder「プロバイダーを検索…」）があり、入力した文字列でプロバイダーを絞り込む。プロバイダー表示名（`AdapterKind::as_str()`）・アダプターキー（`AdapterKind::as_lower_str()`）・既定の環境変数名のいずれかを大文字小文字を無視して部分一致で照合し、一致なしのときは「一致するプロバイダーがありません」を表示する。検索文字列は `Controller::provider_search` に保持し、設定フルページを開くたびに空へ戻す
+- 各カードの内容:
+  - プロバイダーボタン `provider-{key}`: アイコンとラベル（`AdapterKind::as_str()`）、環境変数名のヒント（例: `環境変数: OPENAI_API_KEY`、キー不要のアダプタは `APIキー不要（ローカル）`）。押すとそのプロバイダーを選択する
+  - オン/オフボタン `toggle-provider-{key}`（`Check`/`X` と「オン」「オフ」）
+  - API キー入力欄 `provider-key-input-{key}`（placeholder は環境変数名の案内）。入力した値は API キーの上書きとして保存する
+  - モデル取得状態の表示（読み込み中は「モデルを読み込み中…」、失敗時は「モデルを取得できません: ...」）
+  - 選択中のプロバイダーのカードだけ、モデルドロップダウンを表示する:
+    - 見出し `モデル（{AdapterKind::as_str()}）`
+    - 検索付きドロップダウン `provider-model-select`（トリガー `provider-model-trigger`、検索欄 `provider-model-search`）。モデル名を大文字小文字を無視した部分一致で絞り込め、一致なしは「一致するモデルがありません」。選ぶと `Controller::select_model` で選択モデルを切り替える
+    - トリガーには選択中のモデル名を表示する。モデルが選択されていないとき（プロバイダー選択直後でモデル未取得の場合など）は空文字を表示し、プレースホルダ文言は出さない
+    - 取得済みモデルが無い場合は「モデルがありません」、読み込み中は「モデルを読み込み中…」を表示する
+- 旧「プロバイダーを登録」「編集」「削除」ダイアログと `providers.json` は廃止した。旧 `providers.json` が残っていても読み込まない
+- `settings.json` に保存されるプロバイダー設定:
+  - `provider_api_keys`: `{ "<adapter key>": "<api key>" }`。空文字・空白のみは保存時に除去する
+  - `provider_enabled`: `{ "<adapter key>": true | false }`。ユーザーがオン/オフを切り替えた明示的な上書きだけを保存する
 
-## 登録・編集・削除
+### オン/オフの既定値
 
-- 画面: プロバイダ系の設定はサイドバー下部の「設定」→「プロバイダー」タブ（`settings-tab-providers`）にまとまっている。一覧・選択中プロバイダのサマリー・モデル切替・「プロバイダを登録」ボタンがここに並ぶ。設定モーダルの詳細は [ui.md](ui.md) を参照
-- 登録: 「プロバイダー」タブの「プロバイダを登録」（`open-register-dialog`）→ モーダルのフォーム（`profile_from_form`）→ `providers::upsert`（名前は大文字小文字を無視して同一視）。`Mock` は予約名（実アプリでは組み込み Mock を表示しない）
-- 検証: 名前必須 / ベース URL は `http://` か `https://` / モデルはカンマ・改行区切りで重複除去し1件以上 / トークンは空可（空なら `Authorization` ヘッダを付けない）
-- 編集: 一覧の鉛筆ボタン（`edit-provider-{index}`）→ `Controller::open_edit(name)` がフォームにプロファイルを読み込み、`editing_provider` に元の名前を入れてダイアログを開く。保存時は同じ位置で置換（リネームしても並び順を保つ）。別の既存名へのリネームは拒否。選択中プロバイダを編集した場合は名前とモデル選択を追従させる（`resolve_model`）。編集時のボタンは「保存」
-- 削除: 編集ダイアログの「削除」（`delete-provider`）→ `confirm_delete` に名前を入れて確認ダイアログへ。`cancel_delete_provider` で編集ダイアログに戻り、`confirm_delete_provider` で `providers::remove`。選択中のプロバイダを削除すると未選択になる（ヘッドレステストでは Mock に戻る）
+`provider_enabled` に明示的な値が無いプロバイダーは、次の規則で有効/無効が決まる:
 
-### フォーム項目（表示用）
+1. `provider_api_keys` に空でない上書きキーがあれば有効
+2. それ以外は `AdapterKind::default_key_env_name()` の環境変数が空でなく設定されていれば有効
+3. どちらも無ければ無効
 
-| 項目 | 説明 |
-|---|---|
-| 名前 | 一覧に表示する一意の名前（`Mock` は予約名） |
-| ベース URL | `http://` または `https://` で始まる URL |
-| トークン | `Authorization: Bearer <token>` に使うトークン。ローカルサーバーなど不要なら空で可 |
-| モデル名 | カンマまたは改行区切りのモデル名（例: `gpt-4o-mini, gpt-4o`）。重複は除去。右の「モデルを取得」で `GET {ベースURL}/models` から自動入力できる |
-| API の種類 | **Chat Completions**（`/chat/completions`）または **Responses API**（`/responses`） |
+ヘッドレステスト（`data_dir()` が `None`）では環境変数を無視し、上書きキーが無ければ無効のままにする（テストを環境変数に依存させないため）。
 
-## モデルの自動取得
+- API キー入力欄に値を入れると、明示的にオフへ切り替えていない限り自動で有効になる
+- オンにすると `Controller::refresh_provider_models` がモデル一覧の取得を開始する
+- オフにすると、そのプロバイダーはチャットのモデル選択・設定のミニモデル選択・送信先・補助モデルから除外される
+- 選択中のプロバイダーをオフにすると選択が解除される（`selected_provider = None`、`selected_model = ""`。ヘッドレステストでは Mock にフォールバック）。別のプロバイダーを選択中に非選択のプロバイダーをオフにしても選択は維持される
+- API キー入力欄からフォーカスが外れたとき（`on_blur`）と Enter 送信時（`on_submit`）にも、有効なプロバイダーならモデル一覧を再取得する
 
-- 登録ダイアログの「モデルを取得」（`fetch-models`）→ `Controller::fetch_models` がバックグラウンドスレッドで `agent::openai::fetch_models(base_url, token)` を呼ぶ
-- `GET {base_url}/models` の `data[].id`（`models[].id` / `name` も可）をソート・重複除去してモデル名欄へカンマ区切りで反映
-- 取得中は `fetching_models` シグナルで「取得中…」表示、エラーはダイアログ内に表示
-- `/models` に対応していないサーバーでは手入力する
+### API キーの解決
 
-## 選択状態とモデル解決
+- genai 標準の環境変数を既定として使う。主な環境変数は `OPENAI_API_KEY`（OpenAI / OpenAIResp）、`ANTHROPIC_API_KEY`、`GEMINI_API_KEY`、`GROQ_API_KEY`、`XAI_API_KEY`、`OPEN_ROUTER_API_KEY`、`QWEN_CLOUD_API_KEY`、`OPENCODE_GO_API_KEY`、`OLLAMA_API_KEY`（Ollama Cloud）など。一覧は `AdapterKind::default_key_env_name()` で確認できる
+- アプリで API キーを入力した場合は、`src/agent/genai_provider.rs` の `build_client` が `Client::builder().with_auth_resolver_fn(...)` で上書きキーを返す `AuthResolver` を設定する。genai の解決順は「上書きキーがあれば `AuthData::from_single(key)`、無ければ `None` を返してアダプタ既定（環境変数）にフォールバック」
+- API キーの上書きは `settings.json` に平文で保存される（ローカル PC 前提。OS の資格情報ストアは未使用）。セッションや会話には保存しない
 
-- `Controller` は `profiles: Signal<Vec<ProviderProfile>>`、`selected_provider: Signal<Option<String>>`（`None` = 未選択。ヘッドレステストのみ Mock）、`selected_model: Signal<String>`、`mode: Signal<AgentMode>`（`Action` = 既定、`Chat` = ツールなし）、`approval_policy: Signal<ApprovalPolicy>`（`Manual` = 既定、`Auto`、`FullAccess`）、`title_model: Signal<Option<ModelChoice>>`（タイトル生成用ミニモデル、`None` = 先頭メッセージから生成）、`judge_model: Signal<Option<ModelChoice>>`（承認判定用ミニモデル、`None` = 手動承認へフォールバック）、`mock_available: bool`（`data_dir()` が `None` のヘッドレステストだけ true）、`editing_provider: Signal<Option<String>>`、`confirm_delete: Signal<Option<String>>`、`new_api: Signal<ApiFlavor>` を持つ
-- `ProviderProfile::resolve_model(preferred)` は、そのプロバイダが `preferred` を持つならそれを、なければ先頭のモデルを返す。プロバイダ切替時に直前のモデルが使えなければ先頭にフォールバックする
-- 選択中のプロバイダとモデルは設定ダイアログの「プロバイダー」タブに `名前 / モデル` として表示し、チャット入力欄の下の段のモデル選択ドロップダウンからもプロバイダ・モデルを切り替えられる（選択肢はプロバイダごとにグループ化され、設定側のモデルボタンと同期。`Controller::select_provider_model` で両方まとめて更新）。未選択（実プロバイダが無い／Mock のみ）では設定側に「プロバイダが選択されていません。「プロバイダを登録」から追加してください。」を表示し、入力欄の下のモデル選択は非表示、送信時はエラーになる
-- 送信時: `Controller::active_provider` が選択プロファイル + `selected_model` + `mode` から `ProviderConfig { base_url, api_key, model, agents_md, skills_catalog, prompt_settings, mode }` を作り、`profile.api` に応じて `agent::openai::OpenAiProvider`（Chat Completions）か `agent::responses::ResponsesProvider`（Responses API）を返す。未選択かつ `mock_available` のときだけ `MockProvider::new(mode)` を返す
-- システムプロンプト: `system_prompt::compose` が `DEFAULT_SEGMENTS`（`id` / タイトル / 内容を持つ4つの基本セグメント。`PromptSettings::disabled_defaults` でオン/オフ）→ ユーザーが「システムプロンプト」タブで追加した `PromptSegment { title, content, enabled }` → `AGENTS.md` → `skills_catalog` の順に空行区切りで連結する。設定は `Controller::prompt_settings` に保持し、追加・削除・オン/オフのたびに `system_prompt.json`（`{ "segments": [{ "title", "content", "enabled" }], "disabled_defaults": ["..."] }`）へ保存する。追加はタイトル・内容とも必須で前後空白をトリムし、空入力は無視する。旧形式の文字列配列は内容からタイトルを補った有効セグメントとして読み込む
-- `AGENTS.md`: `active_provider` がワークスペース直下の `AGENTS.md` を毎ターン読み（`Workspace::agents_md`）、20,000 文字で切り詰めて `ProviderConfig::agents_md` に渡す。Chat Completions では system メッセージ、Responses API では `instructions` の末尾（スキルカタログの前）に `# AGENTS.md` セクションとして追記される（無ければ有効なセグメントのみ）
-- スキルカタログ: `active_provider` が毎ターン `SkillCatalog::discover(home, workspace)` を実行し、`~/.agents/skills` と `<workspace>/.agents/skills` の直下にある `<name>/SKILL.md` を探す。frontmatter の `name`（小文字英数字とハイフン、64 文字以内、フォルダ名と一致）と `description` が有効なものだけを採用し（description は空白をまとめて 1024 文字まで）、同名はワークスペース側を優先、名前順に並べて `<available_skills>` を含む `# Skills` セクションを `ProviderConfig::skills_catalog` として `AGENTS.md` の後に追記する（Action モードのみ）。エージェントは読み取り専用ツール `read_skill(name, path?)` で `SKILL.md`（既定）や同梱ファイルを読む（`path` はスキルフォルダ外に出られず、20,000 文字で切り詰め）
+## モデル一覧とモデル選択
+
+### モデル一覧の取得
+
+- `genai_provider::list_models(kind, api_keys)` が `Client::all_model_names(kind, ProviderConfig::default())` を呼ぶ。クライアントは `build_client` と同じ上書きキー付きで作る
+- 取得結果は trim・空除去・ソート・重複除去して `Controller::provider_models`（`BTreeMap<String, ProviderModelState>`: `loading` / `models` / `error`）に保存する
+- 実アプリでは `refresh_enabled_provider_models` が起動時に有効なプロバイダーを順に取得する。ヘッドレステストではネットワークを使わず、プロバイダーごとの決定的なモデル一覧（`mock_provider_models`）を使う:
+  - OpenAI: `gpt-4o-mini`, `gpt-4o`, `o3-mini`
+  - OpenAIResp: `gpt-5-mini`, `gpt-5`
+  - Anthropic: `claude-sonnet-4-5`, `claude-haiku-4-5`
+  - Groq: `llama-3.3-70b-versatile`, `openai/gpt-oss-20b`
+  - Ollama: `llama3.2`, `qwen2.5-coder`
+  - その他: `{key}-model-a`, `{key}-model-b`
+- プロバイダーを選択した時点でモデルが未取得・未選択なら、取得完了時に先頭モデルを自動選択する（`apply_provider_models`）
+- 取得失敗時はエラー文字列を `ProviderModelState::error` に保存し、プロバイダーカードに表示する
+
+### モデル選択 UI
+
+- チャット入力欄の下のモデル選択 `chat-model-select`（トリガー `chat-model-trigger`）:
+  - 有効かつモデルが取得できているプロバイダーのモデルを、プロバイダー名（`AdapterKind::as_str()`）のグループ見出しで表示する
+  - 検索欄 `chat-model-search`（placeholder「モデルを検索」）でモデル名を部分一致絞り込みできる。一致なしは「一致するモデルがありません」。検索は開くたびに空から始まる
+  - 選択値は `プロバイダーキー + \u{1f} + モデル名`。選ぶと `Controller::select_provider_model` がプロバイダーとモデルをまとめて保存する
+  - トリガー表示は `Provider / model`（`Provider` は `AdapterKind::as_str()`、未選択時は「モデルを選択」）、幅は文字数に応じて 128〜280px で可変。ポップアップは最小幅 160〜320px
+  - 有効でモデルを持つプロバイダーが無いときは非表示
+- 設定「全般」タブのミニモデル選択 `title-model-select`（タイトル生成、検索欄 `title-model-search`）と `judge-model-select`（承認判定、検索欄 `judge-model-search`）:
+  - 先頭に未設定の選択肢（「使用しない（先頭のメッセージから生成）」「未設定（手動承認へフォールバック）」）、続いて有効なプロバイダーのモデルをプロバイダー名でグループ化して並べる
+  - 検索欄でモデル名を部分一致絞り込みできる（一致なしは「一致するモデルがありません」）
+  - 選択結果は `ModelChoice { provider: "<adapter key>", model: "<model>" }` として `settings.json` の `title_model` / `judge_model` に保存する。`Controller::select_title_model` / `select_judge_model` は既知のプロバイダーキーかつ有効なプロバイダーのモデルだけを受け付ける
+  - プロバイダーをオフにしている間は保存済みの選択を残したまま、選択肢から外して実質未設定として扱う（タイトルは先頭メッセージから生成、判定は手動承認へフォールバック）。オンに戻すと再び選択肢と設定に復帰する
+  - 起動時・保存時にプロバイダーキーが未知の場合は `reconcile_model_settings` が未設定に戻す
+- 選択中のプロバイダーとモデルはセッションの `selected_provider`（アダプターキー、旧形式の大文字や別名も `parse_adapter_key` で読み替え）と `selected_model` に保存し、セッション選択・起動時に復元する。プロバイダーが無効・未知なら未選択に戻す
+
+## 認証・送信経路（genai）
+
+### 通常ターン
+
+- `Controller::active_provider` が `GenaiProvider`（`src/agent/genai_provider.rs`）を作り、`ProviderConfig { kind, model, api_keys, agents_md, skills_catalog, prompt_settings, mode, mcp_tools, tool_scope }` を渡す。`Controller::build_provider(ToolScope)` が通常ターン（`ToolScope::All`）とサブエージェント（`ToolScope::ReadOnly`）を作り分ける
+- `GenaiProvider::stream_turn` はワーカースレッドで genai の `Client` を作り、`Client::exec_chat_stream(ModelIden::new(kind, model), ChatRequest, ChatOptions)` を実行する
+- `ChatRequest` は `ChatRequest::from_system(system_prompt(...))` に `ChatMessage` を追加して作る:
+  - `ProviderMessage::User` → `ChatMessage::user`
+  - `ProviderMessage::Assistant` → テキストと `ContentPart::ToolCall`（引数 JSON をパースし、失敗時は文字列のまま）
+  - `ProviderMessage::Tool` → `ToolResponse::new(call_id, content)` の Tool メッセージ
+  - `ProviderMessage::Summary` → `[Summary of the earlier conversation]\n...` を付けた user メッセージ
+  - Action モードのみ `tools` に組み込み 8 ツール（`Tool::new(name).with_description(...).with_schema(...)`）に加えて接続済み MCP サーバーのツール（`ProviderConfig::mcp_tools`、`mcp__<server>__<tool>`）を設定する。Chat モードでは `tools` を付けず、システムプロンプトも Chat 用（スキルカタログ・ツール用デフォルトセグメント・MCP ツールなし）。`ProviderConfig::scope()` が `ToolScope::ReadOnly`（サブエージェント）のときは読み取り専用の組み込み 4 ツール（`list_files` / `search_files` / `read_file` / `read_skill`）だけを渡す
+- ストリーミングは `ChatOptions::default().with_capture_tool_calls(true)`。`ChatStreamEvent::Chunk` を `ProviderEvent::TextDelta` として送り、`ChatStreamEvent::End` の `captured_tool_calls()` から `ToolCall { id, name, arguments }` を取り出して `ProviderEvent::ToolCalls` を送る。ツール呼び出しが無ければ `ProviderEvent::Done`
+- 停止・キャンセルは `cancel` フラグを 100ms ごと（`tokio::select!` でストリーム読み取りとタイマーを競合）確認し、立っていればストリームを破棄して終了する。エラーは `ProviderEvent::Error` として UI に渡す
+- Chat モードでツール呼び出しが返った場合は従来どおり `Controller` が「Chat モードではツールを利用できません。」エラーでターンを止める
+
+### 補助モデル（タイトル生成・承認判定・コンテキスト圧縮）
+
+- `src/agent/complete.rs` の `complete_text` → `genai_provider::complete_text` が `Client::exec_chat(ModelIden::new(kind, model), ChatRequest::from_user(prompt).with_system(chat用システムプロンプト), None)` を実行し、`into_first_text()` を返す（非ストリーミング、ツールなし）
+- `title::generate_title` / `approval::judge_action` / `compact::summarize` は `(provider_key, model, api_keys)` を受け取るように変更された
+- セッションタイトル: 最初のユーザーメッセージ送信時に、設定の `title_model`（有効なプロバイダーのみ）があればバックグラウンドで `generate_title` を呼ぶ。返答は `clean_title` で整形し、`apply_generated_title` がセッション ID で保存先を探して更新する。未設定・失敗時は先頭メッセージ由来のタイトルのまま
+- 承認判定: `ApprovalPolicy::Auto` は `judge_model` があれば `judge_action` をバックグラウンド実行し、`low` のときだけ提案を自動承認する。`medium` / `high`・失敗・未設定時は手動確認に残す
+- コンテキスト圧縮: `Controller::start_compaction` が現在のチャットプロバイダー・モデルで `compact::summarize` を呼ぶ。Mock（ヘッドレステストで未選択）時はネットワークを使わず `compact::MOCK_SUMMARY` を返す
+- genai の `OpenCodeGo` アダプターは `OPENCODE_GO_API_KEY` を使い、genai 側のエンドポイント・プロトコル選択（OpenAI 互換 / MiniMax 系 Anthropic 互換）に任せる。ただし `genai 0.7.7` は OpenCode Go が必須とする `x-opencode-session` ヘッダー対応（上流 PR #421、`opencode_go` のチャットリクエストに `x-opencode-session` を付与。無いと HTTP 400 `MissingSessionID`）より前のリリースなので、`src/agent/genai_provider.rs` の `with_opencode_go_session` が `ChatOptions::with_extra_headers` で `x-opencode-session: ses_<process>_<nanos>`（プロセス内で安定したフォールバック ID）を付与する。通常のストリーミングチャット（`exec_chat_stream`）と補助モデルの `complete_text`（`exec_chat`）の両方に適用する。genai を PR #421 以降を含む版へ上げた場合はこの回避策を外す。以前のアプリ独自の `x-opencode-session` ヘッダー注入（genai に任せる方針で廃止したもの）とは別に、現在は 0.7.7 の欠落を補う目的でのみ持っている
 
 ## Action / Chat モード
 
 - `AgentMode` はセッションごとの実行モードで、`Action`（既定）と `Chat` がある。`Controller::mode` に保持し、`SessionData::mode` として保存・復元する（旧セッションファイルは `Action` 扱い）
-- **Action**: ツール定義（6ツール）と `tool_choice: "auto"` をリクエストに含める。システムプロンプトは有効なデフォルトセグメント + ユーザー追加セグメント + `AGENTS.md` + スキルカタログ。ツール呼び出しは承認フローに従う
-- **Chat**: `tools` / `tool_choice` を送らず、ツール用のデフォルトセグメントとスキルカタログも使わない。システムプロンプトは `CHAT_MODE_SEGMENT` + ユーザー追加セグメント + `AGENTS.md`。万一プロバイダがツール呼び出しを返しても実行せず、「Chat モードではツールを利用できません。」エラーでターンを止める。Mock は Chat モードでツールを使わない定型応答を返す
+- **Action**: ツール定義（組み込み 8 ツール + 接続済み MCP ツール）をリクエストに含める。システムプロンプトは有効なデフォルトセグメント + ユーザー追加セグメント + `AGENTS.md` + スキルカタログ。ツール呼び出しは承認フローに従う（MCP ツールは全件承認必須、[mcp.md](mcp.md)）
+- **Chat**: ツールを送らず、ツール用のデフォルトセグメントとスキルカタログも使わない。システムプロンプトは `CHAT_MODE_SEGMENT` + ユーザー追加セグメント + `AGENTS.md`
 - 切替 UI: 入力欄・送信ボタンの下の段で承認ポリシー選択の左隣にある `chat-mode-action` / `chat-mode-chat` ボタン（`chat-mode-toggle`）。切替時に `select_mode` がセッションを保存する
-- 選択中プロバイダ・モデルは各セッションの `sessions/<id>.json` に保存し、セッション選択・起動時に復元する。プロファイルが存在しなければ未選択（ヘッドレステストでは Mock）にフォールバックし、モデルも `resolve_model` で補正する
 
 ## 承認ポリシーとリスク判定
 
 - `ApprovalPolicy` は Action モードの変更系提案（ファイル変更・コマンド実行）の承認方法を決める。`Controller::approval_policy` に保持し、`SessionData::approval_policy` としてセッションごとに保存・復元する（旧セッションファイルは `Manual`）。Chat モードではツールを渡さないため実質的に作用しない
-- **手動承認（`Manual`、既定）**: 現在の動作。提案は `Pending` のままレビューペインに表示され、ユーザーが承認・拒否する
-- **自動判断（`Auto`）**: 提案作成時にバックグラウンドで `approval::judge_action` を実行する。判定モデルは設定の「全般」タブで指定した `judge_model`（`ModelChoice { provider, model }`）を使い、プロバイダの API 種別・トークンで **Chat モード（ツールなし）** に `approval::judge_prompt` を送る。プロンプトにはファイルパスと変更前後の内容（各 3,000 文字まで切詰め）またはコマンド全文を含め、`low` / `medium` / `high` の1語で答えさせる。返答は `parse_risk` で解析し、`Low` のみ `resolve_proposal(id, true)` で自動承認、`Medium` / `High` は `Pending` のまま手動確認に残す。判定モデル未設定・リクエスト失敗・解析不能・結果到着時に別セッションを表示中・提案が既に処理済みの場合は自動承認せず手動確認にフォールバックする
-- **フルアクセス（`FullAccess`）**: 作成した全提案を `resolve_proposal(id, true)` で即時承認する。ファイルはその場で適用、コマンドは非同期で実行され、提案履歴・承認パイプラインは通常と同じく通る
+- **手動承認（`Manual`、既定）**: 提案は `Pending` のままレビューペインに表示され、ユーザーが承認・拒否する
+- **自動判断（`Auto`）**: 提案作成時にバックグラウンドで `approval::judge_action` を実行する。判定モデルは設定の「全般」タブで指定した `judge_model`（`ModelChoice { provider, model }`）。プロンプトにはファイルパスと変更前後の内容（各 3,000 文字まで切詰め）またはコマンド全文を含め、`low` / `medium` / `high` の1語で答えさせる。返答は `parse_risk` で解析し、`Low` のみ `resolve_proposal(id, true)` で自動承認、`Medium` / `High` は `Pending` のまま手動確認に残す。判定モデル未設定・リクエスト失敗・解析不能・結果到着時に別セッションを表示中・提案が既に処理済みの場合は自動承認せず手動確認にフォールバックする
+- **フルアクセス（`FullAccess`）**: 作成した全提案を `resolve_proposal(id, true)` で即時承認する。ファイルはその場で適用、コマンドは非同期で実行され、提案の状態はセッションに保存されるが、レビューペインに決定済み提案の履歴一覧は表示しない
 - 切替 UI: コンポーザー下段の `approval-policy-select`（トリガー `approval-policy-trigger`）で `手動承認` / `自動判断` / `フルアクセス` を選ぶ。モード切替とモデル選択の間に配置し、切替時に `select_approval_policy` がセッションを保存する
-- 判定モデルは設定の `judge-model-select` で選び、`AppSettings::judge_model` として `settings.json` に保存する。選択肢は「未設定（手動承認へフォールバック）」+ 登録済みプロバイダごとのモデル。プロバイダ編集・削除で参照が消えた場合は `reconcile_model_settings` が未設定に戻す
+- 判定モデルは設定の `judge-model-select` で選び、`AppSettings::judge_model` として `settings.json` に保存する。選択肢は「未設定（手動承認へフォールバック）」+ 有効なプロバイダーごとのモデル
 
-## API 仕様
+## 設定ファイル
 
-プロバイダごとに以下のどちらかを使う。どちらも `stream: true` の SSE と function tools を使い、モデル一覧は共通で `GET {ベースURL}/models` を使う。ツール定義は `agent::openai::tool_specs()` を共有し、各 API が自分の形に包む（`read_skill` を含む 6 ツール）。
+`settings.json`（`AppSettings`、`src/settings.rs`）の例:
 
-### Chat Completions（`agent/openai.rs`）
+```json
+{
+  "title_model": { "provider": "openai", "model": "gpt-4o-mini" },
+  "judge_model": { "provider": "openai_resp", "model": "gpt-5-mini" },
+  "auto_compact": true,
+  "context_limit_tokens": 128000,
+  "send_key": "enter",
+  "theme_mode": "system",
+  "provider_api_keys": { "groq": "gsk_..." },
+  "provider_enabled": { "groq": true, "ollama": false }
+}
+```
 
-- `POST {ベースURL}/chat/completions`
-- メッセージ: `system`（Action: 有効なデフォルトセグメント + 有効なユーザー追加セグメント + ワークスペースの `AGENTS.md` + スキルカタログ / Chat: `CHAT_MODE_SEGMENT` + ユーザー追加セグメント + `AGENTS.md`）+ `messages[]`（`user` / `assistant` + `tool_calls` / `tool` + `tool_call_id`）
-- `tools` と `tool_choice: "auto"` は Action モードのみ。Chat モードではリクエストに含めない
-- tools は `{ "type": "function", "function": { name, description, parameters } }` 形式
-- SSE の `data:` JSON を読み、`choices[0].delta.content` をテキスト差分、`delta.tool_calls[]` を index ごとに断片結合して `ToolCall` にする。`data: [DONE]` で終了
+- `title_model` / `judge_model` は未設定なら `null`。プロバイダーキーは `AdapterKind::as_lower_str()`、モデルは名前空間なしのモデル名
+- `context_limit_tokens` はコンテキスト使用率と自動圧縮しきい値の基準になる上限トークン数（既定 `128000`、0 以下は保存・読み込み時に既定へ戻す）。設定の「全般」タブの `context-limit-input` または右レビューペインの使用量表示の下の `context-limit-main-input` から `128000` / `256k` / `1m` のような形式で入力できる
+- `provider_api_keys` / `provider_enabled` は空でも `{}` として保存される。旧ファイルにこれらが無い場合は空として読み込む
+- `disabled_skills` は設定「スキル」タブのオフにしたスキル名、`mcp_servers` は設定「MCP」タブで登録した MCP サーバー（省略時は空配列、詳細は [mcp.md](mcp.md)）。検索テンプレートから追加したサーバーは内部タグ `"for": "search"` を持ち、一覧では「検索プロバイダー」と「MCP一覧」のカテゴリに分けて表示する
+- 旧 `providers.json` は読み書きしない
 
-### Responses API（`agent/responses.rs`）
+## 環境変数（初期プロバイダー）
 
-- `POST {ベースURL}/responses`
-- `instructions`（Action: 有効なデフォルトセグメント + 有効なユーザー追加セグメント + ワークスペースの `AGENTS.md` + スキルカタログ / Chat: `CHAT_MODE_SEGMENT` + ユーザー追加セグメント + `AGENTS.md`）+ `input` 配列:
-  - `ProviderMessage::User` → `{ "role": "user", "content": ... }`
-  - `ProviderMessage::Assistant` → 内容があれば `{ "role": "assistant", "content": ... }`、各ツール呼び出しは `{ "type": "function_call", "call_id", "name", "arguments" }`
-  - `ProviderMessage::Tool` → `{ "type": "function_call_output", "call_id", "output" }`
-- tools は Action モードのみで、フラット形式（`type: "function"`, `name`, `description`, `parameters`）。Chat モードでは `tools` を含めない
-- SSE イベント:
-  - `response.output_text.delta` → テキスト差分
-  - `response.output_item.added` / `done` の `item.type == "function_call"` → `call_id` / `name` / `arguments` を記録
-  - `response.function_call_arguments.delta` / `done` → `item_id` ごとに引数を結合・確定
-  - `response.completed` / `response.incomplete` → 完了。`response.failed` / `error` → エラー
-
-## セッションタイトルの生成モデル
-
-- 設定の「全般」タブ（`settings-tab-general`）の `title-model-select` で、登録済みプロバイダ・モデルの中からセッションタイトル生成用のミニモデルを選ぶ（先頭に「使用しない（先頭のメッセージから生成）」。プロバイダごとのグループ表示）
-- 設定は `Controller::title_model` に保持し、`AppSettings { title_model: Some(ModelChoice { provider, model }), judge_model }` として `settings.json`（`{ "title_model": { "provider": "...", "model": "..." }, "judge_model": { ... } }`、未設定はそれぞれ `null`）に保存する。`Controller::select_title_model` / `select_judge_model` は存在するプロバイダ・モデルだけを受け付け、プロバイダ編集・削除で参照先が消えた場合は `reconcile_model_settings` が未設定に戻す。起動時も存在しない参照は `None` として読み込む
-- セッションの最初のユーザーメッセージ送信時に、`Controller::request_session_title` がバックグラウンドスレッドで `title::generate_title` を呼ぶ。選択プロバイダの `ApiFlavor` / `base_url` / `token` と指定モデルを使い、`AgentMode::Chat`（ツールなし、スキルカタログなし、デフォルトのチャット用システムプロンプト）で「28文字以内・引用符や末尾の句読点なし・依頼と同じ言語」のタイトルを依頼する
-- 返答は `clean_title` で最初の非空行を取り、`Title:` / `タイトル:` 接頭辞・囲み引用符を除き、空白をまとめて 28 文字に切り詰める。結果は `apply_generated_title` がセッション ID で保存先を探してタイトルを更新し、サイドバー（`sessions` シグナル）とセッションファイルを更新する（別セッション表示中でも正しいセッションに反映）
-- 未設定・プロバイダ削除・API エラー・空応答の場合は、従来どおり最初のユーザーメッセージから生成したタイトル（28 文字で切り詰め）を使う。設定変更は新規セッションの最初のメッセージから適用される
-
-## コンテキスト使用量の推定
-
-右レビューペイン下部（`context-usage`）に、次の合計から概算したトークン数と 128k トークン基準の使用率を表示する（プログレスバー付き、90% 以上は destructive 色）。
-
-- 有効なシステムプロンプトセグメント + ワークスペースの `AGENTS.md` + スキルカタログ（`system_prompt::compose` の結果）
-- ツール定義（`agent::openai::tool_specs()`）
-- 会話履歴（`ProviderMessage` の内容・ツール呼び出しの名前と引数・メッセージごとのオーバーヘッド）
-
-トークン数は `src/context.rs` の文字数ベースの概算（ASCII は約4文字で1トークン、非 ASCII は約1文字で1トークン）。Chat モードではスキルカタログとツール定義を含めず、Chat 用システムプロンプトで計算する。正確なトークン数やコンテキスト上限はプロバイダやモデルに依存し、API から一律には取得できないため、表示は「推定」として扱う。割合は切り上げ（0 より大きければ最低 1%）、100% で上限。
-
-## 環境変数（初期プロバイダ）
-
-`providers.json` が無い（読み込み結果が空の）ときだけ、`providers::seed_from_env()` が「OpenAI (env)」プロバイダを1件作る。`OPENAI_API_KEY` が無ければ空。
-
-| 変数 | 既定値 | 用途 |
-|---|---|---|
-| `OPENAI_API_KEY` | なし | 設定されていれば `token` としてシード |
-| `OPENAI_BASE_URL` | `https://api.openai.com/v1` | ベース URL |
-| `OPENAI_MODEL` | `gpt-4o-mini` | モデル名（1要素の配列） |
+`providers.json` の環境変数シードは廃止した。genai の各アダプターが既定の環境変数を読むため、たとえば `OPENAI_API_KEY` を設定していれば OpenAI が既定で有効になり、起動時にモデル一覧を取得する。設定画面で API キーを上書きすることもできる。
 
 ```powershell
 $env:OPENAI_API_KEY = "sk-..."
-$env:OPENAI_MODEL = "gpt-4o-mini"
 nsh run
 ```
 
-`ProviderConfig::openai_from_env()` は廃止済み。環境変数の読み取りは `providers.rs` に集約する。
-
 ## セキュリティ上の注意
 
-- 登録内容（トークンを含む）は `providers.json` に、アプリ設定（タイトル生成モデル・承認判定モデル）は `settings.json` に、システムプロンプトのセグメント設定（タイトル・内容・オン/オフ）は `system_prompt.json` に**平文**で保存される（ローカル PC 前提。OS の資格情報ストアは未使用）
-- トークンはログ・会話・セッションファイル（`sessions/*.json`）には書き出さない
-- 実アプリではプロバイダ未選択が既定（送信時にエラー）。ヘッドレステストのみ Mock が既定（`selected_provider = None` + `mock_available`）なので、環境変数に `OPENAI_API_KEY` があっても Mock 前提の既存テストは影響を受けない
+- API キーの上書きを入力した場合は `settings.json` に平文で保存される。環境変数のみを使う場合はファイルに書き出さない
+- トークンや API キーは履歴・セッションファイル（`sessions/*.json`）には書き出さない
+- 実アプリではプロバイダー未選択・全プロバイダー無効の状態で送信するとエラーになる。ヘッドレステストのみ、未選択時は Mock が使われる
 
 ## ダイアログ UI の実装メモ
 
-- 設定モーダル（`settings_dialog`）、プロバイダ登録/編集モーダル（`register_dialog`）、削除確認モーダル（`confirm_delete_dialog`）は共通の `modal_frame(label, panel)`（`src/ui/widgets.rs`）を使う。登録/編集・削除確認は設定モーダルの上に重なって表示される
-- `dialog().label(label).animation(ModalAnimation::Fade)`（既定のスライドではなくフェードイン）の子に `w(window().width)` / `h(window().height)` のフルサイズ view（半透明背景 `rgba(0x00000073)` + `.backdrop_blur(px(12.0))`、`flex_col + items_center + justify_center`、`on_press(|| {})` で背面のクリックを遮る）を置き、その中央にパネル（登録/編集 `test_id("register-dialog")` 幅 460、削除確認 `test_id("confirm-delete-dialog")` 幅 420）を入れる
-- 登録/編集ダイアログは `editing_provider` の有無でタイトル・アイコン・保存ラベル・削除ボタンの表示を切り替える
-- 注意: `overlay()` や `absolute().inset_0()` を `when` の内側や `dialog()` の外側に置くと、モーダルルート／リージョンの都合で左上 (0,0) に寄る。中央寄せは必ず `dialog()` の子として行い、E2E で `app.layout("id:register-dialog")` がビューポート中央（±4px）にあることを検証している
-- 登録成功で閉じ、検証エラー時は開いたままダイアログ内にエラーを表示する。ダイアログ内の入力はサイドバーから削除済みなので、同じ `test_id` が重複しない
+- 設定フルページ（`settings_dialog`）はモーダルではなく、`shell()` の `show_settings` による表示切替でワークスペースと入れ替える。ヘッダー右上の `close-settings-dialog`（`ArrowLeft`「戻る」）で閉じる。セッション削除確認モーダル（`sidebar::confirm_delete_session_dialog`）と MCP 編集モーダル（`mcp_panel::edit_mcp_dialog`）は共通の `modal_frame(label, panel)`（`src/ui/widgets.rs`）を使い、`shell()` ルートの子として並べる
+- プロバイダー登録/編集/削除ダイアログ（`register_dialog.rs`）は genai 移行に伴い削除した
+- プロバイダー一覧は `src/ui/providers_panel.rs`、MCP サーバー一覧・追加フォーム・編集モーダルは `src/ui/mcp_panel.rs` に分離している。各プロバイダーのカードは外側を静的なツリーで組み、オン/オフ・取得状態・選択中カードのモデルドロップダウンだけを内側の `dynamic` にする（API キー入力欄を `dynamic` の外に置くことで、1文字入力するたびに再構築されてフォーカスが外れるのを防ぐ）
+- モデルのドロップダウンは `nsh_base::select()` を `searchable(true)`・`search_test_id("provider-model-search")` で使い、`value` は選択中プロバイダーが一致し `selected_model` が空でないときだけ `Some(...)`、それ以外は `None` を返す（トリガーも同じ条件でモデル名を表示し、未選択時は空にする）

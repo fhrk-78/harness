@@ -1,8 +1,9 @@
 //! Risk judgement for the Auto approval policy using a configured mini
 //! model in Chat mode (no tools). Nothing here depends on NSH.
 
+use std::collections::BTreeMap;
+
 use crate::agent::complete_text;
-use crate::providers::ApiFlavor;
 use crate::workspace::{ChangeProposal, ProposalKind};
 
 /// Risk level reported by the judge model for a proposed action.
@@ -53,6 +54,16 @@ pub fn judge_prompt(proposal: &ChangeProposal) -> String {
 		ProposalKind::Command { command } => {
 			format!("Tool: run_command\nCommand: {command}")
 		}
+		ProposalKind::McpCall {
+			server,
+			tool,
+			arguments,
+		} => {
+			format!(
+				"Tool: MCP tool call\nServer: {server}\nTool: {tool}\nArguments:\n{}",
+				truncated(&arguments.to_string(), 3_000)
+			)
+		}
 	};
 	format!(
 		"You are a security reviewer for a coding agent working in a local workspace. \
@@ -82,13 +93,17 @@ pub fn parse_risk(raw: &str) -> Option<RiskLevel> {
 
 /// Calls `model` in Chat mode to judge `proposal`'s risk level.
 pub fn judge_action(
-	api: ApiFlavor,
-	base_url: &str,
-	api_key: &str,
+	provider_key: &str,
 	model: &str,
+	api_keys: &BTreeMap<String, String>,
 	proposal: &ChangeProposal,
 ) -> Result<RiskLevel, String> {
-	let raw = complete_text(api, base_url, api_key, model, &judge_prompt(proposal))?;
+	let raw = complete_text(
+		provider_key,
+		model,
+		api_keys,
+		&judge_prompt(proposal),
+	)?;
 	parse_risk(&raw).ok_or_else(|| {
 		let snippet: String = raw.trim().chars().take(80).collect();
 		format!("リスクレベルを判定できません: {snippet}")
@@ -124,6 +139,19 @@ mod tests {
 		}
 	}
 
+	fn mcp_proposal() -> ChangeProposal {
+		ChangeProposal {
+			id: 3,
+			call_id: "c3".into(),
+			kind: ProposalKind::McpCall {
+				server: "filesystem".into(),
+				tool: "write_file".into(),
+				arguments: serde_json::json!({ "path": "notes.txt", "content": "hi" }),
+			},
+			status: ProposalStatus::Pending,
+		}
+	}
+
 	#[test]
 	fn parses_risk_levels_from_various_outputs() {
 		assert_eq!(parse_risk("low"), Some(RiskLevel::Low));
@@ -148,6 +176,12 @@ mod tests {
 			prompt.contains("Tool: run_command\nCommand: rm -rf /tmp/example"),
 			"{prompt}"
 		);
+
+		let prompt = judge_prompt(&mcp_proposal());
+		assert!(prompt.contains("Tool: MCP tool call"), "{prompt}");
+		assert!(prompt.contains("Server: filesystem"), "{prompt}");
+		assert!(prompt.contains("Tool: write_file"), "{prompt}");
+		assert!(prompt.contains("notes.txt"), "{prompt}");
 
 		// Long file contents are truncated.
 		let long = "x".repeat(4_000);

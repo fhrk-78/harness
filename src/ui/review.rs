@@ -1,22 +1,28 @@
-//! The right review pane: pending proposals (diffs and commands) with
-//! approve/reject buttons, and the history of decided proposals.
+//! The right review pane: the first pending proposal (diff, command or MCP
+//! call) with approve/reject buttons, and the context usage footer.
 
-use nsh_base::{DiffLayout, button, diff_view, theme};
+use nsh_base::{DiffLayout, button, diff_view, input, theme};
 use nsh_core::prelude::*;
 use nsh_icon_tabler::{Tabler, icon};
 
 use crate::context;
-use crate::workspace::{ChangeProposal, ProposalKind, ProposalStatus};
+use crate::workspace::{ProposalKind, ProposalStatus};
 
 use super::controller::Controller;
-use super::widgets::{decided_status_text, icon_label, label, proposal_title};
+use super::widgets::{icon_label, proposal_title, truncate};
 
-/// The right review pane: the first pending proposal's diff with approve and
-/// reject buttons, and the history of decided proposals.
+/// The right review pane: the first pending proposal with approve and reject
+/// buttons, and the context usage footer.
 pub(super) fn review_pane(ctrl: &Controller) -> impl IntoElement {
 	let ctrl = ctrl.clone();
+	let width = move || {
+		px(super::widgets::review_pane_width(
+			window().width.0,
+			nsh_core::element::idiom() == nsh_core::platform::Idiom::Terminal,
+		))
+	};
 	view()
-		.w(px(420.0))
+		.w(width)
 		.h_full()
 		.flex_col()
 		.flex_shrink_0()
@@ -74,6 +80,11 @@ pub(super) fn review_pane(ctrl: &Controller) -> impl IntoElement {
 					ProposalKind::Command { .. } => {
 						("コマンド".to_string(), "実行の承認", "承認して実行")
 					}
+					ProposalKind::McpCall { server, tool, .. } => (
+						format!("MCP: {server}/{tool}"),
+						"外部ツール実行の承認",
+						"承認して実行",
+					),
 				};
 				let body: AnyElement = match &proposal.kind {
 					ProposalKind::File { before, after, .. } => {
@@ -109,10 +120,50 @@ pub(super) fn review_pane(ctrl: &Controller) -> impl IntoElement {
 						.child(icon(Tabler::Terminal).size(px(16.0)))
 						.child(text(format!("$ {command}")).font_weight(FontWeight::SEMIBOLD))
 						.into_element(),
+					ProposalKind::McpCall {
+						server,
+						tool,
+						arguments,
+					} => {
+						let details = format!(
+							"MCP サーバー: {server}\nツール: {tool}\n引数:\n{}",
+							serde_json::to_string_pretty(arguments)
+								.unwrap_or_else(|_| arguments.to_string())
+						);
+						let details = truncate(&details, 4_000);
+						view()
+							.flex_1()
+							.min_h_0()
+							.flex_col()
+							.gap_2()
+							.rounded_md()
+							.border_1()
+							.border_color(move || theme().border)
+							.p_3()
+							.text_color(move || theme().card_foreground)
+							.child(
+								view()
+									.flex_row()
+									.items_center()
+									.gap_2()
+									.child(icon(Tabler::PlugConnected).size(px(16.0)))
+									.child(
+										text(format!("{server} / {tool}"))
+											.font_weight(FontWeight::SEMIBOLD),
+									),
+							)
+							.child(
+								text(details)
+									.text_size(px(12.0))
+									.text_color(move || theme().card_foreground),
+							)
+							.into_element()
+					}
 				};
 				let proposal_icon = match &proposal.kind {
 					ProposalKind::File { .. } => Tabler::FileDiff,
 					ProposalKind::Command { .. } => Tabler::Terminal,
+					ProposalKind::McpCall { .. } => Tabler::PlugConnected,
 				};
 				let approve_ctrl = ctrl.clone();
 				let reject_ctrl = ctrl.clone();
@@ -170,53 +221,97 @@ pub(super) fn review_pane(ctrl: &Controller) -> impl IntoElement {
 					)
 			}
 		}))
-		.child(
-			view()
-				.flex_col()
-				.gap_1()
-				.p_3()
-				.border_t_1()
-				.border_color(move || theme().border)
-				.child(label(Tabler::History, "履歴"))
-				.child(dynamic({
-					let ctrl = ctrl.clone();
-					move || {
-						let decided: Vec<ChangeProposal> = ctrl
-							.proposals
-							.get()
-							.into_iter()
-							.filter(|p| {
-								!matches!(
-									p.status,
-									ProposalStatus::Pending | ProposalStatus::Running
-								)
-							})
-							.collect();
-						let mut column = view().flex_col().gap_1();
-						if decided.is_empty() {
-							column = column.child(
-								text("まだありません")
-									.text_size(px(12.0))
-									.text_color(move || theme().muted_foreground),
-							);
-						}
-						for proposal in decided {
-							let line = format!(
-								"{} — {}",
-								proposal_title(&proposal.kind),
-								decided_status_text(&proposal.kind, &proposal.status)
-							);
-							column = column.child(
-								text(line)
-									.text_size(px(12.0))
-									.text_color(move || theme().muted_foreground),
-							);
-						}
-						column
-					}
-				})),
-		)
+		.child(dynamic({
+			let ctrl = ctrl.clone();
+			move || subagent_section(&ctrl)
+		}))
 		.child(context_footer(&ctrl))
+}
+
+/// The sub-agents started through the `subagent` tool, shown between the
+/// proposal area and the context footer (empty when there are none).
+fn subagent_section(ctrl: &Controller) -> AnyElement {
+	let agents = ctrl.subagents.get();
+	if agents.is_empty() {
+		return view().into_element();
+	}
+	let mut section = view()
+		.test_id("subagent-list")
+		.w_full()
+		.flex_col()
+		.gap_2()
+		.px_4()
+		.py_3()
+		.border_t_1()
+		.border_color(move || theme().border)
+		.child(icon_label(Tabler::Robot, "サブエージェント", move || {
+			theme().card_foreground
+		}));
+	for agent in agents {
+		let id = agent.id.clone();
+		let name = agent.name.clone();
+		let status = agent.status.label();
+		let running = agent.status == crate::subagent::SubagentStatus::Running;
+		let detail = match &agent.status {
+			crate::subagent::SubagentStatus::Completed(text) => truncate(text, 400),
+			crate::subagent::SubagentStatus::Failed(error) => truncate(error, 400),
+			_ => agent.prompt.clone(),
+		};
+		let cancel_ctrl = ctrl.clone();
+		let mut row = view()
+			.test_id(&format!("subagent-{id}"))
+			.w_full()
+			.flex_col()
+			.gap_1()
+			.p_2()
+			.rounded_md()
+			.bg(move || theme().muted)
+			.child(
+				view()
+					.flex_row()
+					.items_center()
+					.justify_between()
+					.gap_2()
+					.child(
+						text(format!("{name} ({id})"))
+							.text_size(px(12.0))
+							.font_weight(FontWeight::SEMIBOLD)
+							.text_color(move || theme().card_foreground),
+					)
+					.child(
+						text(status.to_string())
+							.text_size(px(11.0))
+							.text_color(move || {
+								if running {
+									theme().muted_foreground
+								} else {
+									theme().card_foreground
+								}
+							}),
+					),
+			)
+			.child(
+				text(detail)
+					.text_size(px(11.0))
+					.text_color(move || theme().muted_foreground),
+			);
+		if running {
+			row = row.child(
+				button()
+					.test_id(&format!("cancel-subagent-{id}"))
+					.px_2()
+					.py_1()
+					.rounded_md()
+					.border_1()
+					.border_color(move || theme().border)
+					.bg(move || theme().card)
+					.on_press(move || cancel_ctrl.cancel_subagent(&id))
+					.child(icon_label(Tabler::X, "停止", move || theme().foreground)),
+			);
+		}
+		section = section.child(row);
+	}
+	section.into_element()
 }
 
 /// The bottom footer showing estimated context window usage. The system
@@ -240,14 +335,14 @@ fn context_footer(ctrl: &Controller) -> impl IntoElement + use<> {
 				let mode = ctrl.mode.get();
 				let system_tokens =
 					ctrl.system_prompt_tokens(workspace.as_deref(), &settings, mode);
-				let limit = context::DEFAULT_CONTEXT_LIMIT_TOKENS;
+				let limit = ctrl.context_limit_tokens.get();
 				view().flex_col().gap_1().child(dynamic({
 					let ctrl = ctrl.clone();
 					move || {
 						let used = system_tokens
 							.saturating_add(context::messages_tokens(&ctrl.conversation.get()));
 						let percent = context::percent(used, limit);
-						let fraction = (used as f32 / limit as f32).clamp(0.0, 1.0);
+						let fraction = (used as f32 / limit.max(1) as f32).clamp(0.0, 1.0);
 						let danger = percent >= 90;
 						view()
 							.flex_col()
@@ -263,16 +358,64 @@ fn context_footer(ctrl: &Controller) -> impl IntoElement + use<> {
 										move || theme().muted_foreground,
 									))
 									.child(
-										text(format!("{percent}%"))
-											.text_size(px(12.0))
-											.font_weight(FontWeight::SEMIBOLD)
-											.text_color(move || {
-												if danger {
-													theme().destructive
-												} else {
-													theme().card_foreground
+										view()
+											.flex_row()
+											.items_center()
+											.gap_2()
+											.child(
+												text(format!("{percent}%"))
+													.text_size(px(12.0))
+													.font_weight(FontWeight::SEMIBOLD)
+													.text_color(move || {
+														if danger {
+															theme().destructive
+														} else {
+															theme().card_foreground
+														}
+													}),
+											)
+											.child(dynamic({
+												let ctrl = ctrl.clone();
+												move || {
+													let label_ctrl = ctrl.clone();
+													let press_ctrl = ctrl.clone();
+													button()
+														.test_id("compact-context")
+														.px_2()
+														.py_1()
+														.rounded_md()
+														.border_1()
+														.border_color(move || theme().border)
+														.bg(move || theme().card)
+														.on_press(move || press_ctrl.compact_context())
+														.child(
+															view()
+																.flex_row()
+																.items_center()
+																.gap_2()
+																.text_color(move || {
+																	if label_ctrl.compacting.get() {
+																		theme().muted_foreground
+																	} else {
+																		theme().card_foreground
+																	}
+																})
+																.child(
+																	icon(Tabler::Fold).size(px(14.0)),
+																)
+																.child(
+																	text(move || {
+																		if label_ctrl.compacting.get() {
+																			"圧縮中…".to_string()
+																		} else {
+																			"圧縮".to_string()
+																		}
+																	})
+																	.text_size(px(12.0)),
+																),
+														)
 												}
-											}),
+											})),
 									),
 							)
 							.child(
@@ -296,16 +439,63 @@ fn context_footer(ctrl: &Controller) -> impl IntoElement + use<> {
 									),
 							)
 							.child(
-								text(format!(
-									"推定 {} / {} トークン",
-									context::format_tokens(used),
-									context::format_tokens(limit)
-								))
-								.text_size(px(11.0))
-								.text_color(move || theme().muted_foreground),
+								view().test_id("context-usage-summary").child(
+									text(format!(
+										"推定 {} / {} トークン",
+										context::format_tokens(used),
+										context::format_tokens(limit)
+									))
+									.text_size(px(11.0))
+									.text_color(move || theme().muted_foreground),
+								),
 							)
 					}
 				}))
 			}
 		}))
+		.child(context_limit_editor(&ctrl))
+}
+
+/// The inline context limit editor below the usage summary in the review
+/// pane footer. It shares the draft/commit actions with the settings tab.
+fn context_limit_editor(ctrl: &Controller) -> impl IntoElement + use<> {
+	let ctrl = ctrl.clone();
+	view()
+		.flex_row()
+		.items_center()
+		.gap_2()
+		.pt_1()
+		.child(
+			text("上限")
+				.text_size(px(11.0))
+				.text_color(move || theme().muted_foreground),
+		)
+		.child(
+			input()
+				.test_id("context-limit-main-input")
+				.flex_1()
+				.min_w_0()
+				.placeholder("例: 128000")
+				.value({
+					let ctrl = ctrl.clone();
+					move || ctrl.context_limit_input.get()
+				})
+				.on_change({
+					let ctrl = ctrl.clone();
+					move |value: &str| ctrl.edit_context_limit(value)
+				})
+				.on_blur({
+					let ctrl = ctrl.clone();
+					move || ctrl.commit_context_limit()
+				})
+				.on_submit({
+					let ctrl = ctrl.clone();
+					move |_: &str| ctrl.commit_context_limit()
+				}),
+		)
+		.child(
+			text("トークン")
+				.text_size(px(11.0))
+				.text_color(move || theme().muted_foreground),
+		)
 }

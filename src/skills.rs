@@ -83,6 +83,19 @@ impl SkillCatalog {
 		&self.skills
 	}
 
+	/// A copy of this catalog without the skills whose names are listed in
+	/// `disabled` (used by the skills settings tab and `read_skill`).
+	pub fn without(&self, disabled: &[String]) -> Self {
+		Self {
+			skills: self
+				.skills
+				.iter()
+				.filter(|skill| !disabled.iter().any(|name| name == &skill.name))
+				.cloned()
+				.collect(),
+		}
+	}
+
 	pub fn is_empty(&self) -> bool {
 		self.skills.is_empty()
 	}
@@ -120,45 +133,83 @@ When a task matches a skill's description, call the `read_skill` tool with the s
 	/// Reads a skill's `SKILL.md` (or a file inside its folder when `relative`
 	/// is given), refusing paths that leave the skill folder.
 	pub fn read(&self, name: &str, relative: Option<&str>) -> Result<String, String> {
-		let skill = self
-			.skills
-			.iter()
-			.find(|skill| skill.name == name)
-			.ok_or_else(|| {
-				format!("スキルが見つかりません: {name}（カタログにある名前を指定してください）")
-			})?;
+		let skill = self.skill(name)?;
 		let relative = relative
 			.map(str::trim)
 			.filter(|path| !path.is_empty())
 			.unwrap_or(SKILL_FILE);
-		let path = Path::new(relative);
-		let mut clean = PathBuf::new();
-		for component in path.components() {
-			match component {
-				Component::Normal(part) => clean.push(part),
-				Component::CurDir => {}
-				Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
-					return Err(format!("スキルの外は参照できません: {relative}"));
-				}
+		read_path(&skill.dir, relative)
+	}
+
+	/// The body of a skill's `SKILL.md` without its frontmatter (`---` block),
+	/// truncated to [`MAX_SKILL_FILE_CHARS`]. Used when a message attaches a
+	/// skill with an `@skill-name` mention.
+	pub fn doc_body(&self, name: &str) -> Result<String, String> {
+		let text = self.read(name, None)?;
+		Ok(strip_frontmatter(&text).trim().to_string())
+	}
+
+	fn skill(&self, name: &str) -> Result<&Skill, String> {
+		self.skills
+			.iter()
+			.find(|skill| skill.name == name)
+			.ok_or_else(|| {
+				format!("スキルが見つかりません: {name}（カタログにある名前を指定してください）")
+			})
+	}
+}
+
+/// Reads `relative` inside the skill folder `dir`, refusing paths that leave
+/// the folder or name no file.
+fn read_path(dir: &Path, relative: &str) -> Result<String, String> {
+	let path = Path::new(relative);
+	let mut clean = PathBuf::new();
+	for component in path.components() {
+		match component {
+			Component::Normal(part) => clean.push(part),
+			Component::CurDir => {}
+			Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+				return Err(format!("スキルの外は参照できません: {relative}"));
 			}
 		}
-		if clean.as_os_str().is_empty() {
-			return Err(format!("パスが不正です: {relative}"));
-		}
-		let target = skill.dir.join(&clean);
-		let canonical = std::fs::canonicalize(&target)
-			.map_err(|error| format!("スキルのファイルを開けません ({relative}): {error}"))?;
-		if !canonical.starts_with(&skill.dir) {
-			return Err(format!("スキルの外は参照できません: {relative}"));
-		}
-		if !canonical.is_file() {
-			return Err(format!("スキルのファイルではありません: {relative}"));
-		}
-		let bytes = std::fs::read(&canonical)
-			.map_err(|error| format!("スキルのファイルを読めません ({relative}): {error}"))?;
-		let content = String::from_utf8_lossy(&bytes);
-		Ok(truncate_chars(&content, MAX_SKILL_FILE_CHARS))
 	}
+	if clean.as_os_str().is_empty() {
+		return Err(format!("パスが不正です: {relative}"));
+	}
+	let target = dir.join(&clean);
+	let canonical = std::fs::canonicalize(&target)
+		.map_err(|error| format!("スキルのファイルを開けません ({relative}): {error}"))?;
+	if !canonical.starts_with(dir) {
+		return Err(format!("スキルの外は参照できません: {relative}"));
+	}
+	if !canonical.is_file() {
+		return Err(format!("スキルのファイルではありません: {relative}"));
+	}
+	let bytes = std::fs::read(&canonical)
+		.map_err(|error| format!("スキルのファイルを読めません ({relative}): {error}"))?;
+	let content = String::from_utf8_lossy(&bytes);
+	Ok(truncate_chars(&content, MAX_SKILL_FILE_CHARS))
+}
+
+/// Removes the leading YAML frontmatter block (`---` ... `---`) when present.
+fn strip_frontmatter(text: &str) -> &str {
+	let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+	let mut offset = 0usize;
+	let mut lines = text.split_inclusive('\n');
+	let Some(first) = lines.next() else {
+		return text;
+	};
+	if !is_fence(first.trim_end()) {
+		return text;
+	}
+	offset += first.len();
+	for line in lines {
+		offset += line.len();
+		if is_fence(line.trim_end()) {
+			return text.get(offset..).unwrap_or("");
+		}
+	}
+	text
 }
 
 fn scan_scope(root: &Path, scope: SkillScope) -> Vec<Skill> {
@@ -538,6 +589,36 @@ mod tests {
 	}
 
 	#[test]
+	fn filters_out_disabled_skills() {
+		let base = temp_base("disabled");
+		let workspace = base.join("workspace");
+		write_skill(
+			&workspace,
+			"keep-skill",
+			"---\nname: keep-skill\ndescription: Keep this skill\n---\n\nKeep body\n",
+		);
+		write_skill(
+			&workspace,
+			"hide-skill",
+			"---\nname: hide-skill\ndescription: Hide this skill\n---\n\nHide body\n",
+		);
+		let catalog = SkillCatalog::discover(None, Some(&workspace));
+		let filtered = catalog.without(&["hide-skill".to_string()]);
+		let names: Vec<&str> = filtered
+			.skills()
+			.iter()
+			.map(|skill| skill.name.as_str())
+			.collect();
+		assert_eq!(names, vec!["keep-skill"]);
+		let prompt = filtered.prompt_section().unwrap();
+		assert!(prompt.contains("keep-skill"), "{prompt}");
+		assert!(!prompt.contains("hide-skill"), "{prompt}");
+		assert!(filtered.read("keep-skill", None).is_ok());
+		assert!(filtered.read("hide-skill", None).is_err());
+		let _ = std::fs::remove_dir_all(&base);
+	}
+
+	#[test]
 	fn workspace_skill_overrides_a_user_skill_of_the_same_name() {
 		let base = temp_base("override");
 		let home = base.join("home");
@@ -628,5 +709,25 @@ mod tests {
 		assert!(catalog.is_empty());
 		assert_eq!(catalog.prompt_section(), None);
 		assert!(catalog.read("anything", None).is_err());
+	}
+
+	#[test]
+	fn doc_body_strips_the_frontmatter_and_keeps_the_body() {
+		let base = temp_base("doc-body");
+		let workspace = base.join("workspace");
+		write_skill(
+			&workspace,
+			"body-skill",
+			"---\nname: body-skill\ndescription: Body skill\n---\n\n# Body\n\nInstructions.\n",
+		);
+		write_skill(&workspace, "plain", "---\nname: plain\ndescription: Plain skill\n---\n# No frontmatter\n");
+		let catalog = SkillCatalog::discover(None, Some(&workspace));
+		assert_eq!(
+			catalog.doc_body("body-skill").unwrap(),
+			"# Body\n\nInstructions."
+		);
+		assert_eq!(catalog.doc_body("plain").unwrap(), "# No frontmatter");
+		assert!(catalog.doc_body("missing").is_err());
+		let _ = std::fs::remove_dir_all(&base);
 	}
 }

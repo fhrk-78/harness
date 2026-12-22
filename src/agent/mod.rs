@@ -2,25 +2,39 @@
 //!
 //! Nothing here depends on NSH: the UI talks only in these types and events.
 
+pub mod genai_provider;
+pub mod mcp;
 pub mod mock;
-pub mod openai;
-pub mod responses;
+mod tools;
 
 mod complete;
 
 pub(crate) use complete::complete_text;
+pub(crate) use tools::{
+	is_read_only_tool, mcp_tool_specs, run_read_only_tool, tool_specs,
+};
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
+use genai::adapter::AdapterKind;
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::UnboundedSender;
+
+use crate::mentions::ContextAttachment;
+use crate::system_prompt::PromptSettings;
 
 /// One message of the conversation, in the provider-independent form.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ProviderMessage {
-	/// What the user asked.
-	User { content: String },
+	/// What the user asked, with the `@` mention attachments resolved when it
+	/// was sent (`@/path` workspace files, `@skill-name` skills).
+	User {
+		content: String,
+		#[serde(default, skip_serializing_if = "Vec::is_empty")]
+		attachments: Vec<ContextAttachment>,
+	},
 	/// What the model said, optionally asking for tools.
 	Assistant {
 		content: String,
@@ -28,6 +42,34 @@ pub enum ProviderMessage {
 	},
 	/// The harness's answer to a tool call.
 	Tool { call_id: String, content: String },
+	/// A summary of earlier conversation messages produced by context
+	/// compression, standing in for the messages it replaced.
+	Summary { content: String },
+}
+
+/// The text a [`ProviderMessage::Summary`] is sent to a provider as: the
+/// summary clearly marked as context from the earlier conversation.
+pub(crate) fn summary_prompt(content: &str) -> String {
+	format!("[Summary of the earlier conversation]\n{content}")
+}
+
+/// The text a [`ProviderMessage::User`] with `@` mention attachments is sent
+/// to a provider as: the message followed by the attached context.
+pub(crate) fn message_with_attachments(
+	content: &str,
+	attachments: &[crate::mentions::ContextAttachment],
+) -> String {
+	if attachments.is_empty() {
+		return content.to_string();
+	}
+	let mut out = content.to_string();
+	for attachment in attachments {
+		out.push_str("\n\n[Attached context: ");
+		out.push_str(&attachment.label);
+		out.push_str("]\n");
+		out.push_str(&attachment.content);
+	}
+	out
 }
 
 /// A tool call the model asked for.
@@ -91,6 +133,33 @@ impl AgentMode {
 	}
 }
 
+/// Which tools a turn may use: the full catalog (Action), plain chat without
+/// tools (Chat) or only the read-only tools (sub-agents).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ToolScope {
+	/// Every built-in tool plus connected MCP tools.
+	#[default]
+	All,
+	/// No tools at all.
+	None,
+	/// Only the read-only built-in tools (`list_files`, `search_files`,
+	/// `read_file`, `read_skill`), used by sub-agents.
+	ReadOnly,
+}
+
+impl ToolScope {
+	/// Whether any tool definitions are sent to the provider.
+	pub fn tools_enabled(self) -> bool {
+		matches!(self, ToolScope::All | ToolScope::ReadOnly)
+	}
+
+	/// Whether the full tool catalog (including mutating and MCP tools) is
+	/// offered.
+	pub fn all_tools(self) -> bool {
+		matches!(self, ToolScope::All)
+	}
+}
+
 /// Approval policy for mutating tool calls (file changes and commands).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -106,7 +175,7 @@ pub enum ApprovalPolicy {
 }
 
 impl ApprovalPolicy {
-	/// Label shown in the composer's approval-policy selector.
+	/// Label shown in the chat composer's approval-policy selector.
 	pub fn label(self) -> &'static str {
 		match self {
 			ApprovalPolicy::Manual => "手動承認",
@@ -135,14 +204,17 @@ impl ApprovalPolicy {
 	}
 }
 
-/// Settings of one OpenAI-compatible endpoint, resolved from the selected
-/// provider profile and its selected model.
+/// Settings of one model turn, resolved from the selected genai provider
+/// and model and the app's API-key overrides.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProviderConfig {
-	pub base_url: String,
-	/// The Bearer token; empty when the endpoint needs none.
-	pub api_key: String,
+	/// The genai adapter/provider kind.
+	pub kind: AdapterKind,
+	/// The model name passed to the adapter (without a namespace).
 	pub model: String,
+	/// Stored API key overrides per adapter key (environment variables are
+	/// genai's default when an adapter has no override).
+	pub api_keys: BTreeMap<String, String>,
 	/// The workspace's `AGENTS.md` instructions, appended to the system
 	/// prompt (`None` when the workspace has no `AGENTS.md`).
 	pub agents_md: Option<String>,
@@ -150,7 +222,23 @@ pub struct ProviderConfig {
 	/// the system prompt (`None` when no skills are available).
 	pub skills_catalog: Option<String>,
 	/// User system prompt settings (added segments and default on/off).
-	pub prompt_settings: crate::system_prompt::PromptSettings,
+	pub prompt_settings: PromptSettings,
 	/// Whether this turn runs with tools (Action) or plain chat (Chat).
 	pub mode: AgentMode,
+	/// Tools discovered from connected MCP servers (Action mode only).
+	pub mcp_tools: Vec<mcp::McpToolSpec>,
+	/// Which tools are offered (`All` for normal turns, `ReadOnly` for
+	/// sub-agents, `None` for plain chat).
+	pub tool_scope: ToolScope,
+}
+
+impl ProviderConfig {
+	/// The tools this turn offers: plain chat never offers tools, otherwise
+	/// the configured scope.
+	pub fn scope(&self) -> ToolScope {
+		match self.mode {
+			AgentMode::Chat => ToolScope::None,
+			AgentMode::Action => self.tool_scope,
+		}
+	}
 }

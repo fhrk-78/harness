@@ -1,25 +1,100 @@
 //! The chat column: the conversation thread, composer and controls.
 
 use nsh_base::text_view::{MarkdownOptions, text_view};
-use nsh_base::{SelectEntry, SelectGroup, SelectItem, button, input, select, theme};
+use nsh_base::{
+	SelectEntry, SelectGroup, SelectItem, accordion, accordion_header, accordion_item,
+	accordion_panel, accordion_trigger, button, input, select, theme,
+};
 use nsh_core::prelude::*;
-use nsh_icon_tabler::{Tabler, icon};
+use nsh_icon_tabler::{Icon, Tabler, icon, labeled_icon};
 
-use crate::agent::{AgentMode, ApprovalPolicy, ProviderMessage};
+use crate::agent::genai_provider;
+use crate::agent::{AgentMode, ApprovalPolicy, ProviderMessage, ToolCall};
+use crate::settings::SendKey;
 use crate::workspace::ProposalStatus;
 
-use super::controller::Controller;
+use super::controller::{Controller, matching_slash_commands};
 use super::widgets::{icon_label, tool_icon, truncate};
 
 /// The chat column: thread, composer and controls.
 pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 	let ctrl = ctrl.clone();
 	let thread_ref = element_ref();
+	let input_ref = element_ref();
 	{
 		let ctrl = ctrl.clone();
 		effect(move || {
 			ctrl.conversation.get();
 			thread_ref.scroll_to_end(false);
+		});
+	}
+	// Ctrl+Enter sends while the message input is focused in the
+	// "Enter+Ctrl" setting on desktops. The binding is only active for that
+	// setting so the input's native Enter handling stays untouched otherwise.
+	// The TUI has no reliable Ctrl+Enter key, so effective_send_key stays
+	// Enter there and this binding is not installed.
+	{
+		let ctrl = ctrl.clone();
+		effect(move || {
+			if ctrl.effective_send_key() != SendKey::CtrlEnter {
+				return;
+			}
+			let press_ctrl = ctrl.clone();
+			on_key_with(
+				"ctrl+enter",
+				KeyOptions {
+					when: nsh_core::keymap::When::Always,
+					..Default::default()
+				},
+				move |_| {
+					if press_ctrl.composer_focused.get_untracked()
+						&& !press_ctrl.show_settings.get_untracked()
+					{
+						press_ctrl.send();
+					}
+				},
+			);
+		});
+	}
+	// Up/Down move the slash command candidate highlight, and Enter/Tab
+	// accept the highlighted candidate, only while candidates are visible
+	// and the composer has the focus.
+	{
+		let ctrl = ctrl.clone();
+		effect(move || {
+			if ctrl.show_settings.get() || !ctrl.composer_focused.get() {
+				return;
+			}
+			let mentions_active = !ctrl.mention_candidates().is_empty();
+			if !mentions_active && matching_slash_commands(&ctrl.input_text.get()).is_empty() {
+				return;
+			}
+			let options = |repeat: bool| KeyOptions {
+				when: nsh_core::keymap::When::Always,
+				repeat,
+				for_focus: true,
+				..Default::default()
+			};
+			for (keys, delta) in [("up", -1isize), ("down", 1isize)] {
+				let move_ctrl = ctrl.clone();
+				on_key_with(keys, options(true), move |_| {
+					if mentions_active {
+						move_ctrl.move_mention_candidate(delta);
+					} else {
+						move_ctrl.move_slash_candidate(delta);
+					}
+				});
+			}
+			for keys in ["enter", "tab"] {
+				let accept_ctrl = ctrl.clone();
+				on_key_with(keys, options(false), move |_| {
+					if mentions_active {
+						let _ = accept_ctrl.accept_mention_candidate();
+					} else {
+						let _ = accept_ctrl.accept_slash_candidate();
+					}
+				});
+			}
 		});
 	}
 	view()
@@ -95,17 +170,95 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 					let ctrl = ctrl.clone();
 					move || {
 						let messages = ctrl.conversation.get();
-						let mut column = view().flex_col().gap_3().p_4().w_full();
+						let column = view()
+							.selectable(true)
+							.flex_col()
+							.gap_3()
+							.p_4()
+							.w_full();
 						if messages.is_empty() {
-							column = column.child(
+							return column.child(
 								text("メッセージを入力して、エージェントに依頼してください。")
 									.text_color(move || theme().muted_foreground),
 							);
 						}
-						for message in messages {
-							column = column.child(render_message(message));
+						let mut thread = accordion()
+							.test_id("chat-thread-accordion")
+							.multiple(true)
+							.flex_col()
+							.gap_3()
+							.w_full()
+							.value({
+								let value_ctrl = ctrl.clone();
+								move || {
+									value_ctrl
+										.expanded_tool_groups
+										.get()
+										.into_iter()
+										.map(SharedString::from)
+										.collect::<Vec<_>>()
+								}
+							})
+							.on_change({
+								let change_ctrl = ctrl.clone();
+								move |next: &Vec<SharedString>| {
+									change_ctrl.expanded_tool_groups.set(
+										next.iter().map(|key| key.to_string()).collect(),
+									);
+								}
+							});
+						let mut index = 0;
+						let mut tool_group_start: Option<usize> = None;
+						let mut tool_entries: Vec<ToolEntry> = Vec::new();
+						while index < messages.len() {
+							match &messages[index] {
+								ProviderMessage::Assistant {
+									content,
+									tool_calls,
+								} if !tool_calls.is_empty() => {
+									if tool_group_start.is_none() {
+										tool_group_start = Some(index);
+									}
+									if !content.is_empty() {
+										thread = thread.child(render_assistant_response(
+											&ctrl,
+											index,
+											content.clone(),
+										));
+									}
+									for call in tool_calls {
+										tool_entries.push(ToolEntry::Call(call.clone()));
+									}
+									index += 1;
+								}
+								ProviderMessage::Tool { content, .. } => {
+									if tool_group_start.is_none() {
+										tool_group_start = Some(index);
+									}
+									tool_entries.push(ToolEntry::Result(content.clone()));
+									index += 1;
+								}
+								_ => {
+									if let Some(start) = tool_group_start.take() {
+										thread = thread.child(render_tool_group(
+											&ctrl,
+											start,
+											std::mem::take(&mut tool_entries),
+										));
+									}
+									thread = thread.child(render_message(
+										&ctrl,
+										index,
+										messages[index].clone(),
+									));
+									index += 1;
+								}
+							}
 						}
-						column
+						if let Some(start) = tool_group_start {
+							thread = thread.child(render_tool_group(&ctrl, start, tool_entries));
+						}
+						column.child(thread)
 					}
 				})),
 		)
@@ -119,62 +272,88 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 				.child(
 					view()
 						.w_full()
-						.flex_row()
-						.items_center()
-						.gap_2()
-						.child(
-							input()
-								.test_id("message-input")
-								.flex_1()
-								.value(move || ctrl.input_text.get())
-								.placeholder("エージェントに依頼する…")
-								.on_change({
-									let ctrl = ctrl.clone();
-									move |value: &str| ctrl.input_text.set(value.to_string())
-								})
-								.on_submit({
-									let ctrl = ctrl.clone();
-									move |_: &str| ctrl.send()
-								}),
-						)
+						.flex_col()
 						.child(dynamic({
 							let ctrl = ctrl.clone();
-							move || {
-								if ctrl.busy.get() {
-									button()
-										.test_id("stop")
-										.px_4()
-										.py_2()
-										.rounded_md()
-										.border_1()
-										.border_color(move || theme().border)
-										.bg(move || theme().card)
-										.on_press({
+							move || composer_candidates(&ctrl, input_ref)
+						}))
+						.child(
+							view()
+								.w_full()
+								.flex_row()
+								.items_center()
+								.gap_2()
+								.child(
+									input()
+										.element_ref(&input_ref)
+										.test_id("message-input")
+										.flex_1()
+										.multiline(true)
+										.value(move || ctrl.input_text.get())
+										.placeholder("エージェントに依頼する…")
+										.submit_behavior({
 											let ctrl = ctrl.clone();
-											move || ctrl.stop()
+											move || match ctrl.effective_send_key() {
+												SendKey::Enter => SubmitBehavior::Submit,
+												SendKey::CtrlEnter => SubmitBehavior::Newline,
+											}
 										})
-										.child(icon_label(
-											Tabler::PlayerStop,
-											"停止",
-											move || theme().foreground,
-										))
-								} else {
-									button()
-										.test_id("send")
-										.px_4()
-										.py_2()
-										.rounded_md()
-										.bg(move || theme().primary)
-										.on_press({
+										.on_change({
 											let ctrl = ctrl.clone();
-											move || ctrl.send()
+											move |value: &str| ctrl.set_input_text(value)
 										})
-										.child(icon_label(Tabler::Send, "送信", move || {
-											theme().primary_foreground
-										}))
-								}
-							}
-						})),
+										.on_submit({
+											let ctrl = ctrl.clone();
+											move |_: &str| ctrl.send()
+										})
+										.on_focus({
+											let ctrl = ctrl.clone();
+											move || ctrl.composer_focused.set(true)
+										})
+										.on_blur({
+											let ctrl = ctrl.clone();
+											move || ctrl.composer_focused.set(false)
+										}),
+								)
+								.child(dynamic({
+									let ctrl = ctrl.clone();
+									move || {
+										if ctrl.busy.get() {
+											button()
+												.test_id("stop")
+												.px_4()
+												.py_2()
+												.rounded_md()
+												.border_1()
+												.border_color(move || theme().border)
+												.bg(move || theme().card)
+												.on_press({
+													let ctrl = ctrl.clone();
+													move || ctrl.stop()
+												})
+												.child(icon_label(
+													Tabler::PlayerStop,
+													"停止",
+													move || theme().foreground,
+												))
+										} else {
+											button()
+												.test_id("send")
+												.px_4()
+												.py_2()
+												.rounded_md()
+												.bg(move || theme().primary)
+												.on_press({
+													let ctrl = ctrl.clone();
+													move || ctrl.send()
+												})
+												.child(icon_label(Tabler::Send, "送信", move || {
+													theme().primary_foreground
+												}))
+										}
+									}
+								})),
+						),
 				)
 				.child(
 					view()
@@ -196,6 +375,251 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 						})),
 				),
 		)
+}
+
+/// Candidate panels above the composer: the `@` mention panel while an `@`
+/// mention is being typed, otherwise the slash command panel. Pressing one
+/// fills the input and returns focus.
+fn composer_candidates(ctrl: &Controller, input_ref: ElementRef) -> AnyElement {
+	if !ctrl.mention_candidates().is_empty() {
+		return mention_candidates(ctrl, input_ref);
+	}
+	slash_command_candidates(ctrl, input_ref)
+}
+
+/// `@` mention candidates shown above the composer while an `@` mention is
+/// being typed at the end of the input: `@/...` lists workspace files and
+/// `@name` lists recognized skills.
+fn mention_candidates(ctrl: &Controller, input_ref: ElementRef) -> AnyElement {
+	let candidates = ctrl.mention_candidates();
+	if candidates.is_empty() {
+		return view().into_element();
+	}
+	let selected = ctrl
+		.mention_candidate_index
+		.get()
+		.min(candidates.len().saturating_sub(1));
+	let mut panel = view()
+		.test_id("mention-candidates")
+		.w_full()
+		.flex_col()
+		.gap_1()
+		.p_2()
+		.rounded_md()
+		.border_1()
+		.border_color(move || theme().border)
+		.bg(move || theme().card)
+		.child(
+			view()
+				.flex_row()
+				.items_center()
+				.justify_between()
+				.gap_2()
+				.child(
+					view()
+						.flex_row()
+						.items_center()
+						.gap_1()
+						.child(
+							icon(Tabler::At)
+								.size(px(12.0))
+								.text_color(move || theme().muted_foreground),
+						)
+						.child(
+							text("ファイル・スキルを追加")
+								.text_size(px(11.0))
+								.text_color(move || theme().muted_foreground),
+						),
+				)
+				.child(
+					text("↑↓ 選択 / Enter・Tab 決定")
+						.text_size(px(10.0))
+						.text_color(move || theme().muted_foreground),
+				),
+		);
+	for (index, candidate) in candidates.into_iter().enumerate() {
+		let highlighted = index == selected;
+		let press_ctrl = ctrl.clone();
+		let label = candidate.label();
+		let press_label = label.clone();
+		let kind = candidate.kind_label();
+		let description = candidate.description().map(str::to_string);
+		let test_id = format!(
+			"mention-candidate-{}",
+			label.trim_start_matches('@').trim_start_matches('/')
+		);
+		let mut row = button()
+			.test_id(&test_id)
+			.w_full()
+			.flex_row()
+			.items_center()
+			.justify_between()
+			.gap_3()
+			.px_2()
+			.py_1()
+			.rounded_md()
+			.bg(move || {
+				if highlighted {
+					theme().primary
+				} else {
+					theme().muted
+				}
+			})
+			.on_press(move || {
+				press_ctrl.accept_mention(&press_label);
+				input_ref.focus();
+			})
+			.child(
+				view()
+					.flex_row()
+					.items_center()
+					.gap_2()
+					.min_w_0()
+					.child(
+						text(label)
+							.text_size(px(12.0))
+							.font_weight(FontWeight::SEMIBOLD)
+							.number_of_lines(1)
+							.text_color(move || {
+								if highlighted {
+									theme().primary_foreground
+								} else {
+									theme().foreground
+								}
+							}),
+					)
+					.child(
+						text(kind)
+							.text_size(px(10.0))
+							.text_color(move || {
+								if highlighted {
+									theme().primary_foreground
+								} else {
+									theme().muted_foreground
+								}
+							}),
+					),
+			);
+		if let Some(description) = description {
+			row = row.child(
+				text(description)
+					.text_size(px(11.0))
+					.number_of_lines(1)
+					.text_color(move || {
+						if highlighted {
+							theme().primary_foreground
+						} else {
+							theme().muted_foreground
+						}
+					}),
+			);
+		}
+		panel = panel.child(row);
+	}
+	view().w_full().pb_2().child(panel).into_element()
+}
+
+/// Candidate slash commands shown above the composer while the input is a
+/// partial `/...` command. Pressing one fills the input and returns focus.
+fn slash_command_candidates(ctrl: &Controller, input_ref: ElementRef) -> AnyElement {
+	let commands = matching_slash_commands(&ctrl.input_text.get());
+	if commands.is_empty() {
+		return view().into_element();
+	}
+	let selected = ctrl
+		.slash_candidate_index
+		.get()
+		.min(commands.len().saturating_sub(1));
+	let mut panel = view()
+		.test_id("slash-command-candidates")
+		.w_full()
+		.flex_col()
+		.gap_1()
+		.p_2()
+		.rounded_md()
+		.border_1()
+		.border_color(move || theme().border)
+		.bg(move || theme().card)
+		.child(
+			view()
+				.flex_row()
+				.items_center()
+				.justify_between()
+				.gap_2()
+				.child(
+					view()
+						.flex_row()
+						.items_center()
+						.gap_1()
+						.child(
+							icon(Tabler::Command)
+								.size(px(12.0))
+								.text_color(move || theme().muted_foreground),
+						)
+						.child(
+							text("スラッシュコマンド")
+								.text_size(px(11.0))
+								.text_color(move || theme().muted_foreground),
+						),
+				)
+				.child(
+					text("↑↓ 選択 / Enter・Tab 決定")
+						.text_size(px(10.0))
+						.text_color(move || theme().muted_foreground),
+				),
+		);
+	for (index, command) in commands.into_iter().enumerate() {
+		let highlighted = index == selected;
+		let press_ctrl = ctrl.clone();
+		let name = command.name;
+		panel = panel.child(
+			button()
+				.test_id(&format!("slash-candidate-{}", &name[1..]))
+				.w_full()
+				.flex_row()
+				.items_center()
+				.justify_between()
+				.gap_3()
+				.px_2()
+				.py_1()
+				.rounded_md()
+				.bg(move || {
+					if highlighted {
+						theme().primary
+					} else {
+						theme().muted
+					}
+				})
+				.on_press(move || {
+					press_ctrl.select_slash_command(name);
+					input_ref.focus();
+				})
+				.child(
+					text(name)
+						.text_size(px(12.0))
+						.font_weight(FontWeight::SEMIBOLD)
+						.text_color(move || {
+							if highlighted {
+								theme().primary_foreground
+							} else {
+								theme().foreground
+							}
+						}),
+				)
+				.child(
+					text(command.description)
+						.text_size(px(11.0))
+						.text_color(move || {
+							if highlighted {
+								theme().primary_foreground
+							} else {
+								theme().muted_foreground
+							}
+						}),
+				),
+		);
+	}
+	view().w_full().pb_2().child(panel).into_element()
 }
 
 /// The Action/Chat mode switch next to the model selector in the composer.
@@ -348,29 +772,32 @@ fn model_selector_width(label: &str) -> f32 {
 }
 
 fn selector_label(ctrl: &Controller) -> String {
-	let provider = ctrl.selected_provider.get();
 	let model = ctrl.selected_model.get();
-	match provider {
-		Some(provider) if !model.is_empty() => format!("{provider} / {model}"),
+	match ctrl.selected_provider.get() {
+		Some(provider) if !model.is_empty() => {
+			format!("{} / {model}", genai_provider::adapter_label_from_key(&provider))
+		}
 		_ => "モデルを選択".to_string(),
 	}
 }
 
-/// The composer's model selector: a grouped dropdown over every registered
-/// provider's models (provider name as the group header), shown next to the
-/// message input. Empty (not rendered) when no provider has models.
+/// The composer's model selector: a grouped dropdown over every enabled
+/// genai provider's loaded models (provider name as the group header), shown
+/// next to the message input. Empty (not rendered) when no provider has
+/// models.
 fn model_selector(ctrl: &Controller) -> AnyElement {
 	let ctrl = ctrl.clone();
-	let profiles = ctrl.profiles.get();
+	let providers = ctrl.enabled_provider_models();
 	let mut items = Vec::new();
 	let mut options_width: f32 = 0.0;
-	for profile in &profiles {
-		options_width = options_width.max(text_width(&profile.name, 11.0) + 32.0);
-		for model in &profile.models {
+	for (kind, models) in &providers {
+		let label = kind.as_str();
+		let key = kind.as_lower_str();
+		options_width = options_width.max(text_width(label, 11.0) + 32.0);
+		for model in models {
 			options_width = options_width.max(text_width(model, 12.0) + 40.0);
 			items.push(
-				SelectItem::new(model_key(&profile.name, model), model.clone())
-					.group(profile.name.clone()),
+				SelectItem::new(model_key(key, model), model.clone()).group(label.to_string()),
 			);
 		}
 	}
@@ -393,6 +820,15 @@ fn model_selector(ctrl: &Controller) -> AnyElement {
 			}
 		})
 		.accessibility_label("モデル")
+		.searchable(true)
+		.search_placeholder("モデルを検索")
+		.search_accessibility_label("モデルを検索")
+		.search_test_id("chat-model-search")
+		.empty(
+			text("一致するモデルがありません")
+				.text_size(px(12.0))
+				.text_color(move || theme().muted_foreground),
+		)
 		.trigger(
 			view()
 				.test_id("chat-model-trigger")
@@ -438,55 +874,131 @@ fn model_selector(ctrl: &Controller) -> AnyElement {
 			if let Some(value) = value
 				&& let Some((provider, model)) = value.split_once(MODEL_KEY_SEPARATOR)
 			{
-				change_ctrl.select_provider_model(provider.to_string(), model.to_string());
+				change_ctrl.select_provider_model(provider, model.to_string());
 			}
 		})
 		.w(move || px(model_selector_width(&selector_label(&width_ctrl))))
 		.into_element()
 }
 
-/// One message of the conversation thread.
-fn render_message(message: ProviderMessage) -> AnyElement {
-	match message {
-		ProviderMessage::User { content } => view()
-			.w_full()
-			.flex_col()
-			.items_end()
-			.child(
-				view()
-					.max_w(px(560.0))
-					.rounded_lg()
-					.px_4()
-					.py_3()
-					.bg(move || theme().secondary)
-					.child(
-						text(content)
-							.text_size(px(14.0))
-							.text_color(move || theme().secondary_foreground),
-					),
-			)
-			.into_element(),
-		ProviderMessage::Assistant {
-			content,
-			tool_calls,
-		} => {
-			let empty = content.is_empty() && tool_calls.is_empty();
-			let mut column = view().w_full().flex_col().gap_2();
-			if !content.is_empty() {
-				column = column.child(
-					text_view()
-						.markdown(content)
-						.options(MarkdownOptions {
-							streaming: true,
-							..Default::default()
-						})
-						.w_full(),
-				);
-			}
-			for call in &tool_calls {
-				let summary = format!("ツール: {} {}", call.name, truncate(&call.arguments, 300));
+/// A small icon button that copies one chat message to the clipboard.
+fn copy_message_button(
+	ctrl: &Controller,
+	index: usize,
+	accessibility_label: &'static str,
+) -> impl IntoElement {
+	let press_ctrl = ctrl.clone();
+	button()
+		.test_id(&format!("copy-message-{index}"))
+		.px_2()
+		.py_2()
+		.rounded_md()
+		.border_1()
+		.border_color(move || theme().border)
+		.bg(move || theme().card)
+		.on_press(move || press_ctrl.copy_message(index))
+		.child(
+			labeled_icon(Tabler::Copy, accessibility_label)
+				.size(px(14.0))
+				.text_color(move || theme().muted_foreground),
+		)
+}
+
+/// A collapsed-by-default trigger for one grouped tool call/result accordion
+/// in the chat thread.
+fn thread_trigger(
+	ctrl: &Controller,
+	key: &str,
+	test_id: &str,
+	glyph: Icon,
+	title: String,
+) -> impl IntoElement + use<> {
+	let chevron_ctrl = ctrl.clone();
+	let key = key.to_string();
+	accordion_trigger()
+		.test_id(test_id)
+		.w_full()
+		.flex_row()
+		.items_center()
+		.gap_2()
+		.px_3()
+		.py_2()
+		.rounded_md()
+		.border_1()
+		.border_color(move || theme().border)
+		.bg(move || theme().muted)
+		.child(dynamic(move || {
+			let glyph = if chevron_ctrl.tool_group_expanded(&key) {
+				Tabler::ChevronDown
+			} else {
+				Tabler::ChevronRight
+			};
+			icon(glyph)
+				.size(px(14.0))
+				.text_color(move || theme().muted_foreground)
+				.into_element()
+		}))
+		.child(
+			icon(glyph)
+				.size(px(14.0))
+				.text_color(move || theme().muted_foreground),
+		)
+		.child(
+			text(title)
+				.text_size(px(12.0))
+				.text_color(move || theme().muted_foreground),
+		)
+}
+
+fn tool_result_ok(content: &str) -> bool {
+	content.starts_with("Applied")
+		|| content.starts_with("Command finished")
+		|| content.starts_with("MCP tool finished")
+}
+
+fn render_assistant_response(ctrl: &Controller, index: usize, content: String) -> AnyElement {
+	let copy = copy_message_button(ctrl, index, "AI のメッセージをコピー");
+	view()
+		.w_full()
+		.flex_col()
+		.gap_2()
+		.child(
+			text_view()
+				.test_id(&format!("chat-message-{index}"))
+				.markdown(content)
+				.options(MarkdownOptions {
+					streaming: true,
+					..Default::default()
+				})
+				.w_full(),
+		)
+		.child(view().w_full().flex_row().justify_start().child(copy))
+		.into_element()
+}
+
+enum ToolEntry {
+	Call(ToolCall),
+	Result(String),
+}
+
+/// One collapsed accordion grouping all consecutive tool calls and results
+/// in the thread (across multiple assistant tool-call steps).
+fn render_tool_group(ctrl: &Controller, index: usize, entries: Vec<ToolEntry>) -> AnyElement {
+	let key = format!("tool-group-{index}");
+	let total = entries.len();
+	let first_glyph = match entries.first() {
+		Some(ToolEntry::Call(call)) => tool_icon(&call.name),
+		Some(ToolEntry::Result(content)) if tool_result_ok(content) => Tabler::CircleCheck,
+		Some(ToolEntry::Result(_)) | None => Tabler::CircleX,
+	};
+	let mut panel = view().w_full().flex_col().gap_2().pt_2();
+	for entry in &entries {
+		match entry {
+			ToolEntry::Call(call) => {
+				let summary =
+					format!("ツール: {} {}", call.name, truncate(&call.arguments, 300));
 				let glyph = tool_icon(&call.name);
-				column = column.child(
+				panel = panel.child(
 					view()
 						.w_full()
 						.flex_row()
@@ -500,34 +1012,165 @@ fn render_message(message: ProviderMessage) -> AnyElement {
 						.child(text(summary).text_size(px(12.0))),
 				);
 			}
-			if empty {
-				column = column.child(icon_label(
-					Tabler::Loader2,
-					"応答を待っています…",
-					move || theme().muted_foreground,
-				));
+			ToolEntry::Result(content) => {
+				let ok = tool_result_ok(content);
+				let glyph = if ok {
+					Tabler::CircleCheck
+				} else {
+					Tabler::CircleX
+				};
+				let label = if ok {
+					"ツール結果（成功）"
+				} else {
+					"ツール結果（失敗）"
+				};
+				panel = panel.child(
+					view()
+						.w_full()
+						.flex_col()
+						.gap_1()
+						.rounded_md()
+						.p_3()
+						.bg(move || theme().muted)
+						.child(
+							view()
+								.w_full()
+								.flex_row()
+								.items_center()
+								.gap_2()
+								.child(
+									icon(glyph)
+										.size(px(14.0))
+										.text_color(move || theme().muted_foreground),
+								)
+								.child(
+									text(label.to_string())
+										.text_size(px(12.0))
+										.text_color(move || theme().muted_foreground),
+								),
+						)
+						.child(
+							text(truncate(content, 4_000))
+								.text_size(px(12.0))
+								.text_color(move || theme().muted_foreground),
+						),
+				);
 			}
-			column.into_element()
 		}
-		ProviderMessage::Tool { content, .. } => {
-			let ok = content.starts_with("Applied") || content.starts_with("Command finished");
-			let glyph = if ok {
-				Tabler::CircleCheck
-			} else {
-				Tabler::CircleX
-			};
+	}
+	view()
+		.w_full()
+		.child(
+			accordion_item()
+				.value(SharedString::from(key.clone()))
+				.child(
+					accordion_header().child(thread_trigger(
+						ctrl,
+						&key,
+						&format!("toggle-tool-calls-{index}"),
+						first_glyph,
+						format!("ツール呼び出し・結果（{total} 件）"),
+					)),
+				)
+				.child(
+					accordion_panel()
+						.accessibility_label("ツール呼び出し・結果")
+						.child(panel),
+				),
+		)
+		.into_element()
+}
+
+/// One message of the conversation thread. User and assistant messages and
+/// summaries stay visible; tool calls and results are grouped into collapsed
+/// accordions by the thread renderer.
+fn render_message(ctrl: &Controller, index: usize, message: ProviderMessage) -> AnyElement {
+	match message {
+		ProviderMessage::User {
+			content,
+			attachments,
+		} => {
+			let copy = copy_message_button(ctrl, index, "ユーザーメッセージをコピー");
+			let mut bubble = view()
+				.test_id(&format!("chat-message-{index}"))
+				.max_w(px(560.0))
+				.flex_col()
+				.gap_1()
+				.rounded_lg()
+				.px_4()
+				.py_3()
+				.bg(move || theme().secondary)
+				.child(
+					text(content)
+						.text_size(px(14.0))
+						.text_color(move || theme().secondary_foreground),
+				);
+			for attachment in attachments {
+				bubble = bubble.child(
+					view()
+						.test_id("message-attachment")
+						.flex_row()
+						.items_center()
+						.gap_1()
+						.px_2()
+						.py_1()
+						.rounded_md()
+						.bg(move || theme().muted)
+						.child(
+							icon(Tabler::At)
+								.size(px(12.0))
+								.text_color(move || theme().muted_foreground),
+						)
+						.child(
+							text(attachment.label)
+								.text_size(px(12.0))
+								.text_color(move || theme().muted_foreground),
+						),
+				);
+			}
 			view()
 				.w_full()
-				.flex_row()
-				.items_center()
-				.gap_2()
-				.rounded_md()
-				.p_3()
-				.bg(move || theme().muted)
-				.text_color(move || theme().muted_foreground)
-				.child(icon(glyph).size(px(14.0)))
-				.child(text(format!("ツール結果: {}", truncate(&content, 400))).text_size(px(12.0)))
+				.flex_col()
+				.items_end()
+				.gap_1()
+				.child(bubble)
+				.child(view().w_full().flex_row().justify_end().child(copy))
 				.into_element()
 		}
+		ProviderMessage::Assistant { content, .. } => {
+			if content.is_empty() {
+				return view()
+					.w_full()
+					.child(icon_label(
+						Tabler::Loader2,
+						"応答を待っています…",
+						move || theme().muted_foreground,
+					))
+					.into_element();
+			}
+			render_assistant_response(ctrl, index, content)
+		}
+		ProviderMessage::Tool { .. } => view().into_element(),
+		ProviderMessage::Summary { content } => view()
+			.w_full()
+			.flex_col()
+			.gap_2()
+			.rounded_md()
+			.border_1()
+			.border_color(move || theme().border)
+			.bg(move || theme().muted)
+			.p_3()
+			.child(icon_label(Tabler::Fold, "会話の要約", move || {
+				theme().muted_foreground
+			}))
+			.child(
+				view().w_full().child(
+					text_view()
+						.markdown(content)
+						.options(MarkdownOptions::default())
+						.w_full(),
+				),
+			)
+			.into_element(),
 	}
 }

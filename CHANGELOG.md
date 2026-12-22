@@ -1,0 +1,16 @@
+# 26.alpha-3
+
+- Enhance: サブエージェントを呼び出して管理する `subagent` ツール（読み取り専用・バックグラウンド実行）を追加
+- Enhance: MCP 設定にブラウザ操作（Browser-Use）MCP テンプレート（Playwright / Chrome Devtools / Firefox MCP）を追加し、一覧に「ブラウザ操作」カテゴリを追加
+- Enhance: チャット入力欄の `@` メンションでワークスペースのファイル（`@/README.md`）やスキル（`@skill-name`）をコンテキストに追加できるように
+- Enhance: チャットのコピーボタンで画面上部に数秒だけの「コピーしました」通知を表示するように
+- Docs: コミットハッシュ`a00755d8a13dcda280fd3852cedaf151b2a82472`からMITに変更
+- Enhance: ユーザー/AI メッセージは折りたたまず表示し、エージェントのツール呼び出しと結果をまとめて折りたたむように
+- Feat: 検索MCPのテンプレートを追加
+- Feat: チャットコマンド
+- Feat: `search_files`ツールを追加
+- Enhance: MCP Clientを追加しました
+- Enhance: 設定からスキルを管理できるようにしました
+- Enhance: 高頻度でメンテされている`genai`crateを採用し、多数のプロバイダーに対応しました
+- Feat: テーマ変更ができるようになりました
+- Feat: 圧縮機能を追加

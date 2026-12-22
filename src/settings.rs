@@ -1,6 +1,7 @@
 //! App-wide settings saved in `data_dir/settings.json`. Nothing here
 //! depends on NSH.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -15,14 +16,226 @@ pub struct ModelChoice {
 	pub model: String,
 }
 
+/// Which appearance the app uses: the system's or a fixed one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ThemeMode {
+	/// Follow the operating system's light/dark setting.
+	#[default]
+	System,
+	/// Always light.
+	Light,
+	/// Always dark.
+	Dark,
+}
+
+impl ThemeMode {
+	/// Every choice, in selector order.
+	pub const ALL: &'static [ThemeMode] = &[ThemeMode::System, ThemeMode::Light, ThemeMode::Dark];
+
+	/// The label shown in the settings dropdown.
+	pub fn label(self) -> &'static str {
+		match self {
+			ThemeMode::System => "システム",
+			ThemeMode::Light => "ライト",
+			ThemeMode::Dark => "ダーク",
+		}
+	}
+
+	/// Stable value used in the selector's item list.
+	pub fn key(self) -> &'static str {
+		match self {
+			ThemeMode::System => "system",
+			ThemeMode::Light => "light",
+			ThemeMode::Dark => "dark",
+		}
+	}
+
+	/// Parses a selector value.
+	pub fn from_key(key: &str) -> Option<Self> {
+		Self::ALL.iter().copied().find(|mode| mode.key() == key)
+	}
+}
+
+/// Which key sends a chat message (Shift+Enter always inserts a newline).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SendKey {
+	/// Enter sends; Shift+Enter inserts a newline.
+	#[default]
+	Enter,
+	/// Ctrl+Enter sends; Enter and Shift+Enter insert a newline.
+	CtrlEnter,
+}
+
+impl SendKey {
+	/// Every choice, in selector order.
+	pub const ALL: &'static [SendKey] = &[SendKey::Enter, SendKey::CtrlEnter];
+
+	/// The label shown in the settings dropdown.
+	pub fn label(self) -> &'static str {
+		match self {
+			SendKey::Enter => "Enterで送信（デフォルト）",
+			SendKey::CtrlEnter => "Enter+Ctrlで送信",
+		}
+	}
+
+	/// Stable value used in the selector's item list.
+	pub fn key(self) -> &'static str {
+		match self {
+			SendKey::Enter => "enter",
+			SendKey::CtrlEnter => "ctrl-enter",
+		}
+	}
+
+	/// Parses a selector value.
+	pub fn from_key(key: &str) -> Option<Self> {
+		Self::ALL.iter().copied().find(|send_key| send_key.key() == key)
+	}
+
+	/// Whether this key choice works in a terminal UI. A terminal cannot
+	/// reliably tell Ctrl+Enter from other control/Enter sequences, so only
+	/// Enter-to-send is available there.
+	pub fn available_in_terminal(self) -> bool {
+		matches!(self, SendKey::Enter)
+	}
+
+	/// The send key in effect: the terminal (TUI) idiom always sends with
+	/// Enter, falling back from a stored Ctrl+Enter preference.
+	pub fn effective(self, terminal: bool) -> Self {
+		if terminal { SendKey::Enter } else { self }
+	}
+}
+
+/// How the app connects to one MCP server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case")]
+pub enum McpTransport {
+	/// Spawn a local command and talk MCP over stdin/stdout.
+	Stdio {
+		command: String,
+		#[serde(default)]
+		args: Vec<String>,
+		/// Extra environment variables passed to the child process.
+		#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+		env: BTreeMap<String, String>,
+	},
+	/// Connect to a Streamable HTTP MCP endpoint.
+	Http {
+		url: String,
+		/// Extra HTTP headers sent with every request.
+		#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+		headers: BTreeMap<String, String>,
+	},
+}
+
+/// Internal purpose tag persisted as the `for` field (e.g. `"search"` for
+/// search MCP template servers, `"browseruse"` for browser automation ones).
+pub const MCP_PURPOSE_SEARCH: &str = "search";
+/// Purpose tag for servers added from the browser automation templates.
+pub const MCP_PURPOSE_BROWSERUSE: &str = "browseruse";
+
+/// One configured MCP server in `settings.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpServerConfig {
+	/// Unique display name, also used in the exposed tool prefix.
+	pub name: String,
+	/// Whether the app connects to this server and offers its tools.
+	#[serde(default = "default_enabled")]
+	pub enabled: bool,
+	/// Internal purpose tag, saved as JSON `"for"` (e.g. `"search"`). `None`
+	/// for ordinary MCP servers added without a template.
+	#[serde(rename = "for", default, skip_serializing_if = "Option::is_none")]
+	pub purpose: Option<String>,
+	/// Transport configuration.
+	pub transport: McpTransport,
+}
+
+fn default_enabled() -> bool {
+	true
+}
+
+impl McpServerConfig {
+	/// A stdio server using `command` and `args`.
+	#[cfg(test)]
+	pub fn stdio(name: &str, command: &str, args: Vec<String>) -> Self {
+		Self {
+			name: name.trim().to_string(),
+			enabled: true,
+			purpose: None,
+			transport: McpTransport::Stdio {
+				command: command.trim().to_string(),
+				args,
+				env: BTreeMap::new(),
+			},
+		}
+	}
+
+	/// A Streamable HTTP server at `url`.
+	#[cfg(test)]
+	pub fn http(name: &str, url: &str) -> Self {
+		Self {
+			name: name.trim().to_string(),
+			enabled: true,
+			purpose: None,
+			transport: McpTransport::Http {
+				url: url.trim().to_string(),
+				headers: BTreeMap::new(),
+			},
+		}
+	}
+}
+
 /// Settings editable in the settings dialog.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
 	/// `None`: titles are derived from the first user message (no model).
 	pub title_model: Option<ModelChoice>,
 	/// `None`: the Auto approval policy falls back to manual approval.
 	pub judge_model: Option<ModelChoice>,
+	/// Automatically summarize older conversation messages when estimated
+	/// context usage reaches [`crate::context::AUTO_COMPACT_PERCENT`].
+	pub auto_compact: bool,
+	/// Context window limit in tokens used for the usage percentage and the
+	/// automatic compression threshold (default
+	/// [`crate::context::DEFAULT_CONTEXT_LIMIT_TOKENS`]).
+	pub context_limit_tokens: usize,
+	/// Which key sends a chat message.
+	pub send_key: SendKey,
+	/// System, light or dark appearance.
+	pub theme_mode: ThemeMode,
+	/// API key overrides per provider key (genai `AdapterKind` lowercase).
+	/// Missing or empty falls back to the adapter's environment variable.
+	pub provider_api_keys: BTreeMap<String, String>,
+	/// Explicit provider on/off overrides per provider key. Missing means the
+	/// provider is enabled when an API key is available (or the user typed an
+	/// override key).
+	pub provider_enabled: BTreeMap<String, bool>,
+	/// Skill names turned off in the skills settings tab. Disabled skills are
+	/// omitted from the skill catalog and `read_skill`.
+	pub disabled_skills: Vec<String>,
+	/// Configured external MCP servers (stdio commands and Streamable HTTP
+	/// endpoints). Disabled servers are neither connected nor offered to the
+	/// model.
+	pub mcp_servers: Vec<McpServerConfig>,
+}
+
+impl Default for AppSettings {
+	fn default() -> Self {
+		Self {
+			title_model: None,
+			judge_model: None,
+			auto_compact: true,
+			context_limit_tokens: crate::context::DEFAULT_CONTEXT_LIMIT_TOKENS,
+			send_key: SendKey::Enter,
+			theme_mode: ThemeMode::System,
+			provider_api_keys: BTreeMap::new(),
+			provider_enabled: BTreeMap::new(),
+			disabled_skills: Vec::new(),
+			mcp_servers: Vec::new(),
+		}
+	}
 }
 
 fn normalize(selection: Option<ModelChoice>) -> Option<ModelChoice> {
@@ -39,6 +252,125 @@ fn normalize(selection: Option<ModelChoice>) -> Option<ModelChoice> {
 	}
 }
 
+fn normalize_api_keys(keys: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+	keys.iter()
+		.filter_map(|(provider, key)| {
+			let provider = provider.trim().to_ascii_lowercase();
+			let key = key.trim().to_string();
+			if provider.is_empty() || key.is_empty() {
+				None
+			} else {
+				Some((provider, key))
+			}
+		})
+		.collect()
+}
+
+fn normalize_enabled(enabled: &BTreeMap<String, bool>) -> BTreeMap<String, bool> {
+	enabled
+		.iter()
+		.filter_map(|(provider, enabled)| {
+			let provider = provider.trim().to_ascii_lowercase();
+			(!provider.is_empty()).then_some((provider, *enabled))
+		})
+		.collect()
+}
+
+fn normalize_disabled_skills(skills: &[String]) -> Vec<String> {
+	let mut normalized: Vec<String> = skills
+		.iter()
+		.map(|skill| skill.trim().to_string())
+		.filter(|skill| !skill.is_empty())
+		.collect();
+	normalized.sort();
+	normalized.dedup();
+	normalized
+}
+
+fn normalize_context_limit(limit: usize) -> usize {
+	if limit == 0 {
+		crate::context::DEFAULT_CONTEXT_LIMIT_TOKENS
+	} else {
+		limit
+	}
+}
+
+fn normalize_mcp_purpose(purpose: Option<&str>) -> Option<String> {
+	let purpose = purpose?.trim();
+	if purpose.is_empty() {
+		None
+	} else {
+		Some(purpose.to_ascii_lowercase())
+	}
+}
+
+fn normalize_mcp_map(values: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+	values
+		.iter()
+		.filter_map(|(key, value)| {
+			let key = key.trim();
+			if key.is_empty() {
+				None
+			} else {
+				Some((key.to_string(), value.trim().to_string()))
+			}
+		})
+		.collect()
+}
+
+fn normalize_mcp_servers(servers: &[McpServerConfig]) -> Vec<McpServerConfig> {
+	let mut normalized: Vec<McpServerConfig> = Vec::new();
+	for server in servers {
+		let name = server.name.trim();
+		if name.is_empty()
+			|| normalized
+				.iter()
+				.any(|existing| existing.name.eq_ignore_ascii_case(name))
+		{
+			continue;
+		}
+		let transport = match &server.transport {
+			McpTransport::Stdio {
+				command,
+				args,
+				env,
+			} => {
+				let command = command.trim();
+				if command.is_empty() {
+					continue;
+				}
+				let args: Vec<String> = args
+					.iter()
+					.map(|arg| arg.trim().to_string())
+					.filter(|arg| !arg.is_empty())
+					.collect();
+				McpTransport::Stdio {
+					command: command.to_string(),
+					args,
+					env: normalize_mcp_map(env),
+				}
+			}
+			McpTransport::Http { url, headers } => {
+				let url = url.trim();
+				if url.is_empty() {
+					continue;
+				}
+				McpTransport::Http {
+					url: url.to_string(),
+					headers: normalize_mcp_map(headers),
+				}
+			}
+		};
+		normalized.push(McpServerConfig {
+			name: name.to_string(),
+			enabled: server.enabled,
+			purpose: normalize_mcp_purpose(server.purpose.as_deref()),
+			transport,
+		});
+	}
+	normalized
+}
+
 /// The settings file under `data_dir`.
 pub fn path(data_dir: &Path) -> PathBuf {
 	data_dir.join(FILE_NAME)
@@ -53,6 +385,11 @@ pub fn load(data_dir: &Path) -> AppSettings {
 		.unwrap_or_default();
 	settings.title_model = normalize(settings.title_model);
 	settings.judge_model = normalize(settings.judge_model);
+	settings.context_limit_tokens = normalize_context_limit(settings.context_limit_tokens);
+	settings.provider_api_keys = normalize_api_keys(&settings.provider_api_keys);
+	settings.provider_enabled = normalize_enabled(&settings.provider_enabled);
+	settings.disabled_skills = normalize_disabled_skills(&settings.disabled_skills);
+	settings.mcp_servers = normalize_mcp_servers(&settings.mcp_servers);
 	settings
 }
 
@@ -63,6 +400,14 @@ pub fn save(data_dir: &Path, settings: &AppSettings) -> Result<(), String> {
 	let settings = AppSettings {
 		title_model: normalize(settings.title_model.clone()),
 		judge_model: normalize(settings.judge_model.clone()),
+		auto_compact: settings.auto_compact,
+		context_limit_tokens: normalize_context_limit(settings.context_limit_tokens),
+		send_key: settings.send_key,
+		theme_mode: settings.theme_mode,
+		provider_api_keys: normalize_api_keys(&settings.provider_api_keys),
+		provider_enabled: normalize_enabled(&settings.provider_enabled),
+		disabled_skills: normalize_disabled_skills(&settings.disabled_skills),
+		mcp_servers: normalize_mcp_servers(&settings.mcp_servers),
 	};
 	let json = serde_json::to_string_pretty(&settings)
 		.map_err(|error| format!("設定を保存できません: {error}"))?;
@@ -89,6 +434,11 @@ mod tests {
 		let dir = temp_dir("roundtrip");
 		assert_eq!(load(&dir), AppSettings::default());
 
+		let mut api_keys = BTreeMap::new();
+		api_keys.insert(" OpenAI ".into(), " sk-test ".into());
+		api_keys.insert("empty".into(), "   ".into());
+		let mut provider_enabled = BTreeMap::new();
+		provider_enabled.insert("Groq".into(), false);
 		let settings = AppSettings {
 			title_model: Some(ModelChoice {
 				provider: " Local ".into(),
@@ -98,9 +448,66 @@ mod tests {
 				provider: " Judge ".into(),
 				model: " mini-judge ".into(),
 			}),
+			auto_compact: false,
+			context_limit_tokens: 256_000,
+			send_key: SendKey::CtrlEnter,
+			theme_mode: ThemeMode::Dark,
+			provider_api_keys: api_keys,
+			provider_enabled,
+			disabled_skills: vec![
+				" hide-skill ".into(),
+				"alpha".into(),
+				"alpha".into(),
+				"".into(),
+			],
+			mcp_servers: vec![
+				McpServerConfig {
+					name: " files ".into(),
+					enabled: true,
+					purpose: Some(" Search ".into()),
+					transport: McpTransport::Stdio {
+						command: " npx ".into(),
+						args: vec![" -y ".into(), "".into()],
+						env: BTreeMap::from([
+							(" API_KEY ".into(), " secret ".into()),
+							("   ".into(), "ignored".into()),
+						]),
+					},
+				},
+				McpServerConfig {
+					name: "remote".into(),
+					enabled: true,
+					purpose: Some("   ".into()),
+					transport: McpTransport::Http {
+						url: " https://example.test/mcp ".into(),
+						headers: BTreeMap::from([(
+							" Authorization ".into(),
+							" Bearer token ".into(),
+						)]),
+					},
+				},
+				McpServerConfig {
+					name: "FILES".into(),
+					enabled: false,
+					purpose: Some("search".into()),
+					transport: McpTransport::Http {
+						url: "https://duplicate.test".into(),
+						headers: BTreeMap::new(),
+					},
+				},
+				McpServerConfig::stdio("", "npx", Vec::new()),
+				McpServerConfig::stdio("empty-command", "   ", Vec::new()),
+			],
 		};
 		save(&dir, &settings).unwrap();
 		assert!(path(&dir).ends_with("settings.json"));
+		let raw = std::fs::read_to_string(path(&dir)).unwrap();
+		assert!(raw.contains("\"for\": \"search\""), "{raw}");
+		assert!(!raw.contains("\"purpose\""), "{raw}");
+		let mut expected_api_keys = BTreeMap::new();
+		expected_api_keys.insert("openai".to_string(), "sk-test".to_string());
+		let mut expected_provider_enabled = BTreeMap::new();
+		expected_provider_enabled.insert("groq".to_string(), false);
 		assert_eq!(
 			load(&dir),
 			AppSettings {
@@ -112,8 +519,101 @@ mod tests {
 					provider: "Judge".into(),
 					model: "mini-judge".into(),
 				}),
+				auto_compact: false,
+				context_limit_tokens: 256_000,
+				send_key: SendKey::CtrlEnter,
+				theme_mode: ThemeMode::Dark,
+				provider_api_keys: expected_api_keys,
+				provider_enabled: expected_provider_enabled,
+				disabled_skills: vec!["alpha".into(), "hide-skill".into()],
+				mcp_servers: vec![
+					McpServerConfig {
+						name: "files".into(),
+						enabled: true,
+						purpose: Some("search".into()),
+						transport: McpTransport::Stdio {
+							command: "npx".into(),
+							args: vec!["-y".into()],
+							env: BTreeMap::from([("API_KEY".into(), "secret".into())]),
+						},
+					},
+					McpServerConfig {
+						name: "remote".into(),
+						enabled: true,
+						purpose: None,
+						transport: McpTransport::Http {
+							url: "https://example.test/mcp".into(),
+							headers: BTreeMap::from([(
+								"Authorization".into(),
+								"Bearer token".into(),
+							)]),
+						},
+					},
+				],
 			}
 		);
+
+		// Older files without `auto_compact`/`send_key`/`theme_mode`/provider
+		// maps default to on, Enter-to-send, system appearance and empty maps.
+		std::fs::write(
+			path(&dir),
+			r#"{"title_model":{"provider":"p","model":"m"}}"#,
+		)
+		.unwrap();
+		let loaded = load(&dir);
+		assert_eq!(loaded.title_model, Some(ModelChoice {
+			provider: "p".into(),
+			model: "m".into(),
+		}));
+		assert!(loaded.auto_compact);
+		assert_eq!(
+			loaded.context_limit_tokens,
+			crate::context::DEFAULT_CONTEXT_LIMIT_TOKENS
+		);
+		assert_eq!(loaded.send_key, SendKey::Enter);
+		assert_eq!(loaded.theme_mode, ThemeMode::System);
+		assert!(loaded.provider_api_keys.is_empty());
+		assert!(loaded.provider_enabled.is_empty());
+		assert!(loaded.disabled_skills.is_empty());
+		assert!(loaded.mcp_servers.is_empty());
+
+		assert_eq!(ThemeMode::default(), ThemeMode::System);
+		assert_eq!(ThemeMode::ALL.len(), 3);
+		for mode in ThemeMode::ALL {
+			assert_eq!(ThemeMode::from_key(mode.key()), Some(*mode));
+		}
+		assert_eq!(ThemeMode::from_key("unknown"), None);
+		assert_eq!(
+			serde_json::to_string(&ThemeMode::Light).unwrap(),
+			"\"light\""
+		);
+		assert_eq!(
+			serde_json::from_str::<ThemeMode>("\"dark\"").unwrap(),
+			ThemeMode::Dark
+		);
+
+		assert_eq!(SendKey::default(), SendKey::Enter);
+		assert_eq!(SendKey::ALL.len(), 2);
+		for key in SendKey::ALL {
+			assert_eq!(SendKey::from_key(key.key()), Some(*key));
+		}
+		assert_eq!(SendKey::from_key("unknown"), None);
+		assert_eq!(
+			serde_json::from_str::<SendKey>("\"ctrl-enter\"").unwrap(),
+			SendKey::CtrlEnter
+		);
+		assert_eq!(
+			serde_json::to_string(&SendKey::CtrlEnter).unwrap(),
+			"\"ctrl-enter\""
+		);
+
+		// The TUI cannot reliably distinguish Ctrl+Enter, so it always sends
+		// with Enter and disables the Ctrl+Enter option.
+		assert!(SendKey::Enter.available_in_terminal());
+		assert!(!SendKey::CtrlEnter.available_in_terminal());
+		assert_eq!(SendKey::CtrlEnter.effective(true), SendKey::Enter);
+		assert_eq!(SendKey::CtrlEnter.effective(false), SendKey::CtrlEnter);
+		assert_eq!(SendKey::Enter.effective(false), SendKey::Enter);
 
 		std::fs::write(path(&dir), "not json").unwrap();
 		assert_eq!(load(&dir), AppSettings::default());
@@ -123,6 +623,48 @@ mod tests {
 		)
 		.unwrap();
 		assert_eq!(load(&dir), AppSettings::default());
+		// A zero context limit falls back to the default.
+		std::fs::write(path(&dir), r#"{"context_limit_tokens":0}"#).unwrap();
+		assert_eq!(
+			load(&dir).context_limit_tokens,
+			crate::context::DEFAULT_CONTEXT_LIMIT_TOKENS
+		);
+		let _ = std::fs::remove_dir_all(&dir);
+	}
+
+	#[test]
+	fn legacy_mcp_transports_default_to_empty_env_and_headers() {
+		let dir = temp_dir("mcp-legacy");
+		std::fs::create_dir_all(&dir).unwrap();
+		std::fs::write(
+			path(&dir),
+			r#"{
+				"mcp_servers": [
+					{"name": "s", "transport": {"type": "stdio", "command": "npx", "args": ["-y"]}},
+					{"name": "h", "transport": {"type": "http", "url": "https://example.test/mcp"}}
+				]
+			}"#,
+		)
+		.unwrap();
+		let loaded = load(&dir);
+		assert_eq!(loaded.mcp_servers.len(), 2);
+		assert_eq!(
+			loaded.mcp_servers[0].transport,
+			McpTransport::Stdio {
+				command: "npx".into(),
+				args: vec!["-y".into()],
+				env: BTreeMap::new(),
+			}
+		);
+		assert_eq!(loaded.mcp_servers[0].purpose, None);
+		assert_eq!(loaded.mcp_servers[1].purpose, None);
+		assert!(
+			matches!(&loaded.mcp_servers[1].transport, McpTransport::Http { url, headers } if url == "https://example.test/mcp" && headers.is_empty())
+		);
+		assert_eq!(
+			McpServerConfig::http("h", " https://example.test/mcp ").transport,
+			loaded.mcp_servers[1].transport
+		);
 		let _ = std::fs::remove_dir_all(&dir);
 	}
 }

@@ -4,24 +4,26 @@
 
 エージェントによるファイル変更・コマンド実行は必ず **提案 → 承認 → 適用** の順を踏む。
 
-1. エージェントの変更系ツール（`write_file` / `replace_in_file` / `run_command`）は直接実行しない
+1. エージェントの変更系ツール（`write_file` / `replace_in_file` / `run_command`）と MCP ツール（`mcp__<server>__<tool>`）は直接実行しない
 2. ハーネスが `ChangeProposal { id, call_id, kind, status }` を作り、UI のレビューペインに表示する
    - `ProposalKind::File { path, before, after }` は差分（`DiffView`）で表示
    - `ProposalKind::Command { command }` は実行するコマンド行を表示
-3. ユーザーが「承認して適用」（コマンドは「承認して実行」）を押したときだけ実行する
+   - `ProposalKind::McpCall { server, tool, arguments }` は MCP サーバー名・ツール名・整形した引数 JSON を表示（全 MCP ツールが対象で、`readOnlyHint` などを根拠に自動実行しない）
+3. ユーザーが「承認して適用」（コマンド・MCP は「承認して実行」）を押したときだけ実行する
    - ファイル: `Workspace::apply` が書き込む（`before` とディスク内容の一致を確認し、競合なら `Failed`）
    - コマンド: `Workspace::run_command` がバックグラウンドスレッドで実行する（`cmd /C`、タイムアウト 120 秒、出力は上限付きでモデルに返す）。実行中は `ProposalStatus::Running`
+   - MCP: `McpManager::call_tool` が接続済み rmcp クライアントの `call_tool` を実行する（タイムアウト 120 秒、結果は 20,000 文字上限）。実行中は `ProposalStatus::Running`、成功で `Applied`、失敗で `Failed`（[mcp.md](mcp.md)）
 4. 「拒否」した場合は何も書き込まず/実行せず、その結果をツール結果としてモデルに返す
-5. `read_file` / `list_files` のような読み取り専用ツールは自動実行してよい
+5. `read_file` / `list_files` / `search_files` のような読み取り専用ツールは自動実行してよい
 6. すべての提案が決着し、実行中のコマンドがなくなったら次のターンを自動で開始する。`停止` は保留中の提案を拒否扱いにしてツール結果を返す（実行中のコマンドは完了を待つ）
 
 この不変条件を崩す変更をしないこと。新しい変更系ツールを追加する場合も同じパイプラインを通す。
 
 設定の「システムプロンプト」タブでユーザーが追加・オン/オフするセグメントはモデルへの指示文を増減するだけで、承認フロー自体はこのハーネスのコードが強制する（セグメントの設定によって承認を省略できるようにはならない）。
 
-**Action / Chat モード**: Action モードではツールカタログ（`list_files` / `read_file` / `read_skill` / `write_file` / `replace_in_file` / `run_command`）がモデルに渡され、変更系ツールは上記の承認フローに従う。Chat モードではツール定義・`tools` / `tool_choice`・スキルカタログを送らず、ツール用のデフォルトプロンプトセグメントも使わない。万一 Chat モードでプロバイダがツール呼び出しを返しても、ハーネスは実行せず「Chat モードではツールを利用できません。」エラーでターンを止める。Chat モードでも承認フローのコード上の強制は維持される。
+**Action / Chat モード**: Action モードではツールカタログ（`list_files` / `search_files` / `read_file` / `read_skill` / `subagent` / `write_file` / `replace_in_file` / `run_command` + 接続済み MCP サーバーの `mcp__<server>__<tool>`）がモデルに渡され、変更系ツールと MCP ツールは上記の承認フローに従う。Chat モードではツール定義・`tools` / `tool_choice`・スキルカタログ・MCP ツールを送らず、ツール用のデフォルトプロンプトセグメントも使わない。万一 Chat モードでプロバイダがツール呼び出しを返しても、ハーネスは実行せず「Chat モードではツールを利用できません。」エラーでターンを止める。Chat モードでも承認フローのコード上の強制は維持される。サブエージェントは Action モードのモデルから `subagent` ツールで起動し、常に読み取り専用ツール（`ToolScope::ReadOnly`）だけが渡される。
 
-**承認ポリシー（Action モード）**: `SessionData::approval_policy` で `Manual`（手動承認、既定）・`Auto`（自動判断）・`FullAccess`（フルアクセス）を切り替える。どのポリシーでも変更系ツールは必ず `ChangeProposal` を作り、`resolve_proposal` のパイプラインを通して適用・実行する（直接実行はしない）。`Manual` は常にユーザー操作を待つ。`Auto` は設定の承認判定モデル（`settings.json` の `judge_model`）を Chat モード（ツールなし）で呼び、リスクを `low` / `medium` / `high` で分類する。`low` のみ `resolve_proposal(id, true)` で自動承認し、`medium` / `high`・判定モデル未設定・API エラー・解析不能・結果到着時に別セッション表示中・提案が既に処理済みの場合は自動承認せず `Pending` のまま手動確認に残す。`FullAccess` は全提案を `resolve_proposal(id, true)` で即時承認する（ファイルは即時適用、コマンドは非同期実行され、履歴は残る）。Chat モードではツール自体を渡さないため承認ポリシーは作用しない。
+**承認ポリシー（Action モード）**: `SessionData::approval_policy` で `Manual`（手動承認、既定）・`Auto`（自動判断）・`FullAccess`（フルアクセス）を切り替える。どのポリシーでも変更系ツール・MCP ツールは必ず `ChangeProposal` を作り、`resolve_proposal` のパイプラインを通して適用・実行する（直接実行はしない）。`Manual` は常にユーザー操作を待つ。`Auto` は設定の承認判定モデル（`settings.json` の `judge_model`）を Chat モード（ツールなし）で呼び、リスクを `low` / `medium` / `high` で分類する（MCP はサーバー名・ツール名・引数 JSON を含める）。`low` のみ `resolve_proposal(id, true)` で自動承認し、`medium` / `high`・判定モデル未設定・API エラー・解析不能・結果到着時に別セッション表示中・提案が既に処理済みの場合は自動承認せず `Pending` のまま手動確認に残す。`FullAccess` は全提案を `resolve_proposal(id, true)` で即時承認する（ファイルは即時適用、コマンドと MCP は非同期実行される。提案の状態はセッションに保存するが、レビューペインに決定済み提案の履歴一覧は表示しない）。Chat モードではツール自体を渡さないため承認ポリシーは作用しない。
 
 `ProposalStatus` は `Pending` / `Running` / `Applied` / `Rejected` / `Failed(String)`。
 
@@ -30,13 +32,25 @@
 | ツール | 引数 | 扱い |
 |---|---|---|
 | `list_files` | `path?` | 自動実行。`.git` / `target` / `.nsh` / `node_modules` は除外、最大 200 件 |
+| `search_files` | `pattern`, `path?`, `include?` | 自動実行。`pattern` は行に対する正規表現（Rust regex）。`path` がファイルならその1ファイル、フォルダなら再帰的に複数ファイル、省略時はワークスペース全体を検索する。`.git` / `target` / `.nsh` / `node_modules`・シンボリックリンク・バイナリ（NUL を含む）・1MiB 超のファイルは除外し、`include` はワークスペース相対パス（`/` 区切り）への正規表現フィルタ。結果は `path:line: text` 形式（1行 300 文字上限）で最大 200 件、打ち切り時は末尾に注記、一致なしは `(一致する行はありません)`、パスは `Workspace::resolve` で検証 |
 | `read_file` | `path` | 自動実行（20,000 文字で切り詰め） |
 | `read_skill` | `name`, `path?` | 自動実行。スキルカタログの `name` の `SKILL.md`（既定）または同梱ファイル（`path` はスキルフォルダ相対）を読む。フォルダ外への `..`・絶対パス・シンボリックリンク逸脱は拒否、20,000 文字で切り詰め |
+| `subagent` | `action` (`run` / `status` / `wait` / `cancel` / `list`), `prompt?`, `name?`, `id?` | 自動実行（読み取り専用のサブエージェント管理）。`run` は現在のモデル・API キー・プロンプト設定でバックグラウンドのサブエージェントを開始し、`sub-1`, `sub-2`, ... の id を返す。サブエージェントは**読み取り専用ツール（`list_files` / `search_files` / `read_file` / `read_skill`）だけ**を使える（`ToolScope::ReadOnly`、変更系ツール・MCP ツールは渡さない）。`status` は id 指定で詳細、省略で一覧、`wait` は実行中なら完了を待って結果を返し（`pending_subagent_waits` に登録してサブエージェント完了時に `Tool` メッセージで答え、ターンを続ける）、`cancel` は停止要求、`list` は一覧。1サブエージェントは最大 12 ステップ・300 秒・結果 20,000 文字上限で、結果は `Sub-agent <id> completed:\n...` / `failed: ...` / `was cancelled.` の形式で返る |
 | `write_file` | `path`, `content` | 提案を作成（要承認） |
 | `replace_in_file` | `path`, `old_text`, `new_text` | 提案を作成（要承認）。`old_text` は一意に一致すること |
 | `run_command` | `command` | 提案を作成（要承認）。ワークスペースルートで `cmd /C`（非 Windows は `sh -c`）、120 秒タイムアウト、stdout/stderr は各 8,000 文字で切り詰め |
+| `mcp__<server>__<tool>` | MCP ツールの `inputSchema` に従う引数 | 提案を作成（要承認）。承認後に接続中の rmcp クライアントで `call_tool`、120 秒タイムアウト、結果は 20,000 文字上限。接続済み・有効なサーバーのツールだけ Action モードで公開する |
 
-ツール定義は `agent::openai::tool_specs()` に集約している。新しいツールを追加したら `tool_specs()`、`Controller::handle_tool_calls`、`src/ui/widgets.rs` の `tool_icon` を更新する。
+ツール定義は `agent::tools::tool_specs()`（組み込み8ツール）と `agent::tools::mcp_tool_specs()`（接続済み MCP ツール）に集約している。新しいツールを追加したら `tool_specs()` / `mcp_tool_specs()`、`Controller::handle_tool_calls`、`src/ui/widgets.rs` の `tool_icon` を更新する。読み取り専用の組み込みツール（`list_files` / `search_files` / `read_file` / `read_skill`）は `agent::tools::is_read_only_tool` / `run_read_only_tool` に集約し、メインの `handle_tool_calls` とサブエージェントの両方が同じ実装を使う。MCP ツールの公開名・接続管理・結果整形は `src/agent/mcp.rs`（[mcp.md](mcp.md) 参照）。
+
+### サブエージェント（`subagent` ツール）
+
+- 実体は `src/subagent.rs` の `SubagentManager`（NSH 非依存）。`Controller` が `subagent_manager: SubagentManager` と `subagents: Signal<Vec<SubagentInfo>>`（レビューペインの `subagent-list` に表示）、`pending_subagent_waits: Rc<RefCell<Vec<SubagentWait>>>`（`action=wait` の待機）を持つ
+- `Controller::build_provider(ToolScope)` が `ToolScope::All`（通常ターン）と `ToolScope::ReadOnly`（サブエージェント）を作り分ける。`ProviderConfig::scope()` は Chat モードでは常に `ToolScope::None` を返し、`agent::genai_provider::tool_definitions(scope, mcp_tools)` が `ToolScope::ReadOnly` では読み取り専用ツール4つだけを公開する（MCP ツールは `ToolScope::All` のみ）
+- サブエージェントの実行は `SubagentManager::start` が別スレッドで行い、`run_subagent` が最大 `MAX_STEPS`（12）ターンまで `AgentProvider::stream_turn` を回す。読み取り専用ツールは `agent::run_read_only_tool` で実行し、それ以外のツール呼び出しにはエラー文字列を返す（実行しない）
+- 完了すると `SubagentEvent::Finished` を送り、`Controller::start_subagent_events` の受信タスクが `refresh_subagents()` と `answer_finished_subagent_waits()` を呼ぶ。`answer_finished_subagent_waits` は待機中の `subagent` 呼び出しに `Tool` メッセージを追加して `maybe_continue_turn()` する（`maybe_continue_turn` は `has_pending_subagent_waits()` が真の間は次ターンを開始しない）
+- `Controller::stop` / `cancel_active`（セッション切替・ワークスペースを開く・新しい会話など）は `subagent_manager.cancel_all()` で実行中のサブエージェントを止め、`pending_subagent_waits` の呼び出しにはキャンセル結果を `Tool` メッセージとして追加する（会話の整合性を保つため）
+- レビューペインの `subagent_section` はサブエージェントがあるときだけ `subagent-list` を表示し、各行 `subagent-{id}` に名前・id・状態（`running` / `completed` / `failed` / `cancelled`）・結果またはプロンプトの抜粋と、実行中の `cancel-subagent-{id}` ボタン（`Controller::cancel_subagent`）を置く
 
 ## スキル（`.agents/skills`）
 
@@ -44,6 +58,8 @@
 - 有効なスキルは frontmatter の `name`（小文字英数字とハイフン、64 文字以内、フォルダ名と一致）と `description` を持つものだけ。同名はワークスペース側を優先する
 - エージェントは読み取り専用ツール `read_skill` で `SKILL.md` や同梱ファイルを読む。`path` はスキルフォルダ内に正規化後も収まることを確認する（ワークスペース外のユーザースキルも読めるが、スキルフォルダ外へは出られない）
 - `read_skill` は読み取り専用なので承認なしで自動実行してよい
+- ユーザーはチャット入力欄の `@skill-name` メンションでスキルをコンテキストに直接添付できる。`Controller::resolve_mentions` が `SkillCatalog::doc_body`（frontmatter を除いた `SKILL.md` 本文、20,000 文字上限）を読み、オフのスキルは添付しない（`@/path` メンションはワークスペースのファイルを `Workspace::read` で読み、パス検証は通常のファイル読み込みと同じ）
+- MCP ツールは読み取り専用と申告されていても自動実行しない（すべて `ProposalKind::McpCall` の承認フローを通す）
 
 ## パス安全性
 
@@ -54,7 +70,8 @@
 - `resolve_proposal(id, approve)` が `Pending` の提案を処理する
   - File: 承認なら `Workspace::open(root).apply(path, before, after)`、失敗は `Failed(error)`。拒否は `Rejected`
   - Command: 拒否なら即 `Rejected`。承認なら `Running` にして別スレッドで実行し、`oneshot` で結果を受けて `Applied`（成功）または `Failed`、出力をツール結果文字列にしてモデルへ返す
-- `finish_decision(id, call_id, status, content)` が提案ステータス更新 + Tool メッセージ追加 + `maybe_continue_turn()` + セッション保存を行う
+  - McpCall: 拒否なら即 `Rejected`（`Rejected by the user. The MCP tool was not run.`）。承認なら `Running` にして別スレッドで `McpManager::call_tool(server, tool, arguments)` を実行し、結果を受けて `Applied`（`MCP tool finished (tool):\n...`）または `Failed`（`MCP tool failed: ...`）にし、結果をツール結果文字列としてモデルへ返す
+- `finish_decision(id, call_id, status, content)` が提案ステータス更新 + Tool メッセージ追加 + `maybe_continue_turn()` + セッション保存を行う（コマンド/MCP の非同期完了は `apply_stored_command_result` で別セッションの保存データにも反映する）
 - `maybe_continue_turn()` は `busy` かつ `Pending` / `Running` の提案が無いときだけ次のプロバイダターンを開始する
-- `停止`（`stop()`）は実行中ワーカーをキャンセルし、`Pending` の提案を `Rejected` にしてキャンセル結果を Tool メッセージとして追加する（会話の整合性を保つため）。`Running` のコマンドがあれば `busy` は true のまま完了を待つ
-- コマンド結果の整形は `command_result`（終了コード / タイムアウト / stdout / stderr の切り詰め）
+- `停止`（`stop()`）は実行中ワーカーをキャンセルし、`Pending` の提案を `Rejected` にしてキャンセル結果を Tool メッセージとして追加する（会話の整合性を保つため。MCP は `Cancelled by the user before approval. The MCP tool was not run.`）。`Running` のコマンド・MCP 呼び出しがあれば `busy` は true のまま完了を待つ
+- コマンド結果の整形は `command_result`（終了コード / タイムアウト / stdout / stderr の切り詰め）、MCP 結果の整形は `agent/mcp.rs` の `format_call_result`（ContentBlock のテキスト化・画像/音声/リソースのプレースホルダ・`is_error` の `Error: ` 付与・20,000 文字切り詰め）

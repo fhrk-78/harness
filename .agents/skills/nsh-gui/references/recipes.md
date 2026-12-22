@@ -59,14 +59,14 @@ button()
 
 ```rust
 button()
-    .test_id("cancel-register-provider")
+    .test_id("cancel-delete-session")
     .px_4()
     .py_2()
     .rounded_md()
     .border_1()
     .border_color(move || theme().border)
     .bg(move || theme().card)
-    .on_press(move || ctrl.cancel())
+    .on_press(move || ctrl.cancel_delete_session())
     .child(icon_label(Tabler::X, "キャンセル", move || {
         theme().foreground
     }))
@@ -79,13 +79,13 @@ button()
 
 ```rust
 button()
-    .test_id("delete-provider")
+    .test_id("confirm-delete-session")
     .px_4()
     .py_2()
     .rounded_md()
     .bg(move || theme().destructive)
-    .on_press(move || ctrl.ask_delete_provider())
-    .child(icon_label(Tabler::Trash, "削除", move || {
+    .on_press(move || ctrl.confirm_delete_session())
+    .child(icon_label(Tabler::Trash, "削除する", move || {
         AdaptiveColor::rgb(0xffffff, 0xffffff)
     }))
 ```
@@ -110,66 +110,28 @@ button()
 
 ### 選択状態を持つボタン（プロバイダ選択・モデル選択・タブ）
 
-「選択中は primary 背景＋primary_foreground、非選択は card 背景＋border＋foreground」。`ctrl.signal.get()` を各クロージャで読むため、クロージャごとに `Controller` を clone する。
+「選択中は primary 背景＋primary_foreground、非選択は card 背景＋border＋foreground」。`ctrl.signal.get()` を各クロージャで読むため、クロージャごとに `Controller` を clone する。genai プロバイダーの例は `src/ui/providers_panel.rs` の `provider_card` を参照（`AdapterKind` をキーにし、`provider_enabled(kind)` と `selected_provider` で背景・文字色を切り替える）。独自プロバイダーの登録 UI は無い。
 
-```rust
-fn provider_button(ctrl: &Controller, name: Option<String>, label: &str, test_id: &str) -> impl IntoElement {
-    let ctrl = ctrl.clone();
-    let selection_for_bg = name.clone();
-    let selection_for_color = name.clone();
-    let glyph = if name.is_some() { Tabler::Api } else { Tabler::Flask };
-    button()
-        .test_id(test_id)
-        .w_full()
-        .px_3()
-        .py_2()
-        .rounded_md()
-        .border_1()
-        .border_color(move || theme().border)
-        .bg(move || {
-            if ctrl.selected_provider.get() == selection_for_bg {
-                theme().primary
-            } else {
-                theme().card
-            }
-        })
-        .on_press({
-            let ctrl = ctrl.clone();
-            move || ctrl.select_provider(name.clone())
-        })
-        .child(icon_label(glyph, label, move || {
-            if ctrl.selected_provider.get() == selection_for_color {
-                theme().primary_foreground
-            } else {
-                theme().foreground
-            }
-        }))
-}
-```
-
-タブボタン（`settings_dialog.rs` の `tab_button`）も同じ考え方で、`ctrl.settings_tab.get() == tab` で背景と文字色を切り替える。`tab` は `Copy` の enum（`SettingsTab`）。
+タブボタン（`settings_dialog.rs` の `tab_item`）は `nsh_base` の `tab()` を使い、`.selected(move || ctrl.settings_tab.get() == tab)` と `.on_press(move |_: &()| ctrl.settings_tab.set(tab))` で選択状態と切替を接続する。`tab` は `Copy` の enum（`SettingsTab`）。背景の primary と文字色の primary_foreground は `Tabs` の `indicator_style` と選択タブの `icon_label` の色クロージャで切り替える。
 
 ## 入力欄
 
+- `searchable(true)` の `Select`・`Combobox` は検索欄の test_id を `search_test_id` で指定できる（例: `chat-model-search`、`title-model-search`）。検索は開くたびに空から始まり、アプリ側の `query` を渡さなければ自動でフィルタされる
+- 自前の絞り込み入力を置くときは、絞り込み対象の一覧と**同じ `dynamic` の中に `input()` を置かない**こと（1文字入力するたびに `dynamic` が再構築されて入力欄が作り直され、フォーカスが外れて1文字しか入らない）。入力欄は外側に固定し、一覧だけを内側の `dynamic` にする
+
 ```rust
-view()
-    .flex_col()
-    .gap_1()
-    .child(field_caption("名前"))
-    .child(
-        input()
-            .test_id("provider-name-input")
-            .w_full()
-            .value({
-                let ctrl = ctrl.clone();
-                move || ctrl.new_name.get()
-            })
-            .placeholder("例: Local")
-            .on_change({
-                let ctrl = ctrl.clone();
-                move |value: &str| ctrl.new_name.set(value.to_string())
-            }),
-    )
+input()
+	.test_id(&format!("provider-key-input-{key}"))
+	.w_full()
+	.placeholder(placeholder)
+	.value({
+		let ctrl = ctrl.clone();
+		move || ctrl.provider_api_key(kind)
+	})
+	.on_change({
+		let ctrl = ctrl.clone();
+		move |value: &str| ctrl.set_provider_api_key(kind, value.to_string())
+	})
 ```
 
 - Enter で確定する入力（ワークスペースのパス）は `.on_submit({ let ctrl = ctrl.clone(); move |_: &str| ctrl.open_workspace() })` を足す
@@ -189,19 +151,19 @@ view()
 
 **注意**: `overlay().inset_0()` や `view().absolute().inset_0()` を `dialog()` の外や `when` の内側に置くと、左上 (0, 0) に寄る。中央寄せは必ず `dialog()` の子として行う（`modal_frame` はそうなっている）。
 
-### パネルの骨格（登録/編集ダイアログより）
+### パネルの骨格（セッション削除確認ダイアログより）
 
 ```rust
 when(
-    move || ctrl.show_register.get(),
+    { let ctrl = ctrl.clone(); move || ctrl.session_delete.get().is_some() },
     move || {
         let close_ctrl = ctrl.clone();
         let cancel_ctrl = ctrl.clone();
-        let submit_ctrl = ctrl.clone();
-        modal_frame("プロバイダを登録", {
+        let confirm_ctrl = ctrl.clone();
+        modal_frame("セッションを削除", {
             view()
-                .test_id("register-dialog")
-                .w(px(460.0))
+                .test_id("confirm-delete-session-dialog")
+                .w(px(420.0))
                 .flex_col()
                 .gap_3()
                 .rounded_lg()
@@ -216,37 +178,25 @@ when(
                         .flex_row()
                         .items_center()
                         .justify_between()
-                        .child(icon_label(Tabler::Plus, "プロバイダを登録", move || theme().foreground))
+                        .child(icon_label(Tabler::AlertTriangle, "セッションを削除", move || theme().foreground))
                         .child(/* close button */),
                 )
-                // フィールド群 ...
-                // エラー表示（ダイアログ内）
-                .child(when(
-                    { let ctrl = ctrl.clone(); move || ctrl.error.get().is_some() },
-                    {
-                        let ctrl = ctrl.clone();
-                        move || {
-                            text(move || format!("エラー: {}", ctrl.error.get().unwrap_or_default()))
-                                .text_size(px(12.0))
-                                .text_color(move || theme().destructive)
-                        }
-                    },
-                ))
-                // フッター
-                .child(/* buttons */)
+                // 本文・フッターのボタン（キャンセル / 削除する）
         })
     },
 )
 ```
 
-- 設定モーダルのパネルは `w(px(560.0)).h(px(520.0)).overflow_hidden().flex_col()` で、コンテンツを `view().flex_1().min_h_0().child(scroll().flex_1().child(view().flex_col().gap_3().p_4()...))` にする
-- 設定モーダルへの項目追加は `src/ui/settings_dialog.rs` のパネル関数へ: 全般タブは `general_panel(ctrl)`（タイトル生成モデル・承認判定モデル選択）、プロバイダータブは `providers_panel(ctrl)`、システムプロンプトタブは `system_prompt_panel(ctrl)`。各パネルは `impl IntoElement + use<>` を付け、中は `view().flex_col().gap_2()` に設定行を並べる。タブの enum は `controller::SettingsTab`
-- モーダルは `src/ui/mod.rs` の `shell()` に子として追加する。現在の順序は `settings_dialog` → `register_dialog` → `confirm_delete_dialog` で、後ろほど上に重なる
-- 開閉状態は `Controller` の `Signal<bool>`（例: `show_settings`, `show_register`, `show_help`）と `Signal<Option<String>>`（編集対象、削除確認対象）。開くメソッドでフォームやエラーをリセットし、閉じるメソッドで後始末する
+- 設定フルページのパネルは `show_settings` 中のワークスペースと入れ替わる `view().test_id("settings-dialog").flex_1().min_h_0().w_full().flex_col()`。ヘッダー（`px_6().py_3().border_b_1()`、左に `icon_label(Tabler::Settings, "設定", ...)`、右に `close-settings-dialog` の `icon_label(Tabler::ArrowLeft, "戻る", ...)`）の下は `view().flex_1().min_h_0().w_full().flex_row()` にし、左に幅 220 の card 背景のナビゲーション列（`view().w(px(220.0)).h_full().flex_col().gap_2().p_3().border_r_1().bg(theme().card)`、`label(Tabler::ListDetails, "カテゴリ")` の下に `tabs().orientation(Axis::Vertical).flex_col().gap_1().w_full()`）、右に `view().flex_1().min_w_0().min_h_0().h_full().flex_col().role(AccessibilityRole::TabPanel)` と `scroll().test_id("settings-content").flex_1().min_h_0().w_full()` を置く。スクロール内容は `items_center().p_6()`、内側は `max_w(px(760.0)).flex_col().gap_4()`
+- タブ項目は `tab().selected(|| ctrl.settings_tab.get() == tab).on_press(move |_: &()| ctrl.settings_tab.set(tab))`（テスト用に `.test_id("settings-tab-...")`）。選択インジケータは `tabs()` の `.indicator_style(|s| s.left(px(0.0)).right(px(0.0)).top(px(2.0)).bottom(px(2.0)).rounded_md().bg(theme().primary))`。タブの文字色は選択状態で `primary_foreground` / 通常 `foreground` を返す `icon_label` にする
+- 設定フルページへの項目追加は `src/ui/settings_dialog.rs` のパネル関数へ: 全般タブは `general_panel(ctrl)`、プロバイダータブは `src/ui/providers_panel.rs` の `providers_panel(ctrl)`、MCP タブは `src/ui/mcp_panel.rs` の `mcp_panel(ctrl)`、システムプロンプトタブは `system_prompt_panel(ctrl)`。各パネルは `impl IntoElement + use<>`（または `AnyElement`）にし、中は `view().flex_col().gap_2()` に設定行を並べる。タブの enum は `controller::SettingsTab`
+- 設定フルページは `src/ui/mod.rs` の `shell()` 内の `dynamic` で `show_settings` を見て `settings_dialog::settings_page(&ctrl)` と `app_layout(&ctrl)` を `.into_element()` で切り替える。モーダルではないので `modal_frame` は使わない（`modal_frame` はセッション削除確認や `mcp_panel::edit_mcp_dialog` の編集モーダルなど、`shell()` 直下の子として重ねるダイアログ用）
+- 開閉状態は `Controller` の `Signal<bool>`（例: `show_settings`）と `Signal<Option<...>>`（削除確認対象 `session_delete` など）。開くメソッドで状態をセットし、閉じるメソッドで後始末する
+- genai のプロバイダー一覧は独自登録ダイアログを持たない。`providers_panel.rs` の `provider_card` は外側のカードを静的に組み、オン/オフ・取得状態・選択中モデル一覧だけを内側の `dynamic` にする（API キー入力欄を `dynamic` の外に置き、入力のたびにフォーカスが外れないようにする）
 
 ### モーダルの閉じるボタン
 
-- 基本はヘッダー右上に×ボタンを1つ置く（既存の設定・登録ダイアログと同じ）:
+- 基本はヘッダー右上に×ボタンを1つ置く（既存の設定・セッション削除確認ダイアログと同じ）:
 
 ```rust
 button()
@@ -274,14 +224,18 @@ pub(super) enum SettingsTab {
     #[default]
     General,
     Providers,
+    Mcp,
     SystemPrompt,
+    Skills,
+    About,
 }
 ```
 
-- タブ行: `view().flex_row().items_center().gap_2().px_4().pt_3()` にタブボタン
-- 内容: `view().flex_1().min_h_0().w_full().child(scroll().flex_1().w_full().child(view().flex_col().gap_3().p_4().child(when(...General...)).child(when(...Providers...))))`
+- タブ列: 設定フルページ左の `view().w(px(220.0)).h_full().flex_col().gap_2().p_3().border_r_1().bg(theme().card)` に `label(Tabler::ListDetails, "カテゴリ")` と `tabs().orientation(Axis::Vertical).flex_col().gap_1().w_full()`（`nsh_base` の `Tabs` / `Tab`）を置く。タブは `tab().selected(...).on_press(...).test_id(...)`、インジケータは `indicator_style`
+- 内容: 右の `view().flex_1().min_w_0().min_h_0().h_full().flex_col().role(AccessibilityRole::TabPanel).child(scroll().test_id("settings-content").flex_1().min_h_0().w_full().child(...))`
 - `when` の条件は `let ctrl = ctrl.clone(); move || ctrl.settings_tab.get() == SettingsTab::Providers` のように毎回 clone する
 - 開くたびに先頭タブへ戻したいなら `open_settings()` で `self.settings_tab.set(SettingsTab::General)` する
+- `shell()` は `show_settings` が true の間 `settings_dialog::settings_page(&ctrl)` を `dynamic` でワークスペースと入れ替える
 
 ## アコーディオンや折りたたみではなく「条件表示」
 
@@ -334,11 +288,13 @@ view()
 
 ## チャット欄・レビューペインのレイアウト
 
-- チャット欄: `view().flex_1().h_full().flex_col().min_w_0()`。ヘッダーは `border_b_1`、スレッドは `scroll().flex_1().w_full().min_h_0()`。コンポーザーは `border_t_1` の2段構成で、上段は `入力欄 → 送信/停止`、下段は `Action/Chat 切替（chat-mode-toggle） → 承認ポリシー選択（approval-policy-select） → モデル選択` を並べる（どちらも `flex_row`、上段は `w_full`）
-- レビューペイン: `view().w(px(420.0)).h_full().flex_col().flex_shrink_0().bg(move || theme().card).border_l_1().border_color(move || theme().border)`。ヘッダーは `px_4().py_3().border_b_1()`、履歴と最下部のコンテキスト使用量フッター（`context-usage`）は `border_t_1()` で区切る。提案が無いときも履歴とフッターが最下部に来るよう、提案領域は `flex_1` で伸ばす
+- チャット欄: `view().flex_1().h_full().flex_col().min_w_0()`。ヘッダーは `border_b_1`、スレッドは `scroll().flex_1().w_full().min_h_0()`。コンポーザーは `border_t_1` の2段構成で、上段は `候補パネル（composer_candidates） → 入力欄 → 送信/停止`、下段は `Action/Chat 切替（chat-mode-toggle） → 承認ポリシー選択（approval-policy-select） → モデル選択` を並べる（どちらも `flex_row`、上段は `w_full`）。`Controller::send` は送信前に trim した入力欄を判定し、`/exit` で `nsh_core::element::desktop::quit()`、`/compact` で `compact_context()` を実行して入力欄を空にし、会話には追加しない。入力が `/...` の途中なら、入力欄の上に `slash_command_candidates`（`slash-command-candidates`、`slash-candidate-compact` / `slash-candidate-exit`）を `dynamic` で表示し、押すと入力欄へ補完して `input_ref.focus()` する（入力欄は `dynamic` の外に置いてフォーカスを保つ）。`@` メンションは `src/mentions.rs`（NSH 非依存）が解析し、`composer_candidates` が `mention-candidates` パネル（候補ボタン `mention-candidate-{name}`）をスラッシュコマンド候補と排他で表示する。送信時に `Controller::resolve_mentions` が `@/path` を `Workspace::read`、`@skill-name` を `SkillCatalog::doc_body` で解決して `ProviderMessage::User::attachments` に添付し（解決できないものは `エラー:` に表示）、`agent::message_with_attachments` がプロバイダ送信用の本文に `[Attached context: ...]` 見出し付きで連結する
+- 送信キーが `Enter+Ctrlで送信` のとき、`chat.rs` は `ctrl+enter` を `on_key_with(..., When::Always)` で束縛し、`composer_focused` のときだけ `Controller::send` を呼ぶ。ただし `Controller::effective_send_key` は TUI（`nsh_core::element::idiom() == Idiom::Terminal`）では常に `SendKey::Enter` を返すため、TUI では `submit_behavior` が `Submit` になり `ctrl+enter` 束縛も張られない（`src/settings.rs::SendKey::effective` / `available_in_terminal`）。TUI の設定画面では「Enter+Ctrlで送信（TUI では利用不可）」を disabled 表示し、注記を出す
+- レビューペイン: `view().w(px(420.0)).h_full().flex_col().flex_shrink_0().bg(move || theme().card).border_l_1().border_color(move || theme().border)`。TUI では `review_pane_width(window().width.0, true)` で幅をウィンドウの 29%・184〜420 に可変し、サイドバーも `sidebar_width`（22%・168〜280）で狭い端末でもチャット欄が潰れないようにする。ヘッダーは `px_4().py_3().border_b_1()`、最下部のコンテキスト使用量フッター（`context-usage`）は `border_t_1()` で区切る。提案が無いときもフッターが最下部に来るよう、提案領域は `flex_1` で伸ばす。決定済み提案の履歴一覧は表示しない
 - `DiffView` を入れる枠は `view().flex_1().min_h_0().rounded_md().border_1().border_color(...).overflow_hidden()` にして `.child(diff_view().old_value(...).new_value(...).layout(DiffLayout::Unified).flex_1())`
-- ユーザーメッセージは `view().w_full().flex_col().items_end()` に `view().max_w(px(560.0)).rounded_lg().px_4().py_3().bg(move || theme().secondary)`、文字は `px(14.0)` + `secondary_foreground`
-- ツール呼び出しカードは `rounded_md().p_3().bg(move || theme().muted)` + `text_size(px(12.0))` + `muted_foreground`
+- ユーザーメッセージは `view().w_full().flex_col().items_end()` に `view().max_w(px(560.0)).rounded_lg().px_4().py_3().bg(move || theme().secondary)`、文字は `px(14.0)` + `secondary_foreground`。コピーボタン `copy-message-{index}` はメッセージの横に並べず、下に置く（横に並べると本文の折り返しが壊れる）。コピー後の通知 `copy-notice` は `shell()` の子として `overlay().left_0().right_0().top_0()` に中央寄せし、`pointer_events(PointerEvents::None)` を付けて数秒で消す（`set_timeout`）。ユーザーメッセージとエージェントのメッセージ（`ProviderMessage::Assistant` の Markdown 本文・コピーボタン）は折りたたまず常に表示する
+- エージェントのツール呼び出し（`ProviderMessage::Assistant` の `tool_calls`）と結果（`ProviderMessage::Tool`）は、連続する複数ステップを一続きのツール実行としてまとめ、`nsh_base` の `Accordion`（`chat-thread-accordion`、`multiple(true)`）の1項目に格納して既定で折りたたむ（ユーザー発言・`tool_calls` の無いエージェント応答・要約が来たら区切る）。キーは `tool-group-{start_index}`、展開状態は `Controller::expanded_tool_groups: Signal<BTreeSet<String>>` が持つ。トリガーは `toggle-tool-calls-{start_index}`、パネルには各呼び出しの `ツール: name arguments` と各結果（成功/失敗アイコン・ラベル・4,000 文字上限の本文）を時系列順に並べる。`ProviderMessage::Summary` は「会話の要約」カードとして既定で表示する
+- チャットのスレッドのコンテナは `view().selectable(true)` で、ユーザーメッセージと AI の `TextView` をまたいでテキスト選択できる
 
 ## widgets.rs のヘルパー
 
