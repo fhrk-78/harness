@@ -1,5 +1,6 @@
 # 26.beta-2
 
+- Enhance: 独自プロバイダーの `/models` 取得で新形式（最大コンテキスト `limit.context`、入出力金額 `cost.text.input.price` / `cost.text.output.price`、キャッシュ入力金額 `cost.text.input.cache.read`）に対応
 - Enhance: コンテキスト表示を選択中の独自プロバイダーモデルの最大コンテキスト基準にし、genai プロバイダーや最大コンテキスト未取得時は無効化（手動のコンテキスト上限設定を削除）
 - Enhance: プロバイダー設定を genai / 独自プロバイダーのタブに分け、独自プロバイダーにクラウド / ゲートウェイ / ローカルのテンプレートを追加
 - Enhance: 独自の OpenAI 互換プロバイダーを複数管理できるようにし、`/models` から取得したモデル料金と最大コンテキストを保持（genai の組み込みプロバイダー管理は維持）

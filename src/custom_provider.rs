@@ -411,6 +411,7 @@ pub fn parse_models_response(body: &Value) -> Result<Vec<ModelMetadata>, String>
 				&["max_model_len"],
 				&["max_tokens"],
 				&["top_provider", "context_length"],
+				&["limit", "context"],
 			],
 		);
 		let pricing = ModelPricing {
@@ -422,6 +423,7 @@ pub fn parse_models_response(body: &Value) -> Result<Vec<ModelMetadata>, String>
 					&["input_cost_per_token"],
 					&["prompt_cost_per_token"],
 					&["prompt_token_cost"],
+					&["cost", "text", "input", "price"],
 				],
 			),
 			output: first_price(
@@ -432,6 +434,7 @@ pub fn parse_models_response(body: &Value) -> Result<Vec<ModelMetadata>, String>
 					&["output_cost_per_token"],
 					&["completion_cost_per_token"],
 					&["completion_token_cost"],
+					&["cost", "text", "output", "price"],
 				],
 			),
 			cache_read: first_price(
@@ -444,6 +447,7 @@ pub fn parse_models_response(body: &Value) -> Result<Vec<ModelMetadata>, String>
 					&["input_cache_read_cost_per_token"],
 					&["cache_read_input_token_cost"],
 					&["cache_read_cost_per_token"],
+					&["cost", "text", "input", "cache", "read"],
 				],
 			),
 			cache_write: first_price(
@@ -456,6 +460,7 @@ pub fn parse_models_response(body: &Value) -> Result<Vec<ModelMetadata>, String>
 					&["input_cache_write_cost_per_token"],
 					&["cache_creation_input_token_cost"],
 					&["cache_write_cost_per_token"],
+					&["cost", "text", "input", "cache", "write"],
 				],
 			),
 		};
@@ -651,12 +656,25 @@ mod tests {
 					"name": "model-e",
 					"top_provider": { "context_length": 200000 }
 				},
+				{
+					"id": "model-f",
+					"limit": { "context": "256000" },
+					"cost": {
+						"text": {
+							"input": {
+								"price": "0.0000005",
+								"cache": { "read": "0.0000001", "write": 0.000000125 }
+							},
+							"output": { "price": 0.0000015 }
+						}
+					}
+				},
 				{ "id": "  " },
 				{ "id": "model-a", "context_length": 999999 }
 			]
 		});
 		let models = parse_models_response(&body).unwrap();
-		assert_eq!(models.len(), 5);
+		assert_eq!(models.len(), 6);
 		assert_eq!(models[0].id, "model-a");
 		assert_eq!(models[0].max_context_tokens, Some(128_000));
 		assert_eq!(models[0].pricing.input, Some(0.000003));
@@ -683,6 +701,13 @@ mod tests {
 		assert_eq!(models[4].id, "model-e");
 		assert_eq!(models[4].max_context_tokens, Some(200_000));
 		assert!(models[4].pricing.is_empty());
+
+		assert_eq!(models[5].id, "model-f");
+		assert_eq!(models[5].max_context_tokens, Some(256_000));
+		assert_eq!(models[5].pricing.input, Some(0.0000005));
+		assert_eq!(models[5].pricing.output, Some(0.0000015));
+		assert_eq!(models[5].pricing.cache_read, Some(0.0000001));
+		assert_eq!(models[5].pricing.cache_write, Some(0.000000125));
 
 		// Bare arrays are accepted too.
 		let bare = serde_json::json!([{ "id": "only" }]);

@@ -118,11 +118,12 @@
   4. `max_model_len`
   5. `max_tokens`
   6. `top_provider.context_length`（OpenRouter 形式のフォールバック）
+  7. `limit.context`（新形式）
 - 料金はトークン単価（`f64`）として保持する。値は数値または数値文字列で、負・非有限・解析不能は未取得扱い:
-  - 入力: `pricing.prompt` / `pricing.input` / `input_cost_per_token` / `prompt_cost_per_token` / `prompt_token_cost`
-  - 出力: `pricing.completion` / `pricing.output` / `output_cost_per_token` / `completion_cost_per_token` / `completion_token_cost`
-  - キャッシュ読取: `pricing.input_cache_read` / `pricing.cache_read` / `input_cache_read` / `cache_read` / `input_cache_read_cost_per_token` / `cache_read_input_token_cost` / `cache_read_cost_per_token`
-  - キャッシュ書込: `pricing.input_cache_write` / `pricing.cache_write` / `input_cache_write` / `cache_write` / `input_cache_write_cost_per_token` / `cache_creation_input_token_cost` / `cache_write_cost_per_token`
+  - 入力: `pricing.prompt` / `pricing.input` / `input_cost_per_token` / `prompt_cost_per_token` / `prompt_token_cost` / `cost.text.input.price`
+  - 出力: `pricing.completion` / `pricing.output` / `output_cost_per_token` / `completion_cost_per_token` / `completion_token_cost` / `cost.text.output.price`
+  - キャッシュ読取: `pricing.input_cache_read` / `pricing.cache_read` / `input_cache_read` / `cache_read` / `input_cache_read_cost_per_token` / `cache_read_input_token_cost` / `cache_read_cost_per_token` / `cost.text.input.cache.read`
+  - キャッシュ書込: `pricing.input_cache_write` / `pricing.cache_write` / `input_cache_write` / `cache_write` / `input_cache_write_cost_per_token` / `cache_creation_input_token_cost` / `cache_write_cost_per_token` / `cost.text.input.cache.write`
   - `pricing.prompt` のようなドット付きフラットキー（`"pricing.prompt": "..."`）もフォールバックとして読む
 - カードには最大コンテキストを `最大コンテキスト: 128k トークン` の形で、料金を 1M トークンあたりに換算して `料金（1Mトークン）: 入力 $1 / 出力 $2 / キャッシュ読取 $0.1 / キャッシュ書込 $0.125` の形で表示する（未取得の項目は表示しない）
 - 選択中の独自プロバイダーモデルに `max_context_tokens` があれば、右レビューペインのコンテキスト使用量・自動圧縮しきい値の上限として使う。genai プロバイダーや未取得モデルでは無効
