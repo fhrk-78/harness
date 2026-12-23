@@ -69,6 +69,7 @@ pub(super) fn tool_icon(name: &str) -> Icon {
 		"read_skill" => Tabler::Book,
 		"list_files" => Tabler::Folder,
 		"search_files" => Tabler::FileSearch,
+		"ask_user" => Tabler::MessageQuestion,
 		_ => Tabler::Code,
 	}
 }

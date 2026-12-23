@@ -83,6 +83,21 @@ pub(crate) fn tool_specs() -> Value {
 			}
 		},
 		{
+			"name": "ask_user",
+			"description": "Asks the user clarifying questions when the request is ambiguous or missing key details. Use this on the first turn in response to a new request, before changing files or running commands, and wait for the user's answer. Pass one or more concise questions about the unclear points; the user's reply is returned as the tool result.",
+			"parameters": {
+				"type": "object",
+				"properties": {
+					"questions": {
+						"type": "array",
+						"items": { "type": "string" },
+						"description": "One or more concise questions for the user about the unclear points."
+					}
+				},
+				"required": ["questions"]
+			}
+		},
+		{
 			"name": "subagent",
 			"description": "Starts and manages background read-only research sub-agents. action=run starts a new sub-agent with a prompt and returns its id immediately; action=status returns one sub-agent's state (id) or all of them (no id); action=wait returns the final result of a sub-agent, waiting until it finishes when it is still running; action=cancel stops a running sub-agent; action=list lists every sub-agent. Sub-agents can use the read-only tools (list_files, search_files, read_file, read_skill) only, cannot change files or run commands, and report their final answer as text.",
 			"parameters": {

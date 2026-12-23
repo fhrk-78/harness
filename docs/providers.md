@@ -93,7 +93,7 @@
   - `ProviderMessage::Assistant` → テキストと `ContentPart::ToolCall`（引数 JSON をパースし、失敗時は文字列のまま）
   - `ProviderMessage::Tool` → `ToolResponse::new(call_id, content)` の Tool メッセージ
   - `ProviderMessage::Summary` → `[Summary of the earlier conversation]\n...` を付けた user メッセージ
-  - Action モードのみ `tools` に組み込み 8 ツール（`Tool::new(name).with_description(...).with_schema(...)`）に加えて接続済み MCP サーバーのツール（`ProviderConfig::mcp_tools`、`mcp__<server>__<tool>`）を設定する。Chat モードでは `tools` を付けず、システムプロンプトも Chat 用（スキルカタログ・ツール用デフォルトセグメント・MCP ツールなし）。`ProviderConfig::scope()` が `ToolScope::ReadOnly`（サブエージェント）のときは読み取り専用の組み込み 4 ツール（`list_files` / `search_files` / `read_file` / `read_skill`）だけを渡す
+  - Action モードのみ `tools` に組み込み 9 ツール（`Tool::new(name).with_description(...).with_schema(...)`）に加えて接続済み MCP サーバーのツール（`ProviderConfig::mcp_tools`、`mcp__<server>__<tool>`）を設定する。Chat モードでは `tools` を付けず、システムプロンプトも Chat 用（スキルカタログ・ツール用デフォルトセグメント・MCP ツールなし）。`ProviderConfig::scope()` が `ToolScope::ReadOnly`（サブエージェント）のときは読み取り専用の組み込み 4 ツール（`list_files` / `search_files` / `read_file` / `read_skill`）だけを渡す
 - ストリーミングは `ChatOptions::default().with_capture_tool_calls(true)`。`ChatStreamEvent::Chunk` を `ProviderEvent::TextDelta` として送り、`ChatStreamEvent::End` の `captured_tool_calls()` から `ToolCall { id, name, arguments }` を取り出して `ProviderEvent::ToolCalls` を送る。ツール呼び出しが無ければ `ProviderEvent::Done`
 - 停止・キャンセルは `cancel` フラグを 100ms ごと（`tokio::select!` でストリーム読み取りとタイマーを競合）確認し、立っていればストリームを破棄して終了する。エラーは `ProviderEvent::Error` として UI に渡す
 - Chat モードでツール呼び出しが返った場合は従来どおり `Controller` が「Chat モードではツールを利用できません。」エラーでターンを止める
@@ -110,7 +110,7 @@
 ## Action / Chat モード
 
 - `AgentMode` はセッションごとの実行モードで、`Action`（既定）と `Chat` がある。`Controller::mode` に保持し、`SessionData::mode` として保存・復元する（旧セッションファイルは `Action` 扱い）
-- **Action**: ツール定義（組み込み 8 ツール + 接続済み MCP ツール）をリクエストに含める。システムプロンプトは有効なデフォルトセグメント + ユーザー追加セグメント + `AGENTS.md` + スキルカタログ。ツール呼び出しは承認フローに従う（MCP ツールは全件承認必須、[mcp.md](mcp.md)）
+- **Action**: ツール定義（組み込み 9 ツール + 接続済み MCP ツール）をリクエストに含める。システムプロンプトは有効なデフォルトセグメント + ユーザー追加セグメント + `AGENTS.md` + スキルカタログ。ツール呼び出しは承認フローに従う（MCP ツールは全件承認必須、[mcp.md](mcp.md)）
 - **Chat**: ツールを送らず、ツール用のデフォルトセグメントとスキルカタログも使わない。システムプロンプトは `CHAT_MODE_SEGMENT` + ユーザー追加セグメント + `AGENTS.md`
 - 切替 UI: 入力欄・送信ボタンの下の段で承認ポリシー選択の左隣にある `chat-mode-action` / `chat-mode-chat` ボタン（`chat-mode-toggle`）。切替時に `select_mode` がセッションを保存する
 

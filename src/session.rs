@@ -42,6 +42,16 @@ pub struct SessionMeta {
 	pub updated_at: u64,
 }
 
+/// A clarifying question from the `ask_user` tool waiting for the user's
+/// answer; saved with the session so it can be answered after a restart.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingQuestion {
+	/// The `ask_user` tool call waiting for the answer.
+	pub call_id: String,
+	/// The questions shown to the user, in order.
+	pub questions: Vec<String>,
+}
+
 /// The full state of one session.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -64,6 +74,9 @@ pub struct SessionData {
 	pub conversation: Vec<ProviderMessage>,
 	/// The proposals the agent made and how they were decided.
 	pub proposals: Vec<ChangeProposal>,
+	/// The pending `ask_user` question waiting for the user's answer.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub pending_question: Option<PendingQuestion>,
 	/// When the session was last saved, in milliseconds since the epoch.
 	pub updated_at: u64,
 }
@@ -80,6 +93,7 @@ impl Default for SessionData {
 			approval_policy: ApprovalPolicy::default(),
 			conversation: Vec::new(),
 			proposals: Vec::new(),
+			pending_question: None,
 			updated_at: 0,
 		}
 	}
@@ -350,6 +364,7 @@ mod tests {
 			approval_policy: ApprovalPolicy::Manual,
 			conversation,
 			proposals: Vec::new(),
+			pending_question: None,
 			updated_at: 42,
 		}
 	}
@@ -362,6 +377,10 @@ mod tests {
 		let mut second = sample("D:\\work\\beta", "beta の作業");
 		second.mode = AgentMode::Chat;
 		second.approval_policy = ApprovalPolicy::FullAccess;
+		second.pending_question = Some(PendingQuestion {
+			call_id: "q1".into(),
+			questions: vec!["どのファイル？".into()],
+		});
 		let sessions = vec![second.clone(), first.clone()];
 		save_all(&dir, &sessions, Some(&second.id)).unwrap();
 

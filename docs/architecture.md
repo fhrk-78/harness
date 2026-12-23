@@ -14,13 +14,13 @@ src/
     providers_panel.rs  # 設定「プロバイダー」タブ（genai プロバイダー一覧、オン/オフ、APIキー上書き、モデル一覧）
     mcp_panel.rs        # 設定「MCP」タブ（MCP サーバー一覧・接続状態・ツール一覧、追加フォーム）
     chat.rs             # チャット欄（スレッド、メッセージ描画、コンポーザーとモデル選択・Action/Chat 切替、送信/停止の切替）
-    review.rs           # レビューペイン（DiffView / コマンド / MCP 提案、承認・拒否、コンテキスト使用量フッター）
+    review.rs           # レビューペイン（DiffView / コマンド / MCP 提案、承認・拒否、`ask_user` の質問パネル、コンテキスト使用量フッター）
     widgets.rs          # 共通ヘルパー（icon_label, label, field_caption, tool_icon, truncate, modal_frame 等。modal_frame はセッション削除確認用）
   agent/
     mod.rs              # プロバイダ非依存の型・AgentMode・ToolScope・ApprovalPolicy・AgentProvider trait・ProviderConfig（NSH 非依存）
     genai_provider.rs   # genai crate 連携（AdapterKind キー変換、AuthResolver による API キー上書き、モデル一覧、GenaiProvider のチャットストリーミング、補助モデル用 complete_text。NSH 非依存）
     complete.rs         # 補助モデル用のワンショット Chat モード呼び出しラッパー（genai_provider::complete_text、NSH 非依存）
-    tools.rs            # システムプロンプト連結とフラットなツール定義（組み込み8ツール + MCP ツール変換）、読み取り専用ツールの実行（`run_read_only_tool` / `is_read_only_tool`、NSH 非依存）
+    tools.rs            # システムプロンプト連結とフラットなツール定義（組み込み9ツール + MCP ツール変換）、読み取り専用ツールの実行（`run_read_only_tool` / `is_read_only_tool`、NSH 非依存）
     mcp.rs              # rmcp client による MCP 接続管理（stdio / Streamable HTTP）、ツール一覧・名前空間付き公開名・呼び出し結果整形（NSH 非依存）
     mock.rs             # 決定論的 MockProvider（ヘッドレス E2E 専用。実アプリの UI には表示しない）
   storage.rs            # 半永続保存ディレクトリ `~/.fhrk78-harness` の解決（main.rs 用、NSH 非依存）
@@ -35,7 +35,7 @@ src/
   subagent.rs           # `subagent` ツールの読み取り専用サブエージェント（バックグラウンド実行・状態/結果/キャンセル管理・SubagentManager、NSH 非依存）
   system_prompt.rs      # 基本セグメント（オン/オフ可）+ タイトル・内容付きユーザーセグメント + AGENTS.md + スキルカタログの連結、system_prompt.json の保存（NSH 非依存）
   workspace.rs          # パス検証、読み書き、正規表現検索（search_files の単一/複数ファイル検索）、ChangeProposal、適用・競合検出、コマンド実行（NSH 非依存）
-  session.rs            # セッションの保存・復元（sessions/index.json + sessions/<id>.json、旧 session.json 移行、NSH 非依存）
+  session.rs            # セッションの保存・復元（sessions/index.json + sessions/<id>.json、旧 session.json 移行、待機中の `ask_user` 質問 `PendingQuestion` の保存・復元、NSH 非依存）
 App.test.tsx            # ヘッドレステスト（nsh test）
 docs/                   # このドキュメント群
 AGENTS.md               # エージェント向けの入口（読むべき docs の案内）

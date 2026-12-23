@@ -26,7 +26,7 @@ use crate::compact;
 use crate::context;
 use crate::export;
 use crate::mentions;
-use crate::session::{self, SessionData, SessionMeta};
+use crate::session::{self, PendingQuestion, SessionData, SessionMeta};
 use crate::settings::{
 	self, AppSettings, McpServerConfig, McpTransport, ModelChoice, SendKey, ThemeMode,
 };
@@ -368,6 +368,10 @@ pub(crate) struct Controller {
 	pub(super) export_open: Signal<bool>,
 	pub(super) export_path: Signal<String>,
 	pub(super) export_error: Signal<Option<String>>,
+	/// The pending `ask_user` question, the draft answer, and its error.
+	pub(super) pending_question: Signal<Option<PendingQuestion>>,
+	pub(super) question_answer: Signal<String>,
+	pub(super) question_error: Signal<Option<String>>,
 	/// Read-only background sub-agents started through the `subagent` tool,
 	/// as reported to the UI (`id` order).
 	pub(super) subagents: Signal<Vec<SubagentInfo>>,
@@ -480,6 +484,9 @@ impl Controller {
 			export_open: signal(false),
 			export_path: signal(String::new()),
 			export_error: signal(None),
+			pending_question: signal(None),
+			question_answer: signal(String::new()),
+			question_error: signal(None),
 			subagents: signal(Vec::new()),
 			pending_subagent_waits: Rc::new(RefCell::new(Vec::new())),
 			proposals: signal(Vec::new()),
@@ -548,10 +555,12 @@ impl Controller {
 			session.selected_provider.as_deref(),
 			&session.selected_model,
 		);
-		let pending = session
-			.proposals
-			.iter()
-			.any(|p| matches!(p.status, ProposalStatus::Pending | ProposalStatus::Running));
+		let pending_question = session.pending_question.clone();
+		let pending = pending_question.is_some()
+			|| session
+				.proposals
+				.iter()
+				.any(|p| matches!(p.status, ProposalStatus::Pending | ProposalStatus::Running));
 		batch(|| {
 			self.active_session.set(Some(session.id.clone()));
 			self.workspace_input.set(
@@ -565,6 +574,9 @@ impl Controller {
 			self.conversation.set(session.conversation.clone());
 			self.expanded_tool_groups.set(BTreeSet::new());
 			self.proposals.set(session.proposals.clone());
+			self.pending_question.set(pending_question);
+			self.question_answer.set(String::new());
+			self.question_error.set(None);
 			self.busy.set(pending);
 			self.selected_provider.set(provider);
 			self.selected_model.set(model);
@@ -585,6 +597,7 @@ impl Controller {
 		let approval_policy = self.approval_policy.get_untracked();
 		let conversation = self.conversation.get_untracked();
 		let proposals = self.proposals.get_untracked();
+		let pending_question = self.pending_question.get_untracked();
 		let active = self.active_session.get_untracked();
 		let mut store = self.store.borrow_mut();
 		if let Some(id) = &active {
@@ -596,6 +609,7 @@ impl Controller {
 				data.approval_policy = approval_policy;
 				data.conversation = conversation;
 				data.proposals = proposals;
+				data.pending_question = pending_question;
 				if data.title.is_empty() || data.title == session::DEFAULT_TITLE {
 					let derived = session::title_from_messages(&data.conversation);
 					if derived != session::DEFAULT_TITLE {
@@ -631,6 +645,7 @@ impl Controller {
 			approval_policy: self.approval_policy.get_untracked(),
 			conversation: Vec::new(),
 			proposals: Vec::new(),
+			pending_question: None,
 			updated_at: session::now_millis(),
 		}
 	}
@@ -1366,6 +1381,42 @@ impl Controller {
 		}
 	}
 
+	/// Toggles the user's answer to the active `ask_user` question.
+	pub(super) fn set_question_answer(&self, value: &str) {
+		batch(|| {
+			self.question_answer.set(value.to_string());
+			self.question_error.set(None);
+		});
+	}
+
+	/// Sends the typed answer to the waiting `ask_user` tool call and
+	/// continues the turn.
+	pub(super) fn answer_question(&self) {
+		let Some(question) = self.pending_question.get_untracked() else {
+			return;
+		};
+		let answer = self.question_answer.get_untracked().trim().to_string();
+		if answer.is_empty() {
+			self.question_error
+				.set(Some("回答を入力してください。".into()));
+			return;
+		}
+		batch(|| {
+			self.conversation.update(|messages| {
+				messages.push(ProviderMessage::Tool {
+					call_id: question.call_id.clone(),
+					content: format!("User answered:\n{answer}"),
+				});
+			});
+			self.pending_question.set(None);
+			self.question_answer.set(String::new());
+			self.question_error.set(None);
+			self.busy.set(true);
+			self.maybe_continue_turn();
+		});
+		self.save_session();
+	}
+
 	/// Whether the tool-group accordion item with `key` is expanded.
 	pub(super) fn tool_group_expanded(&self, key: &str) -> bool {
 		self.expanded_tool_groups.get().contains(key)
@@ -2039,30 +2090,13 @@ impl Controller {
 		}
 	}
 
-	/// Shows an OS notification via `nsh`'s Notifications when enabled and a
-	/// terminal is not in use. The body previews the latest agent response
-	/// and the session title; permission is requested when needed.
-	fn maybe_notify_response(&self) {
+	/// Shows an OS notification via `nsh`'s Notifications when the response
+	/// notification setting is on and a terminal is not in use. Permission is
+	/// requested when needed.
+	fn notify_user(&self, id: String, body: String) {
 		if !self.notify_response.get_untracked() || Self::is_terminal_idiom() {
 			return;
 		}
-		let id = format!(
-			"response-{}",
-			self.active_session
-				.get_untracked()
-				.unwrap_or_else(|| "current".to_string())
-		);
-		let session_title = self.current_conversation_title();
-		let preview = notification_preview(&self.conversation.get_untracked());
-		let body = match (
-			session_title.is_empty() || session_title == session::DEFAULT_TITLE,
-			preview.is_empty(),
-		) {
-			(true, true) => "応答が完了しました".to_string(),
-			(true, false) => preview,
-			(false, true) => session_title,
-			(false, false) => format!("{session_title}: {preview}"),
-		};
 		let notification = Notification::new(id, "fhrk-78/harness", body);
 		let owner = self.owner;
 		owner.run(move || {
@@ -2078,6 +2112,39 @@ impl Controller {
 				}
 			});
 		});
+	}
+
+	fn session_notification_id(&self, prefix: &str) -> String {
+		format!(
+			"{prefix}-{}",
+			self.active_session
+				.get_untracked()
+				.unwrap_or_else(|| "current".to_string())
+		)
+	}
+
+	/// Shows an OS notification with the latest agent response after a
+	/// completed response when enabled.
+	fn maybe_notify_response(&self) {
+		if !self.notify_response.get_untracked() || Self::is_terminal_idiom() {
+			return;
+		}
+		let session_title = self.current_conversation_title();
+		let preview = notification_preview(&self.conversation.get_untracked());
+		let body = notification_body(&session_title, preview, "応答が完了しました");
+		self.notify_user(self.session_notification_id("response"), body);
+	}
+
+	/// Shows an OS notification when the agent asks the user a clarifying
+	/// question (`ask_user`) and notifications are enabled.
+	fn maybe_notify_question(&self, questions: &[String]) {
+		if !self.notify_response.get_untracked() || Self::is_terminal_idiom() {
+			return;
+		}
+		let session_title = self.current_conversation_title();
+		let preview = collapse_preview(&questions.join(" / "), 120);
+		let body = notification_body(&session_title, preview, "質問があります");
+		self.notify_user(self.session_notification_id("question"), body);
 	}
 
 	/// Summarizes the older prefix of the conversation in the background
@@ -2301,6 +2368,9 @@ impl Controller {
 				self.conversation.set(Vec::new());
 				self.expanded_tool_groups.set(BTreeSet::new());
 				self.proposals.set(Vec::new());
+				self.pending_question.set(None);
+				self.question_answer.set(String::new());
+				self.question_error.set(None);
 				self.input_text.set(String::new());
 				self.busy.set(false);
 				self.error.set(None);
@@ -2499,6 +2569,7 @@ impl Controller {
 		// `subagent` tool calls waiting for a sub-agent that was just cancelled
 		// are answered so the conversation stays valid.
 		let waited: Vec<SubagentWait> = std::mem::take(&mut *self.pending_subagent_waits.borrow_mut());
+		let question = self.pending_question.get_untracked();
 		batch(|| {
 			if !pending.is_empty() {
 				self.proposals.update(|list| {
@@ -2538,6 +2609,17 @@ impl Controller {
 					}
 				});
 			}
+			if let Some(question) = &question {
+				self.conversation.update(|messages| {
+					messages.push(ProviderMessage::Tool {
+						call_id: question.call_id.clone(),
+						content: "Cancelled by the user. The question was not answered.".into(),
+					});
+				});
+			}
+			self.pending_question.set(None);
+			self.question_answer.set(String::new());
+			self.question_error.set(None);
 			self.busy.set(running);
 		});
 		self.save_session();
@@ -2769,6 +2851,7 @@ impl Controller {
 		let mut results: Vec<(String, String)> = Vec::new();
 		let mut added: Vec<ChangeProposal> = Vec::new();
 		let mut waiting_on_subagent = false;
+		let mut waiting_on_question = false;
 		let mut next_id = self
 			.proposals
 			.get_untracked()
@@ -2805,6 +2888,26 @@ impl Controller {
 						waiting_on_subagent = true;
 					}
 				},
+				"ask_user" => {
+					let questions = parse_questions(&arguments);
+					if questions.is_empty() {
+						results.push((call.id, "Error: questions が必要です".into()));
+					} else if self.pending_question.get_untracked().is_some() {
+						results.push((
+							call.id,
+							"Error: すでに別の質問を待っています".into(),
+						));
+					} else {
+						self.pending_question.set(Some(PendingQuestion {
+							call_id: call.id.clone(),
+							questions: questions.clone(),
+						}));
+						self.question_answer.set(String::new());
+						self.question_error.set(None);
+						self.maybe_notify_question(&questions);
+						waiting_on_question = true;
+					}
+				}
 				"write_file" => {
 					let Some(path) = arg("path") else {
 						results.push((call.id, "Error: path が必要です".into()));
@@ -2924,6 +3027,14 @@ impl Controller {
 			// keep the turn alive until then.
 			return;
 		}
+		if waiting_on_question {
+			// The `ask_user` call is answered when the user replies. Keep
+			// any other proposals from this batch so no tool call is lost.
+			if !added.is_empty() {
+				self.proposals.update(|proposals| proposals.extend(added));
+			}
+			return;
+		}
 		if added.is_empty() {
 			let messages = self.conversation.get_untracked();
 			self.start_turn(messages);
@@ -3015,6 +3126,9 @@ impl Controller {
 			return;
 		}
 		if self.has_pending_subagent_waits() {
+			return;
+		}
+		if self.pending_question.get_untracked().is_some() {
 			return;
 		}
 		let messages = self.conversation.get_untracked();
@@ -3213,16 +3327,62 @@ fn notification_preview(messages: &[ProviderMessage]) -> String {
 			_ => None,
 		})
 		.unwrap_or_default();
-	let collapsed = content.split_whitespace().collect::<Vec<_>>().join(" ");
+	collapse_preview(content, 120)
+}
+
+/// Collapses whitespace in `text` and truncates it to `max_chars` (+ `…`).
+fn collapse_preview(text: &str, max_chars: usize) -> String {
+	let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
 	if collapsed.is_empty() {
 		return String::new();
 	}
 	let count = collapsed.chars().count();
-	let mut preview: String = collapsed.chars().take(120).collect();
-	if count > 120 {
+	let mut preview: String = collapsed.chars().take(max_chars).collect();
+	if count > max_chars {
 		preview.push('…');
 	}
 	preview
+}
+
+/// Builds a notification body from the session title and preview, omitting
+/// the default title and using `fallback` when both are empty.
+fn notification_body(session_title: &str, preview: String, fallback: &str) -> String {
+	match (
+		session_title.is_empty() || session_title == session::DEFAULT_TITLE,
+		preview.is_empty(),
+	) {
+		(true, true) => fallback.to_string(),
+		(true, false) => preview,
+		(false, true) => session_title.to_string(),
+		(false, false) => format!("{session_title}: {preview}"),
+	}
+}
+
+/// Parses `ask_user` arguments: a `questions` array of strings (the schema)
+/// or a singular `question` string. Empty/whitespace questions are dropped.
+fn parse_questions(arguments: &serde_json::Value) -> Vec<String> {
+	let mut questions: Vec<String> = arguments
+		.get("questions")
+		.and_then(|value| value.as_array())
+		.map(|items| {
+			items
+				.iter()
+				.filter_map(|item| item.as_str())
+				.map(str::trim)
+				.filter(|question| !question.is_empty())
+				.map(str::to_string)
+				.collect()
+		})
+		.unwrap_or_default();
+	if questions.is_empty()
+		&& let Some(question) = arguments.get("question").and_then(|value| value.as_str())
+	{
+		let question = question.trim();
+		if !question.is_empty() {
+			questions.push(question.to_string());
+		}
+	}
+	questions
 }
 
 /// Text of one user or assistant message for copying (`None` for tool
@@ -3350,5 +3510,25 @@ mod tests {
 		}]);
 		assert_eq!(preview.chars().count(), 121);
 		assert!(preview.ends_with('…'));
+	}
+
+	#[test]
+	fn parses_ask_user_questions_and_builds_notification_bodies() {
+		let arguments = serde_json::json!({ "questions": ["  どのファイル？ ", "", "期限は？"] });
+		assert_eq!(parse_questions(&arguments), vec!["どのファイル？", "期限は？"]);
+		let singular = serde_json::json!({ "question": "  目的は？ " });
+		assert_eq!(parse_questions(&singular), vec!["目的は？"]);
+		assert!(parse_questions(&serde_json::json!({ "questions": [] })).is_empty());
+
+		assert_eq!(notification_body("会話", "確認".into(), "fallback"), "会話: 確認");
+		assert_eq!(
+			notification_body(session::DEFAULT_TITLE, "確認".into(), "fallback"),
+			"確認"
+		);
+		assert_eq!(
+			notification_body(session::DEFAULT_TITLE, String::new(), "質問があります"),
+			"質問があります"
+		);
+		assert_eq!(collapse_preview(" a\n b ", 120), "a b");
 	}
 }

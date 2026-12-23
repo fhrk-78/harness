@@ -569,7 +569,8 @@ mod tests {
 		assert!(system.contains("Follow AGENTS.md."), "{system}");
 		assert!(system.contains("# Skills"), "{system}");
 		let tools = request.tools.as_ref().unwrap();
-		assert_eq!(tools.len(), 8);
+		assert_eq!(tools.len(), 9);
+		assert!(tools.iter().any(|tool| tool.name.as_str() == "ask_user"));
 		assert!(tools.iter().any(|tool| tool.name.as_str() == "subagent"));
 		assert!(tools.iter().any(|tool| tool.name.as_str() == "read_skill"));
 		assert!(tools.iter().any(|tool| tool.name.as_str() == "search_files"));
@@ -587,7 +588,7 @@ mod tests {
 		});
 		let request = build_chat_request(&config, &messages);
 		let tools = request.tools.as_ref().unwrap();
-		assert_eq!(tools.len(), 9);
+		assert_eq!(tools.len(), 10);
 		let mcp_tool = tools
 			.iter()
 			.find(|tool| tool.name.as_str() == "mcp__mock__echo")
@@ -658,6 +659,7 @@ mod tests {
 		let tools = request.tools.as_ref().unwrap();
 		let names: Vec<&str> = tools.iter().map(|tool| tool.name.as_str()).collect();
 		assert_eq!(names, vec!["list_files", "search_files", "read_file", "read_skill"]);
+		assert!(!names.contains(&"ask_user"));
 		assert!(!names.contains(&"write_file"));
 		assert!(!names.contains(&"run_command"));
 		assert!(!names.contains(&"mcp__mock__echo"));

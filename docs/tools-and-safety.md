@@ -21,7 +21,7 @@
 
 設定の「システムプロンプト」タブでユーザーが追加・オン/オフするセグメントはモデルへの指示文を増減するだけで、承認フロー自体はこのハーネスのコードが強制する（セグメントの設定によって承認を省略できるようにはならない）。
 
-**Action / Chat モード**: Action モードではツールカタログ（`list_files` / `search_files` / `read_file` / `read_skill` / `subagent` / `write_file` / `replace_in_file` / `run_command` + 接続済み MCP サーバーの `mcp__<server>__<tool>`）がモデルに渡され、変更系ツールと MCP ツールは上記の承認フローに従う。Chat モードではツール定義・`tools` / `tool_choice`・スキルカタログ・MCP ツールを送らず、ツール用のデフォルトプロンプトセグメントも使わない。万一 Chat モードでプロバイダがツール呼び出しを返しても、ハーネスは実行せず「Chat モードではツールを利用できません。」エラーでターンを止める。Chat モードでも承認フローのコード上の強制は維持される。サブエージェントは Action モードのモデルから `subagent` ツールで起動し、常に読み取り専用ツール（`ToolScope::ReadOnly`）だけが渡される。
+**Action / Chat モード**: Action モードではツールカタログ（`list_files` / `search_files` / `read_file` / `read_skill` / `ask_user` / `subagent` / `write_file` / `replace_in_file` / `run_command` + 接続済み MCP サーバーの `mcp__<server>__<tool>`）がモデルに渡され、変更系ツールと MCP ツールは上記の承認フローに従う。Chat モードではツール定義・`tools` / `tool_choice`・スキルカタログ・MCP ツールを送らず、ツール用のデフォルトプロンプトセグメントも使わない。万一 Chat モードでプロバイダがツール呼び出しを返しても、ハーネスは実行せず「Chat モードではツールを利用できません。」エラーでターンを止める。Chat モードでも承認フローのコード上の強制は維持される。サブエージェントは Action モードのモデルから `subagent` ツールで起動し、常に読み取り専用ツール（`ToolScope::ReadOnly`）だけが渡される。
 
 **承認ポリシー（Action モード）**: `SessionData::approval_policy` で `Manual`（手動承認、既定）・`Auto`（自動判断）・`FullAccess`（フルアクセス）を切り替える。どのポリシーでも変更系ツール・MCP ツールは必ず `ChangeProposal` を作り、`resolve_proposal` のパイプラインを通して適用・実行する（直接実行はしない）。`Manual` は常にユーザー操作を待つ。`Auto` は設定の承認判定モデル（`settings.json` の `judge_model`）を Chat モード（ツールなし）で呼び、リスクを `low` / `medium` / `high` で分類する（MCP はサーバー名・ツール名・引数 JSON を含める）。`low` のみ `resolve_proposal(id, true)` で自動承認し、`medium` / `high`・判定モデル未設定・API エラー・解析不能・結果到着時に別セッション表示中・提案が既に処理済みの場合は自動承認せず `Pending` のまま手動確認に残す。`FullAccess` は全提案を `resolve_proposal(id, true)` で即時承認する（ファイルは即時適用、コマンドと MCP は非同期実行される。提案の状態はセッションに保存するが、レビューペインに決定済み提案の履歴一覧は表示しない）。Chat モードではツール自体を渡さないため承認ポリシーは作用しない。
 
@@ -35,13 +35,23 @@
 | `search_files` | `pattern`, `path?`, `include?` | 自動実行。`pattern` は行に対する正規表現（Rust regex）。`path` がファイルならその1ファイル、フォルダなら再帰的に複数ファイル、省略時はワークスペース全体を検索する。`.git` / `target` / `.nsh` / `node_modules`・シンボリックリンク・バイナリ（NUL を含む）・1MiB 超のファイルは除外し、`include` はワークスペース相対パス（`/` 区切り）への正規表現フィルタ。結果は `path:line: text` 形式（1行 300 文字上限）で最大 200 件、打ち切り時は末尾に注記、一致なしは `(一致する行はありません)`、パスは `Workspace::resolve` で検証 |
 | `read_file` | `path` | 自動実行（20,000 文字で切り詰め） |
 | `read_skill` | `name`, `path?` | 自動実行。スキルカタログの `name` の `SKILL.md`（既定）または同梱ファイル（`path` はスキルフォルダ相対）を読む。フォルダ外への `..`・絶対パス・シンボリックリンク逸脱は拒否、20,000 文字で切り詰め |
+| `ask_user` | `questions`（文字列配列。互換のため単数 `question` も可） | 自動実行（質問待ち）。依頼の不明瞭な点を確認する質問を右レビューペインの質問パネルに表示し、ユーザーの回答を待つ。空の質問は除外し、空配列・重複待ちはエラー文字列を返す。回答すると `ProviderMessage::Tool`（`User answered:\n<回答>`）としてモデルへ返し、ターンを再開する。`stop` / キャンセル時は `Cancelled by the user. The question was not answered.` を返す。Action モードの通常ターンのみ公開（読み取り専用サブエージェントには渡さない）。`notify_response` がオンなら質問表示時に OS 通知も出す（「質問確認（`ask_user` ツール）」参照） |
 | `subagent` | `action` (`run` / `status` / `wait` / `cancel` / `list`), `prompt?`, `name?`, `id?` | 自動実行（読み取り専用のサブエージェント管理）。`run` は現在のモデル・API キー・プロンプト設定でバックグラウンドのサブエージェントを開始し、`sub-1`, `sub-2`, ... の id を返す。サブエージェントは**読み取り専用ツール（`list_files` / `search_files` / `read_file` / `read_skill`）だけ**を使える（`ToolScope::ReadOnly`、変更系ツール・MCP ツールは渡さない）。`status` は id 指定で詳細、省略で一覧、`wait` は実行中なら完了を待って結果を返し（`pending_subagent_waits` に登録してサブエージェント完了時に `Tool` メッセージで答え、ターンを続ける）、`cancel` は停止要求、`list` は一覧。1サブエージェントは最大 12 ステップ・300 秒・結果 20,000 文字上限で、結果は `Sub-agent <id> completed:\n...` / `failed: ...` / `was cancelled.` の形式で返る |
 | `write_file` | `path`, `content` | 提案を作成（要承認） |
 | `replace_in_file` | `path`, `old_text`, `new_text` | 提案を作成（要承認）。`old_text` は一意に一致すること |
 | `run_command` | `command` | 提案を作成（要承認）。ワークスペースルートで `cmd /C`（非 Windows は `sh -c`）、120 秒タイムアウト、stdout/stderr は各 8,000 文字で切り詰め |
 | `mcp__<server>__<tool>` | MCP ツールの `inputSchema` に従う引数 | 提案を作成（要承認）。承認後に接続中の rmcp クライアントで `call_tool`、120 秒タイムアウト、結果は 20,000 文字上限。接続済み・有効なサーバーのツールだけ Action モードで公開する |
 
-ツール定義は `agent::tools::tool_specs()`（組み込み8ツール）と `agent::tools::mcp_tool_specs()`（接続済み MCP ツール）に集約している。新しいツールを追加したら `tool_specs()` / `mcp_tool_specs()`、`Controller::handle_tool_calls`、`src/ui/widgets.rs` の `tool_icon` を更新する。読み取り専用の組み込みツール（`list_files` / `search_files` / `read_file` / `read_skill`）は `agent::tools::is_read_only_tool` / `run_read_only_tool` に集約し、メインの `handle_tool_calls` とサブエージェントの両方が同じ実装を使う。MCP ツールの公開名・接続管理・結果整形は `src/agent/mcp.rs`（[mcp.md](mcp.md) 参照）。
+ツール定義は `agent::tools::tool_specs()`（組み込み9ツール）と `agent::tools::mcp_tool_specs()`（接続済み MCP ツール）に集約している。新しいツールを追加したら `tool_specs()` / `mcp_tool_specs()`、`Controller::handle_tool_calls`、`src/ui/widgets.rs` の `tool_icon` を更新する。読み取り専用の組み込みツール（`list_files` / `search_files` / `read_file` / `read_skill`）は `agent::tools::is_read_only_tool` / `run_read_only_tool` に集約し、メインの `handle_tool_calls` とサブエージェントの両方が同じ実装を使う。MCP ツールの公開名・接続管理・結果整形は `src/agent/mcp.rs`（[mcp.md](mcp.md) 参照）。
+
+### 質問確認（`ask_user` ツール）
+
+- `agent::tools::tool_specs()` の `ask_user` は `questions`（文字列配列）を受け付け、説明文で「依頼が不明瞭なときはファイル変更やコマンド実行の前に最初のターンで使い、ユーザーの回答を待つ」ことをモデルに指示する。Action モードの通常ターン（`ToolScope::All`）にだけ公開し、`ToolScope::ReadOnly`（サブエージェント）と Chat モードには公開しない
+- `Controller::handle_tool_calls` が `questions`（互換で単数 `question` も可）を trim・空要素除外して `PendingQuestion { call_id, questions }` を作り、`Controller::pending_question` と `SessionData::pending_question` に保存する。空なら `Error: questions が必要です`、既に別の質問を待っているなら `Error: すでに別の質問を待っています` を Tool 結果として返す
+- 質問待ちの間は `Controller::busy` を true のままにし、`maybe_continue_turn` は `pending_question` がある間は次ターンを開始しない。右レビューペインは `pending_question` がある間、ヘッダーを `MessageQuestion`「確認」に切り替え、提案領域の代わりに質問パネル（`question-panel`）を表示する
+- `Controller::answer_question` は trim した回答が空なら `question-error` 用の「回答を入力してください。」を立て、空でなければ `ProviderMessage::Tool { call_id, content: "User answered:\n<回答>" }` を会話に追加し、`pending_question` を消して `maybe_continue_turn` でターンを再開する。入力変更（`set_question_answer`）でエラーを消す
+- `Controller::stop` / `cancel_active` は待機中の質問に `Cancelled by the user. The question was not answered.` の Tool 結果を追加して `pending_question` を消す（会話のツール呼び出しと結果の対応を保つ）。セッションを切り替えて戻った場合は `SessionData::pending_question` から質問パネルを復元する
+- `notify_response` がオン（`TUI` を除く）なら、質問を表示したときに `maybe_notify_question` が `nsh` の Notifications で通知する。id は `question-{session_id}`、本文はセッションタイトル + 質問文を ` / ` で連結して空白をまとめ先頭 120 文字に切り詰めたもの（空なら「質問があります」）
 
 ### サブエージェント（`subagent` ツール）
 

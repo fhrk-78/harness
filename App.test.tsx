@@ -1106,6 +1106,57 @@ test("configures response notifications in the general settings tab", async () =
   }
 });
 
+test("asks clarifying questions with the ask_user tool", async () => {
+  const dir = makeWorkspace("ask-user");
+  await mkdir(dir, { recursive: true });
+  try {
+    const app = await open(".", WINDOW);
+    // Enable notifications so the question notification path is exercised too.
+    await app.press("id:open-settings-dialog");
+    await app.waitFor("id:settings-dialog");
+    await app.waitFor("id:toggle-notify-response");
+    await app.press("id:toggle-notify-response");
+    await app.waitUntil(() => app.texts().filter((t) => t === "オン").length === 2);
+    await app.press("id:close-settings-dialog");
+    await app.waitUntil(() => !app.shows("id:settings-dialog"));
+
+    await app.type("id:workspace-input", dir);
+    await app.submit("id:workspace-input");
+    await app.type("id:message-input", "質問して");
+    await app.press("id:send");
+    await app.waitFor("id:question-panel");
+    expect(app.texts()).toContain("エージェントからの質問");
+    expect(app.texts().some((t) => t.includes("どのファイルを編集しますか？"))).toBe(true);
+    expect(app.texts().some((t) => t.includes("変更の期限や条件はありますか？"))).toBe(true);
+    // Waiting for the answer keeps the turn active (Send shows Stop).
+    expect(app.shows("id:stop")).toBe(true);
+    expect(app.shows("id:send")).toBe(false);
+
+    // Empty answers are rejected inside the question panel.
+    await app.press("id:answer-question");
+    await app.waitFor("id:question-error");
+    expect(app.texts().some((t) => t.includes("エラー: 回答を入力してください。"))).toBe(true);
+
+    // Typing clears the error; answering resumes the turn.
+    await app.type("id:question-answer-input", "README.md を編集して、今日中にお願いします");
+    expect(app.shows("id:question-error")).toBe(false);
+    await app.press("id:answer-question");
+    await app.waitUntil(() => !app.shows("id:question-panel"));
+    await app.waitFor("text:回答ありがとうございます。完了です。");
+    await app.waitFor("id:send");
+
+    // The grouped tool log contains ask_user and the answer sent back.
+    expect(app.shows("id:toggle-tool-calls-1")).toBe(true);
+    await app.press("id:toggle-tool-calls-1");
+    await app.waitUntil(() => app.texts().some((t) => t.includes("User answered:")));
+    expect(
+      app.texts().some((t) => t.includes("README.md を編集して、今日中にお願いします")),
+    ).toBe(true);
+  } finally {
+    await removeWorkspace(dir);
+  }
+});
+
 test("configures the context limit from settings and the review pane footer", async () => {
   const app = await open(".", WINDOW);
   await app.press("id:open-settings-dialog");

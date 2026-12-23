@@ -84,6 +84,25 @@ impl AgentProvider for MockProvider {
 						let _ = send(ProviderEvent::Done);
 					}
 				}
+				Some(ProviderMessage::User { content, .. }) if content.contains("質問して") => {
+					for chunk in ["確認したいことがあります。", " 質問に答えてください。"] {
+						if !sleep(&cancel) || !send(ProviderEvent::TextDelta(chunk.into())) {
+							return;
+						}
+					}
+					let arguments = serde_json::json!({
+						"questions": [
+							"どのファイルを編集しますか？",
+							"変更の期限や条件はありますか？"
+						]
+					})
+					.to_string();
+					let _ = send(ProviderEvent::ToolCalls(vec![ToolCall {
+						id: "mock-question-1".into(),
+						name: "ask_user".into(),
+						arguments,
+					}]));
+				}
 				Some(ProviderMessage::User { content, .. }) if content.contains("サブエージェント") => {
 					for chunk in ["了解しました。", " サブエージェントを呼び出します。"] {
 						if !sleep(&cancel) || !send(ProviderEvent::TextDelta(chunk.into())) {
@@ -201,6 +220,11 @@ impl AgentProvider for MockProvider {
 						name: "search_files".into(),
 						arguments,
 					}]));
+				}
+				Some(ProviderMessage::Tool { call_id, .. }) if call_id == "mock-question-1" => {
+					if send(ProviderEvent::TextDelta("回答ありがとうございます。完了です。".into())) {
+						let _ = send(ProviderEvent::Done);
+					}
 				}
 				Some(ProviderMessage::Tool { call_id, .. }) if call_id == "mock-search-1" => {
 					if send(ProviderEvent::TextDelta("検索しました。完了です。".into())) {

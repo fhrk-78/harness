@@ -9,7 +9,7 @@ use crate::context;
 use crate::workspace::{ProposalKind, ProposalStatus};
 
 use super::controller::Controller;
-use super::widgets::{icon_label, proposal_title, truncate};
+use super::widgets::{field_caption, icon_label, proposal_title, truncate};
 
 /// The right review pane: the first pending proposal with approve and reject
 /// buttons, and the context usage footer.
@@ -35,15 +35,29 @@ pub(super) fn review_pane(ctrl: &Controller) -> impl IntoElement {
 				.py_3()
 				.border_b_1()
 				.border_color(move || theme().border)
-				.child(icon_label(
-					Tabler::FileDiff,
-					"変更のレビュー",
-					move || theme().card_foreground,
-				)),
+				.child(dynamic({
+					let ctrl = ctrl.clone();
+					move || {
+						if ctrl.pending_question.get().is_some() {
+							icon_label(Tabler::MessageQuestion, "確認", move || {
+								theme().card_foreground
+							})
+							.into_element()
+						} else {
+							icon_label(Tabler::FileDiff, "変更のレビュー", move || {
+								theme().card_foreground
+							})
+							.into_element()
+						}
+					}
+				})),
 		)
 		.child(dynamic({
 			let ctrl = ctrl.clone();
 			move || {
+				if ctrl.pending_question.get().is_some() {
+					return question_panel(&ctrl);
+				}
 				let proposals = ctrl.proposals.get();
 				let Some(proposal) = proposals
 					.iter()
@@ -58,13 +72,13 @@ pub(super) fn review_pane(ctrl: &Controller) -> impl IntoElement {
 							Tabler::Loader2,
 							&format!("実行中: {}", proposal_title(&running.kind)),
 							move || theme().muted_foreground,
-						));
+						)).into_element();
 					}
 					return view().flex_1().p_4().child(icon_label(
 						Tabler::CircleCheck,
 						"承認待ちの変更はありません。",
 						move || theme().muted_foreground,
-					));
+					)).into_element();
 				};
 				let id = proposal.id;
 				let (title, note, approve_label) = match &proposal.kind {
@@ -219,6 +233,7 @@ pub(super) fn review_pane(ctrl: &Controller) -> impl IntoElement {
 									})),
 							),
 					)
+					.into_element()
 			}
 		}))
 		.child(dynamic({
@@ -226,6 +241,86 @@ pub(super) fn review_pane(ctrl: &Controller) -> impl IntoElement {
 			move || subagent_section(&ctrl)
 		}))
 		.child(context_footer(&ctrl))
+}
+
+/// The pending `ask_user` clarifying questions with an answer field, shown
+/// in place of the proposal area until the user answers.
+fn question_panel(ctrl: &Controller) -> AnyElement {
+	let Some(question) = ctrl.pending_question.get() else {
+		return view().into_element();
+	};
+	let mut questions = view().w_full().flex_col().gap_2();
+	for (index, prompt) in question.questions.iter().enumerate() {
+		questions = questions.child(
+			view()
+				.test_id(&format!("question-item-{index}"))
+				.w_full()
+				.p_3()
+				.rounded_md()
+				.bg(move || theme().muted)
+				.child(
+					text(prompt.clone())
+						.text_size(px(13.0))
+						.text_color(move || theme().card_foreground),
+				),
+		);
+	}
+	let answer_value = ctrl.clone();
+	let answer_change = ctrl.clone();
+	let submit_ctrl = ctrl.clone();
+	let error_ctrl = ctrl.clone();
+	view()
+		.test_id("question-panel")
+		.flex_1()
+		.min_h_0()
+		.flex_col()
+		.gap_3()
+		.p_4()
+		.child(icon_label(
+			Tabler::MessageQuestion,
+			"エージェントからの質問",
+			move || theme().card_foreground,
+		))
+		.child(
+			text("不明瞭な点を確認します。回答を入力して送信してください。")
+				.text_size(px(12.0))
+				.text_color(move || theme().muted_foreground),
+		)
+		.child(questions)
+		.child(field_caption("回答"))
+		.child(
+			input()
+				.test_id("question-answer-input")
+				.w_full()
+				.multiline(true)
+				.min_h(px(80.0))
+				.placeholder("回答を入力…")
+				.value(move || answer_value.question_answer.get())
+				.on_change(move |value: &str| answer_change.set_question_answer(value)),
+		)
+		.child(dynamic(move || match error_ctrl.question_error.get() {
+			Some(error) => text(format!("エラー: {error}"))
+				.test_id("question-error")
+				.text_size(px(12.0))
+				.text_color(move || theme().destructive)
+				.into_element(),
+			None => view().into_element(),
+		}))
+		.child(
+			view().w_full().flex_row().justify_end().child(
+				button()
+					.test_id("answer-question")
+					.px_4()
+					.py_2()
+					.rounded_md()
+					.bg(move || theme().primary)
+					.on_press(move || submit_ctrl.answer_question())
+					.child(icon_label(Tabler::Send, "回答する", move || {
+						theme().primary_foreground
+					})),
+			),
+		)
+		.into_element()
 }
 
 /// The sub-agents started through the `subagent` tool, shown between the

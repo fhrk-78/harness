@@ -128,7 +128,7 @@ if (settingsButton) {
 - システムプロンプト（「システムプロンプト」タブ内）: `toggle-default-segment-{id}`（`role` / `edit-approval` / `read-before-edit` / `command-approval`）, `system-prompt-title-input`, `system-prompt-content-input`, `add-system-prompt-segment`, `toggle-system-prompt-segment-{index}`, `remove-system-prompt-segment-{index}`（追加済みセグメント、0始まり）
 - プロバイダー（「プロバイダー」タブ内）: `provider-search-input`（一覧の絞り込み）, `provider-{key}`（genai `AdapterKind::as_lower_str()` のキー。例: `provider-openai`, `provider-openai_resp`）, `toggle-provider-{key}`（オン/オフ）, `provider-key-input-{key}`（API キー上書き）, 選択中カード内のモデルドロップダウン `provider-model-select`（トリガー `provider-model-trigger`、検索欄 `provider-model-search`）
 - 削除確認ダイアログ（セッション）: `confirm-delete-session-dialog`, `close-confirm-delete-session`, `cancel-delete-session`, `confirm-delete-session`
-- チャット/レビュー: `message-input`, `send`, `stop`, `new-conversation`, `export-conversation`, `export-dialog`, `export-path-input`, `pick-export-path`, `export-error`, `cancel-export-dialog`, `confirm-export-dialog`, `close-export-dialog`, `approve`, `reject`、スラッシュコマンド候補パネル `slash-command-candidates` と候補ボタン `slash-candidate-compact` / `slash-candidate-exit`、`@` メンション候補パネル `mention-candidates` と候補ボタン `mention-candidate-{name}`（`@/` を除いたファイルパスまたはスキル名）、送信済みメッセージの添付行 `message-attachment`、サブエージェント一覧 `subagent-list`・各行 `subagent-{id}`（`id` は `sub-1`, `sub-2`, ...）・停止ボタン `cancel-subagent-{id}`、スレッドのアコーディオン `chat-thread-accordion`、メッセージ本文 `chat-message-{index}`、メッセージコピー `copy-message-{index}`（ユーザー/AI 本文のあるメッセージのみ、メッセージの下）、コピー/エクスポート通知 `copy-notice`（画面上部に数秒だけ表示）、ツール呼び出し・結果の折りたたみ `toggle-tool-calls-{index}`（一続きのツール実行の先頭メッセージの index をキーに、連続する複数ステップの呼び出しと結果をまとめて1つのアコーディオンに格納）、モデル選択 `chat-model-select`（トリガー `chat-model-trigger`、検索欄 `chat-model-search`）、Action/Chat 切替 `chat-mode-toggle` / `chat-mode-action` / `chat-mode-chat`、承認ポリシー `approval-policy-select`（トリガー `approval-policy-trigger`）、コンテキスト使用量フッター `context-usage`、`compact-context`
+- チャット/レビュー: `message-input`, `send`, `stop`, `new-conversation`, `export-conversation`, `export-dialog`, `export-path-input`, `pick-export-path`, `export-error`, `cancel-export-dialog`, `confirm-export-dialog`, `close-export-dialog`, `approve`, `reject`、スラッシュコマンド候補パネル `slash-command-candidates` と候補ボタン `slash-candidate-compact` / `slash-candidate-exit`、`@` メンション候補パネル `mention-candidates` と候補ボタン `mention-candidate-{name}`（`@/` を除いたファイルパスまたはスキル名）、送信済みメッセージの添付行 `message-attachment`、`ask_user` の質問パネル `question-panel`・質問 `question-item-{index}`・回答欄 `question-answer-input`・エラー `question-error`・送信ボタン `answer-question`、サブエージェント一覧 `subagent-list`・各行 `subagent-{id}`（`id` は `sub-1`, `sub-2`, ...）・停止ボタン `cancel-subagent-{id}`、スレッドのアコーディオン `chat-thread-accordion`、メッセージ本文 `chat-message-{index}`、メッセージコピー `copy-message-{index}`（ユーザー/AI 本文のあるメッセージのみ、メッセージの下）、コピー/エクスポート通知 `copy-notice`（画面上部に数秒だけ表示）、ツール呼び出し・結果の折りたたみ `toggle-tool-calls-{index}`（一続きのツール実行の先頭メッセージの index をキーに、連続する複数ステップの呼び出しと結果をまとめて1つのアコーディオンに格納）、モデル選択 `chat-model-select`（トリガー `chat-model-trigger`、検索欄 `chat-model-search`）、Action/Chat 切替 `chat-mode-toggle` / `chat-mode-action` / `chat-mode-chat`、承認ポリシー `approval-policy-select`（トリガー `approval-policy-trigger`）、コンテキスト使用量フッター `context-usage`、`compact-context`
 - レイアウト検証用: `open-settings-dialog`（下端付近）
 
 ## Mock プロバイダの決定的応答（ヘッドレステスト専用）
@@ -137,6 +137,7 @@ if (settingsButton) {
 - ユーザー発言（「コマンド」を含む）→ `echo mock-command-ok` の実行を提案（`run_command`）
 - ユーザー発言（「検索」を含む）→ 読み取り専用ツール `search_files` を `{ "pattern": "Search Target" }` で呼び、ツール結果が返ると「検索しました。完了です。」を返す（提案なし）
 - ユーザー発言（「MCP」を含む）→ `mcp__mock__echo` を `{ "text": "hello mcp" }` で呼ぶ提案（Action モードのみ。ヘッドレスでは MCP サーバー `mock` がモック接続され `echo` ツールを公開する）
+- ユーザー発言（「質問して」を含む）→ 途中本文の後に `ask_user`（2件の質問）を呼び、`mock-question-1` のツール結果が返ると「回答ありがとうございます。完了です。」を返す
 - Chat モードのユーザー発言 → ツールを呼ばず「了解しました。 Chat モードのためツールは使用しません。」を返して完了
 - ツール結果 → 完了メッセージ
   - `Applied` で始まる → 「変更を適用しました。完了です。」
@@ -150,7 +151,7 @@ if (settingsButton) {
 ## テスト環境の前提
 
 - ヘッドレスエンジンでは `data_dir()` が `None`。セッション/`settings.json` の保存はテスト間で共有されない
-- `nsh.json` の `capabilities`（`homeDir` と `${homeDir}` の fs read/write）は、テストが `fs/promises` で一時ワークスペースを作るためのもの。`clipboard: true` はチャットのコピー（`set_clipboard_text`）に、`notifications: true` はレスポンス通知（`show_notification`）に必要。Rust 側のファイルアクセスは capability の対象外
+- `nsh.json` の `capabilities`（`homeDir` と `${homeDir}` の fs read/write）は、テストが `fs/promises` で一時ワークスペースを作るためのもの。`clipboard: true` はチャットのコピー（`set_clipboard_text`）に、`notifications: true` はレスポンス通知（応答完了・`ask_user` の質問、`show_notification`）に必要。Rust 側のファイルアクセスは capability の対象外
 - 実アプリの保存先は `~/.fhrk78-harness`（`nsh.json` の `dataDir`、`src/storage.rs`）。ヘッドレスでは `data_dir()` が `None` だが、セッションの一覧・切替と設定（`settings.json` 等）はインメモリで動く
 - スキル（`~/.agents/skills` / ワークスペースの `.agents/skills`）の探索は `src/skills.rs` の `SkillCatalog`。単体テストは一時フォルダを渡して検証し、実ユーザーのホームには依存しない。E2E の Mock はプロンプトを使わないため、テスト環境の実スキルの有無で結果が変わらない
 - システムプロンプトの設定は `src/system_prompt.rs`。`data_dir() == None` のヘッドレスでは `system_prompt.json` に保存されず、`Controller::prompt_settings` のインメモリ状態だけが残る（設定フルページ再オープンでは保持、アプリ再起動では消える）
