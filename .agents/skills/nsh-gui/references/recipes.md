@@ -110,7 +110,7 @@ button()
 
 ### 選択状態を持つボタン（プロバイダ選択・モデル選択・タブ）
 
-「選択中は primary 背景＋primary_foreground、非選択は card 背景＋border＋foreground」。`ctrl.signal.get()` を各クロージャで読むため、クロージャごとに `Controller` を clone する。genai プロバイダーの例は `src/ui/providers_panel.rs` の `provider_card` を参照（`AdapterKind` をキーにし、`provider_enabled(kind)` と `selected_provider` で背景・文字色を切り替える）。独自プロバイダーの登録 UI は無い。
+「選択中は primary 背景＋primary_foreground、非選択は card 背景＋border＋foreground」。`ctrl.signal.get()` を各クロージャで読むため、クロージャごとに `Controller` を clone する。genai プロバイダーの例は `src/ui/providers_panel.rs` の `provider_card` を参照（`AdapterKind` をキーにし、`provider_enabled(kind)` と `selected_provider` で背景・文字色を切り替える）。プロバイダータブの内側タブは `provider_tab_item`（`provider_tab` の `Genai` / `Custom`）を参照。
 
 タブボタン（`settings_dialog.rs` の `tab_item`）は `nsh_base` の `tab()` を使い、`.selected(move || ctrl.settings_tab.get() == tab)` と `.on_press(move |_: &()| ctrl.settings_tab.set(tab))` で選択状態と切替を接続する。`tab` は `Copy` の enum（`SettingsTab`）。背景の primary と文字色の primary_foreground は `Tabs` の `indicator_style` と選択タブの `icon_label` の色クロージャで切り替える。
 

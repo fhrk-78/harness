@@ -60,7 +60,12 @@ test("manages custom providers and retains model pricing and context", async () 
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
   await app.press("id:settings-tab-providers");
+  await app.waitFor("id:provider-tab-genai");
+  expect(app.shows("id:provider-openai")).toBe(true);
+  expect(app.shows("id:custom-provider-name-input")).toBe(false);
+  await app.press("id:provider-tab-custom");
   await app.waitFor("id:custom-provider-name-input");
+  expect(app.shows("id:provider-openai")).toBe(false);
 
   // Validation errors appear in the add form and clear on edit.
   await app.press("id:add-custom-provider");
@@ -135,10 +140,14 @@ test("manages custom providers and retains model pricing and context", async () 
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows("id:chat-model-search"));
 
-  // Reopening settings keeps both providers, their models and the API key.
+  // Reopening settings keeps both providers, their models and the API key;
+  // the provider inner tab starts on genai again.
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
   await app.press("id:settings-tab-providers");
+  await app.waitFor("id:provider-tab-genai");
+  expect(app.shows("id:custom-provider-name-input")).toBe(false);
+  await app.press("id:provider-tab-custom");
   await app.waitFor("id:custom-provider-card-0");
   await app.waitFor("id:custom-provider-card-1");
   expect(app.value("id:custom-provider-key-input-0")).toBe("sk-custom");
@@ -163,12 +172,77 @@ test("manages custom providers and retains model pricing and context", async () 
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
   await app.press("id:settings-tab-providers");
+  await app.press("id:provider-tab-custom");
+  await app.waitFor("id:custom-provider-card-1");
   await app.press("id:remove-custom-provider-1");
   await app.waitUntil(() => !app.shows("id:custom-provider-card-1"));
   expect(app.shows("id:custom-provider-card-0")).toBe(true);
   await app.press("id:remove-custom-provider-0");
   await app.waitUntil(() => !app.shows("id:custom-provider-card-0"));
   await app.waitFor("text:独自プロバイダーは登録されていません。");
+});
+
+test("fills custom provider templates grouped by category", async () => {
+  const app = await open("..", WINDOW);
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-providers");
+  await app.waitFor("id:provider-tab-custom");
+  await app.press("id:provider-tab-custom");
+  await app.waitFor("id:custom-provider-templates");
+
+  // Three category groups and every provided template button are shown.
+  expect(app.shows("id:custom-template-category-cloud")).toBe(true);
+  expect(app.shows("id:custom-template-category-gateway")).toBe(true);
+  expect(app.shows("id:custom-template-category-local")).toBe(true);
+  expect(app.texts()).toContain("クラウド");
+  expect(app.texts()).toContain("ゲートウェイ");
+  expect(app.texts()).toContain("ローカル");
+  for (const id of [
+    "openai",
+    "deepseek",
+    "xai",
+    "groq",
+    "qwen",
+    "opencode",
+    "opencode-go",
+    "openrouter",
+    "vercel-ai-gateway",
+    "inworld-ai",
+    "ollama",
+    "niko1221-strata",
+  ]) {
+    expect(app.shows(`id:custom-provider-template-${id}`)).toBe(true);
+  }
+
+  // Pressing a template fills the name and base URL in the add form.
+  await app.press("id:custom-provider-template-deepseek");
+  expect(app.value("id:custom-provider-name-input")).toBe("DeepSeek");
+  expect(app.value("id:custom-provider-url-input")).toBe("https://api.deepseek.com");
+  await app.press("id:custom-provider-template-opencode-go");
+  expect(app.value("id:custom-provider-name-input")).toBe("OpenCode Go");
+  expect(app.value("id:custom-provider-url-input")).toBe(
+    "https://opencode.ai/inference/go/v1",
+  );
+  await app.press("id:custom-provider-template-niko1221-strata");
+  expect(app.value("id:custom-provider-name-input")).toBe("Niko1221/Strata");
+  expect(app.value("id:custom-provider-url-input")).toBe("http://127.0.0.1:47831/v1");
+
+  // The template values can be added as a provider directly; the API key
+  // field is left untouched by template selection.
+  await app.type("id:custom-provider-key-input", "sk-local");
+  await app.press("id:custom-provider-template-ollama");
+  expect(app.value("id:custom-provider-name-input")).toBe("Ollama");
+  expect(app.value("id:custom-provider-url-input")).toBe("http://localhost:11434/v1");
+  expect(app.value("id:custom-provider-key-input")).toBe("sk-local");
+  await app.press("id:add-custom-provider");
+  await app.waitFor("id:custom-provider-0");
+  expect(app.texts()).toContain("Ollama");
+
+  // Switching back to genai hides the custom providers tab content.
+  await app.press("id:provider-tab-genai");
+  await app.waitFor("id:provider-openai");
+  expect(app.shows("id:custom-provider-templates")).toBe(false);
 });
 
 test("lists genai providers with environment hints", async () => {

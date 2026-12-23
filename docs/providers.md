@@ -12,8 +12,9 @@
 
 ## プロバイダー一覧と設定画面
 
-- 設定フルページの「プロバイダー」タブ（`settings-tab-providers`）に、`AdapterKind::all()` のプロバイダーをカード（`provider-{key}`）で並べる。`key` は `AdapterKind::as_lower_str()`（例: `openai`, `openai_resp`, `anthropic`, `groq`, `xai`, `open_router`, `ollama`, `opencode_go`, `qwen_cloud`）
-- カード一覧の上に検索欄 `provider-search-input`（placeholder「プロバイダーを検索…」）があり、入力した文字列でプロバイダーを絞り込む。プロバイダー表示名（`AdapterKind::as_str()`）・アダプターキー（`AdapterKind::as_lower_str()`）・既定の環境変数名のいずれかを大文字小文字を無視して部分一致で照合し、一致なしのときは「一致するプロバイダーがありません」を表示する。検索文字列は `Controller::provider_search` に保持し、設定フルページを開くたびに空へ戻す
+- 設定フルページの「プロバイダー」タブ（`settings-tab-providers`）は、内側のタブ（`provider-source-tabs`、`nsh_base` の `Tabs` / `Tab` を横並び）で **genai**（`provider-tab-genai`、既定）と **独自プロバイダー**（`provider-tab-custom`）に分かれる。genai 側は `provider-genai-panel`、独自プロバイダー側は `provider-custom-panel` に表示し、設定フルページを開くたびに genai タブへ戻る
+- genai タブには `AdapterKind::all()` のプロバイダーをカード（`provider-{key}`）で並べる。`key` は `AdapterKind::as_lower_str()`（例: `openai`, `openai_resp`, `anthropic`, `groq`, `xai`, `open_router`, `ollama`, `opencode_go`, `qwen_cloud`）
+- genai カード一覧の上に検索欄 `provider-search-input`（placeholder「プロバイダーを検索…」）があり、入力した文字列でプロバイダーを絞り込む。プロバイダー表示名（`AdapterKind::as_str()`）・アダプターキー（`AdapterKind::as_lower_str()`）・既定の環境変数名のいずれかを大文字小文字を無視して部分一致で照合し、一致なしのときは「一致するプロバイダーがありません」を表示する。検索文字列は `Controller::provider_search` に保持し、設定フルページを開くたびに空へ戻す
 - 各カードの内容:
   - プロバイダーボタン `provider-{key}`: アイコンとラベル（`AdapterKind::as_str()`）、環境変数名のヒント（例: `環境変数: OPENAI_API_KEY`、キー不要のアダプタは `APIキー不要（ローカル）`）。押すとそのプロバイダーを選択する
   - オン/オフボタン `toggle-provider-{key}`（`Check`/`X` と「オン」「オフ」）
@@ -98,6 +99,10 @@
   - `models_fetched_at?`: 最後に成功した取得時刻（Unix ミリ秒）
 - 保存・読み込み時に `custom_provider::normalize_providers` が各フィールドを trim し、空の ID/名前/URL や大文字小文字を無視した重複 ID/名前を先勝ちで除去する。API キーは trim する。価格は負・非有限の値を `None` に落とす
 - 追加フォームの検証は名前必須、`http://`/`https://` で始まる URL 必須（空白不可）、名前の大文字小文字を無視した重複拒否。成功時はフォームを空にして保存し、`enabled=true` のまま即座に `/models` を取得する
+- 独自プロバイダータブの上部にテンプレート（`custom-provider-templates`）があり、3カテゴリ（`cloud`「クラウド」/ `gateway`「ゲートウェイ」/ `local`「ローカル」）のカード（`custom-template-category-{category}`）に `custom_provider::TEMPLATES` のボタン（`custom-provider-template-{id}`）を縦並びで表示する。押すと追加フォームの名前とベース URL を埋め（API キー欄は保持）、エラーを消す。選択中（フォームの名前・URL が一致）のボタンは primary 背景＋primary_foreground になる:
+  - クラウド: OpenAI (`https://api.openai.com/v1`), DeepSeek (`https://api.deepseek.com`), xAI (`https://api.x.ai/v1`), Groq (`https://api.groq.com/openai/v1`), Qwen (`https://dashscope-intl.aliyuncs.com/compatible-mode/v1`)
+  - ゲートウェイ: OpenCode (`https://opencode.ai/inference/openai/v1`), OpenCode Go (`https://opencode.ai/inference/go/v1`), OpenRouter (`https://openrouter.ai/api/v1`), Vercel AI Gateway (`https://ai-gateway.vercel.sh/v1`), Inworld AI (`https://api.inworld.ai/v1`)
+  - ローカル: Ollama (`http://localhost:11434/v1`), Niko1221/Strata (`http://127.0.0.1:47831/v1`)
 - 既存カードの API キーは入力中は `Controller::custom_provider_key_drafts` に保持し、フォーカスアウト・Enter・再取得・オン/オフ時にプロバイダ設定へ反映して保存する（入力のたびにカード一覧を再構築してフォーカスを失わないため）
 - オンにしたとき、API キーを変更したとき、再取得ボタン、起動時に有効なプロバイダは `/models` を取得する。失敗時は既存のキャッシュを消さず、一時エラー（`custom_provider_errors`）をカードに表示する
 - 追加した独自プロバイダは genai プロバイダと同じく、チャットのモデル選択・設定「全般」のタイトル生成/承認判定ミニモデル・送信・補助モデルにプロバイダ名のグループで表示される
@@ -237,4 +242,4 @@ nsh run
 - プロバイダー登録/編集/削除ダイアログ（`register_dialog.rs`）は genai 移行に伴い削除した
 - プロバイダー一覧は `src/ui/providers_panel.rs`、MCP サーバー一覧・追加フォーム・編集モーダルは `src/ui/mcp_panel.rs` に分離している。各プロバイダーのカードは外側を静的なツリーで組み、オン/オフ・取得状態・選択中カードのモデルドロップダウンだけを内側の `dynamic` にする（API キー入力欄を `dynamic` の外に置くことで、1文字入力するたびに再構築されてフォーカスが外れるのを防ぐ）
 - モデルのドロップダウンは `nsh_base::select()` を `searchable(true)`・`search_test_id("provider-model-search")` で使い、`value` は選択中プロバイダーが一致し `selected_model` が空でないときだけ `Some(...)`、それ以外は `None` を返す（トリガーも同じ条件でモデル名を表示し、未選択時は空にする）
-- 独自プロバイダー一覧は `src/ui/providers_panel.rs` にあり、genai 一覧の下に「独自プロバイダー」セクション（`custom-providers-section`）を置く。追加フォームは `custom-provider-name-input` / `custom-provider-url-input` / `custom-provider-key-input` と `add-custom-provider` / `clear-custom-provider-draft`、エラーは `custom-provider-add-error`。カードは登録順の `custom-provider-{index}`・`toggle-custom-provider-{index}`・`custom-provider-key-input-{index}`・`refresh-custom-provider-{index}`・`remove-custom-provider-{index}`、選択中カードには `custom-provider-models` と各モデル `custom-model-{index}`（最大コンテキスト・1M トークンあたり料金を表示し、押すとそのモデルを選択）を表示する
+- 独自プロバイダー一覧は `src/ui/providers_panel.rs` にあり、プロバイダータブ内の内側タブで genai と分ける。genai タブは `provider-genai-panel`（説明・`provider-search-input`・genai カード）、独自プロバイダータブは `provider-custom-panel` / `custom-providers-section`（説明・テンプレート・追加フォーム・カード一覧）を表示する。テンプレートは `custom-provider-templates` に3カテゴリ（`custom-template-category-cloud` / `gateway` / `local`、`Cloud` / `Network` / `DeviceDesktop` アイコン）でボタン `custom-provider-template-{id}` を並べ、押すと `Controller::apply_custom_provider_template` が名前と URL を埋める（API キーは保持）。追加フォームは `custom-provider-name-input` / `custom-provider-url-input` / `custom-provider-key-input` と `add-custom-provider` / `clear-custom-provider-draft`、エラーは `custom-provider-add-error`。カードは登録順の `custom-provider-{index}`・`toggle-custom-provider-{index}`・`custom-provider-key-input-{index}`・`refresh-custom-provider-{index}`・`remove-custom-provider-{index}`、選択中カードには `custom-provider-models` と各モデル `custom-model-{index}`（最大コンテキスト・1M トークンあたり料金を表示し、押すとそのモデルを選択）を表示する

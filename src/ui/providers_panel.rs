@@ -1,57 +1,150 @@
-//! The "プロバイダー" settings tab: genai adapter catalog, on/off toggles,
-//! API-key overrides and the selected provider's models.
+//! The "プロバイダー" settings tab: genai adapters and user-defined
+//! OpenAI-compatible providers, separated by inner tabs.
 
 use genai::adapter::AdapterKind;
-use nsh_base::{SelectEntry, SelectItem, button, input, select, theme};
+use nsh_base::{
+	SelectEntry, SelectItem, button, input, select, tab, tabs, theme,
+};
+use nsh_core::geometry::Axis;
 use nsh_core::prelude::*;
-use nsh_icon_tabler::{Tabler, icon};
+use nsh_icon_tabler::{Icon, Tabler, icon};
 
 use crate::agent::genai_provider;
 use crate::custom_provider;
 
-use super::controller::Controller;
+use super::controller::{Controller, ProviderTab};
 use super::settings_dialog::segment_toggle_button;
 use super::widgets::{field_caption, icon_label, label};
 
-/// The "プロバイダー" tab: the genai adapter catalog plus user-defined
+/// The "プロバイダー" tab: inner tabs for genai adapters and custom
 /// OpenAI-compatible providers.
 pub(super) fn providers_panel(ctrl: &Controller) -> AnyElement {
 	let ctrl = ctrl.clone();
-	let search_ctrl = ctrl.clone();
-	let change_ctrl = ctrl.clone();
-	let cards_ctrl = ctrl.clone();
-	let add_section_ctrl = ctrl.clone();
+	let genai_ctrl = ctrl.clone();
+	let custom_ctrl = ctrl.clone();
 	view()
 		.flex_col()
 		.gap_3()
-		.child(
-			view()
-				.flex_col()
-				.gap_2()
-				.child(label(Tabler::Plug, "プロバイダ"))
-				.child(
-					text("genai が対応するプロバイダです。API キーは環境変数を使い、ここで入力したキーがあれば上書きします。オンのプロバイダのモデルが選択肢に表示されます。")
-						.text_size(px(12.0))
-						.text_color(move || theme().muted_foreground),
-				)
-				.child(
-					input()
-						.test_id("provider-search-input")
-						.w_full()
-						.placeholder("プロバイダーを検索…")
-						.value(move || search_ctrl.provider_search.get())
-						.on_change(move |value: &str| {
-							change_ctrl.provider_search.set(value.to_string())
-						}),
-				)
-				.child(dynamic(move || provider_cards(&cards_ctrl))),
-		)
-		.child(custom_providers_section(&add_section_ctrl))
+		.child(provider_tabs(&ctrl))
+		.child(when(
+			move || genai_ctrl.provider_tab.get() == ProviderTab::Genai,
+			move || {
+				view()
+					.test_id("provider-genai-panel")
+					.w_full()
+					.child(genai_providers_panel(&genai_ctrl))
+			},
+		))
+		.child(when(
+			move || custom_ctrl.provider_tab.get() == ProviderTab::Custom,
+			move || {
+				view()
+					.test_id("provider-custom-panel")
+					.w_full()
+					.child(custom_providers_section(&custom_ctrl))
+			},
+		))
 		.into_element()
 }
 
-/// User-defined OpenAI-compatible providers: an add form and provider cards
-/// showing cached models with maximum context and pricing.
+/// The inner tab bar switching between genai adapters and custom providers.
+fn provider_tabs(ctrl: &Controller) -> impl IntoElement + use<> {
+	let ctrl = ctrl.clone();
+	view()
+		.test_id("provider-source-tabs")
+		.w_full()
+		.child(
+			tabs()
+				.accessibility_label("プロバイダー種別")
+				.orientation(Axis::Horizontal)
+				.flex_row()
+				.gap_1()
+				.w_full()
+				.indicator_style(|style| {
+					style
+						.left(px(0.0))
+						.right(px(0.0))
+						.top(px(2.0))
+						.bottom(px(2.0))
+						.rounded_md()
+						.bg(theme().primary)
+				})
+				.child(provider_tab_item(
+					&ctrl,
+					ProviderTab::Genai,
+					"provider-tab-genai",
+					Tabler::Plug,
+					"genai",
+				))
+				.child(provider_tab_item(
+					&ctrl,
+					ProviderTab::Custom,
+					"provider-tab-custom",
+					Tabler::World,
+					"独自プロバイダー",
+				)),
+		)
+}
+
+fn provider_tab_item(
+	ctrl: &Controller,
+	provider_tab: ProviderTab,
+	test_id: &str,
+	glyph: Icon,
+	title: &str,
+) -> impl IntoElement + use<> {
+	let select_ctrl = ctrl.clone();
+	let press_ctrl = ctrl.clone();
+	let color_ctrl = ctrl.clone();
+	tab()
+		.test_id(test_id)
+		.selected(move || select_ctrl.provider_tab.get() == provider_tab)
+		.on_press(move |_: &()| press_ctrl.provider_tab.set(provider_tab))
+		.flex_1()
+		.flex_row()
+		.items_center()
+		.justify_center()
+		.px_3()
+		.py_2()
+		.rounded_md()
+		.child(icon_label(glyph, title, move || {
+			if color_ctrl.provider_tab.get() == provider_tab {
+				theme().primary_foreground
+			} else {
+				theme().foreground
+			}
+		}))
+}
+
+/// The genai adapter catalog: description, search and provider cards.
+fn genai_providers_panel(ctrl: &Controller) -> AnyElement {
+	let search_ctrl = ctrl.clone();
+	let change_ctrl = ctrl.clone();
+	let cards_ctrl = ctrl.clone();
+	view()
+		.flex_col()
+		.gap_2()
+		.child(
+			text("genai が対応するプロバイダです。API キーは環境変数を使い、ここで入力したキーがあれば上書きします。オンのプロバイダのモデルが選択肢に表示されます。")
+				.text_size(px(12.0))
+				.text_color(move || theme().muted_foreground),
+		)
+		.child(
+			input()
+				.test_id("provider-search-input")
+				.w_full()
+				.placeholder("プロバイダーを検索…")
+				.value(move || search_ctrl.provider_search.get())
+				.on_change(move |value: &str| {
+					change_ctrl.provider_search.set(value.to_string())
+				}),
+		)
+		.child(dynamic(move || provider_cards(&cards_ctrl)))
+		.into_element()
+}
+
+/// User-defined OpenAI-compatible providers: templates, an add form and
+/// provider cards showing cached models with maximum context and pricing.
 fn custom_providers_section(ctrl: &Controller) -> AnyElement {
 	let name_value = ctrl.clone();
 	let name_change = ctrl.clone();
@@ -68,15 +161,12 @@ fn custom_providers_section(ctrl: &Controller) -> AnyElement {
 		.test_id("custom-providers-section")
 		.flex_col()
 		.gap_3()
-		.pt_3()
-		.border_t_1()
-		.border_color(move || theme().border)
-		.child(label(Tabler::World, "独自プロバイダー"))
 		.child(
 			text("OpenAI 互換の /models エンドポイントからモデル一覧・最大コンテキスト・料金を取得して保持します。追加したプロバイダは genai と同様にモデル選択へ表示されます。")
 				.text_size(px(12.0))
 				.text_color(move || theme().muted_foreground),
 		)
+		.child(custom_provider_templates(ctrl))
 		.child(
 			view()
 				.test_id("add-custom-provider-form")
@@ -157,6 +247,103 @@ fn custom_providers_section(ctrl: &Controller) -> AnyElement {
 				),
 		)
 		.child(dynamic(move || custom_provider_cards(&cards_ctrl)))
+		.into_element()
+}
+
+/// Preset templates grouped by category (cloud / gateway / local). Pressing
+/// one fills the add form's name and base URL.
+fn custom_provider_templates(ctrl: &Controller) -> AnyElement {
+	let mut columns = view()
+		.test_id("custom-provider-templates")
+		.flex_col()
+		.gap_2()
+		.child(label(Tabler::Template, "テンプレートから追加"));
+	let mut categories = view().w_full().flex_row().items_start().gap_2();
+	for &category in custom_provider::ProviderTemplateCategory::ALL {
+		let glyph = match category {
+			custom_provider::ProviderTemplateCategory::Cloud => Tabler::Cloud,
+			custom_provider::ProviderTemplateCategory::Gateway => Tabler::Network,
+			custom_provider::ProviderTemplateCategory::Local => Tabler::DeviceDesktop,
+		};
+		let mut buttons = view().flex_col().gap_1();
+		for template in custom_provider::TEMPLATES
+			.iter()
+			.filter(|template| template.category == category)
+		{
+			buttons = buttons.child(custom_provider_template_button(ctrl, template));
+		}
+		categories = categories.child(
+			view()
+				.test_id(&format!("custom-template-category-{}", category.key()))
+				.flex_1()
+				.min_w_0()
+				.flex_col()
+				.gap_2()
+				.p_3()
+				.rounded_md()
+				.border_1()
+				.border_color(move || theme().border)
+				.bg(move || theme().card)
+				.child(label(glyph, category.label()))
+				.child(buttons),
+		);
+	}
+	columns = columns.child(categories);
+	columns.into_element()
+}
+
+fn custom_provider_template_button(
+	ctrl: &Controller,
+	template: &'static custom_provider::ProviderTemplate,
+) -> AnyElement {
+	let press_ctrl = ctrl.clone();
+	let bg_ctrl = ctrl.clone();
+	let color_ctrl = ctrl.clone();
+	let name = template.name;
+	let base_url = template.base_url;
+	button()
+		.test_id(&template.test_id())
+		.w_full()
+		.px_2()
+		.py_2()
+		.rounded_md()
+		.border_1()
+		.border_color(move || theme().border)
+		.bg(move || {
+			if bg_ctrl.new_custom_provider_name.get() == name
+				&& bg_ctrl.new_custom_provider_url.get() == base_url
+			{
+				theme().primary
+			} else {
+				theme().card
+			}
+		})
+		.on_press(move || press_ctrl.apply_custom_provider_template(name, base_url))
+		.child(
+			view()
+				.flex_col()
+				.items_start()
+				.gap_1()
+				.text_color(move || {
+					if color_ctrl.new_custom_provider_name.get() == name
+						&& color_ctrl.new_custom_provider_url.get() == base_url
+					{
+						theme().primary_foreground
+					} else {
+						theme().foreground
+					}
+				})
+				.child(
+					text(name)
+						.text_size(px(12.0))
+						.font_weight(FontWeight::SEMIBOLD),
+				)
+				.child(
+					text(base_url)
+						.text_size(px(10.0))
+						.number_of_lines(1),
+				),
+		)
 		.into_element()
 }
 

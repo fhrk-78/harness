@@ -94,6 +94,17 @@ pub(super) enum SettingsTab {
 	About,
 }
 
+/// The provider settings tab's inner tabs: genai adapters or custom
+/// OpenAI-compatible providers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum ProviderTab {
+	/// Built-in genai adapters (default).
+	#[default]
+	Genai,
+	/// User-defined OpenAI-compatible providers.
+	Custom,
+}
+
 /// The transport selected in the MCP tab's add-server form.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(super) enum McpDraftTransport {
@@ -287,6 +298,8 @@ pub(crate) struct Controller {
 	pub(super) new_custom_provider_url: Signal<String>,
 	pub(super) new_custom_provider_key: Signal<String>,
 	pub(super) custom_provider_error: Signal<Option<String>>,
+	/// The inner tab selected in the provider settings tab.
+	pub(super) provider_tab: Signal<ProviderTab>,
 	/// The text typed in the providers tab's provider search field.
 	pub(super) provider_search: Signal<String>,
 	/// The selected genai provider key (`None`: built-in Mock in headless
@@ -484,6 +497,7 @@ impl Controller {
 			new_custom_provider_url: signal(String::new()),
 			new_custom_provider_key: signal(String::new()),
 			custom_provider_error: signal(None),
+			provider_tab: signal(ProviderTab::Genai),
 			provider_search: signal(String::new()),
 			selected_provider: signal(None),
 			selected_model: signal(String::new()),
@@ -1087,6 +1101,16 @@ impl Controller {
 			self.new_custom_provider_name.set(String::new());
 			self.new_custom_provider_url.set(String::new());
 			self.new_custom_provider_key.set(String::new());
+			self.custom_provider_error.set(None);
+		});
+	}
+
+	/// Fills the custom provider add form from a template (name and base
+	/// URL; the API key draft is left untouched).
+	pub(super) fn apply_custom_provider_template(&self, name: &str, base_url: &str) {
+		batch(|| {
+			self.new_custom_provider_name.set(name.to_string());
+			self.new_custom_provider_url.set(base_url.to_string());
 			self.custom_provider_error.set(None);
 		});
 	}
@@ -2355,6 +2379,7 @@ impl Controller {
 		batch(|| {
 			self.settings_tab.set(SettingsTab::General);
 			self.show_settings.set(true);
+			self.provider_tab.set(ProviderTab::Genai);
 			self.provider_search.set(String::new());
 			self.mcp_search.set(String::new());
 			self.mcp_templates_expanded.set(BTreeSet::new());

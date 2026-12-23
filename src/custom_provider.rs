@@ -44,6 +44,137 @@ impl ModelPricing {
 	}
 }
 
+/// Grouping of the built-in custom provider templates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProviderTemplateCategory {
+	/// Hosted model APIs (OpenAI, DeepSeek, ...).
+	Cloud,
+	/// Multi-provider gateways and inference routers.
+	Gateway,
+	/// Local inference servers.
+	Local,
+}
+
+impl ProviderTemplateCategory {
+	/// Categories in display order.
+	pub const ALL: &'static [ProviderTemplateCategory] = &[
+		ProviderTemplateCategory::Cloud,
+		ProviderTemplateCategory::Gateway,
+		ProviderTemplateCategory::Local,
+	];
+
+	/// Stable identifier used in test ids (`cloud`, `gateway`, `local`).
+	pub fn key(self) -> &'static str {
+		match self {
+			ProviderTemplateCategory::Cloud => "cloud",
+			ProviderTemplateCategory::Gateway => "gateway",
+			ProviderTemplateCategory::Local => "local",
+		}
+	}
+
+	/// Japanese heading shown above the category's templates.
+	pub fn label(self) -> &'static str {
+		match self {
+			ProviderTemplateCategory::Cloud => "クラウド",
+			ProviderTemplateCategory::Gateway => "ゲートウェイ",
+			ProviderTemplateCategory::Local => "ローカル",
+		}
+	}
+}
+
+/// One preset for the custom provider add form.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProviderTemplate {
+	pub category: ProviderTemplateCategory,
+	/// Stable slug used in test ids (e.g. `openai`, `opencode-go`).
+	pub id: &'static str,
+	pub name: &'static str,
+	pub base_url: &'static str,
+}
+
+impl ProviderTemplate {
+	/// The template button's test id (`custom-provider-template-{id}`).
+	pub fn test_id(&self) -> String {
+		format!("custom-provider-template-{}", self.id)
+	}
+}
+
+/// Built-in custom provider templates, in the order shown in the UI.
+pub const TEMPLATES: &[ProviderTemplate] = &[
+	ProviderTemplate {
+		category: ProviderTemplateCategory::Cloud,
+		id: "openai",
+		name: "OpenAI",
+		base_url: "https://api.openai.com/v1",
+	},
+	ProviderTemplate {
+		category: ProviderTemplateCategory::Cloud,
+		id: "deepseek",
+		name: "DeepSeek",
+		base_url: "https://api.deepseek.com",
+	},
+	ProviderTemplate {
+		category: ProviderTemplateCategory::Cloud,
+		id: "xai",
+		name: "xAI",
+		base_url: "https://api.x.ai/v1",
+	},
+	ProviderTemplate {
+		category: ProviderTemplateCategory::Cloud,
+		id: "groq",
+		name: "Groq",
+		base_url: "https://api.groq.com/openai/v1",
+	},
+	ProviderTemplate {
+		category: ProviderTemplateCategory::Cloud,
+		id: "qwen",
+		name: "Qwen",
+		base_url: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+	},
+	ProviderTemplate {
+		category: ProviderTemplateCategory::Gateway,
+		id: "opencode",
+		name: "OpenCode",
+		base_url: "https://opencode.ai/inference/openai/v1",
+	},
+	ProviderTemplate {
+		category: ProviderTemplateCategory::Gateway,
+		id: "opencode-go",
+		name: "OpenCode Go",
+		base_url: "https://opencode.ai/inference/go/v1",
+	},
+	ProviderTemplate {
+		category: ProviderTemplateCategory::Gateway,
+		id: "openrouter",
+		name: "OpenRouter",
+		base_url: "https://openrouter.ai/api/v1",
+	},
+	ProviderTemplate {
+		category: ProviderTemplateCategory::Gateway,
+		id: "vercel-ai-gateway",
+		name: "Vercel AI Gateway",
+		base_url: "https://ai-gateway.vercel.sh/v1",
+	},
+	ProviderTemplate {
+		category: ProviderTemplateCategory::Gateway,
+		id: "inworld-ai",
+		name: "Inworld AI",
+		base_url: "https://api.inworld.ai/v1",
+	},
+	ProviderTemplate {
+		category: ProviderTemplateCategory::Local,
+		id: "ollama",
+		name: "Ollama",
+		base_url: "http://localhost:11434/v1",
+	},
+	ProviderTemplate {
+		category: ProviderTemplateCategory::Local,
+		id: "niko1221-strata",
+		name: "Niko1221/Strata",
+		base_url: "http://127.0.0.1:47831/v1",
+	},
+];
+
 /// One model returned by a custom provider's `/models` endpoint.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ModelMetadata {
@@ -651,6 +782,96 @@ mod tests {
 		assert_eq!(providers[0].models[0].pricing.cache_read, None);
 		assert_eq!(providers[1].id, "3");
 		assert_eq!(providers[1].name, "Beta");
+	}
+
+	#[test]
+	fn templates_match_the_supported_catalog() {
+		assert_eq!(
+			ProviderTemplateCategory::ALL
+				.iter()
+				.map(|category| (category.key(), category.label()))
+				.collect::<Vec<_>>(),
+			vec![
+				("cloud", "クラウド"),
+				("gateway", "ゲートウェイ"),
+				("local", "ローカル"),
+			]
+		);
+		assert_eq!(TEMPLATES.len(), 12);
+		let expected = [
+			(ProviderTemplateCategory::Cloud, "OpenAI", "https://api.openai.com/v1"),
+			(ProviderTemplateCategory::Cloud, "DeepSeek", "https://api.deepseek.com"),
+			(ProviderTemplateCategory::Cloud, "xAI", "https://api.x.ai/v1"),
+			(ProviderTemplateCategory::Cloud, "Groq", "https://api.groq.com/openai/v1"),
+			(
+				ProviderTemplateCategory::Cloud,
+				"Qwen",
+				"https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+			),
+			(
+				ProviderTemplateCategory::Gateway,
+				"OpenCode",
+				"https://opencode.ai/inference/openai/v1",
+			),
+			(
+				ProviderTemplateCategory::Gateway,
+				"OpenCode Go",
+				"https://opencode.ai/inference/go/v1",
+			),
+			(
+				ProviderTemplateCategory::Gateway,
+				"OpenRouter",
+				"https://openrouter.ai/api/v1",
+			),
+			(
+				ProviderTemplateCategory::Gateway,
+				"Vercel AI Gateway",
+				"https://ai-gateway.vercel.sh/v1",
+			),
+			(
+				ProviderTemplateCategory::Gateway,
+				"Inworld AI",
+				"https://api.inworld.ai/v1",
+			),
+			(
+				ProviderTemplateCategory::Local,
+				"Ollama",
+				"http://localhost:11434/v1",
+			),
+			(
+				ProviderTemplateCategory::Local,
+				"Niko1221/Strata",
+				"http://127.0.0.1:47831/v1",
+			),
+		];
+		for (template, (category, name, base_url)) in TEMPLATES.iter().zip(expected) {
+			assert_eq!(template.category, category);
+			assert_eq!(template.name, name);
+			assert_eq!(template.base_url, base_url);
+			assert!(validate_base_url(template.base_url).is_ok());
+			assert!(template.test_id().starts_with("custom-provider-template-"));
+		}
+		assert_eq!(
+			TEMPLATES
+				.iter()
+				.filter(|template| template.category == ProviderTemplateCategory::Cloud)
+				.count(),
+			5
+		);
+		assert_eq!(
+			TEMPLATES
+				.iter()
+				.filter(|template| template.category == ProviderTemplateCategory::Gateway)
+				.count(),
+			5
+		);
+		assert_eq!(
+			TEMPLATES
+				.iter()
+				.filter(|template| template.category == ProviderTemplateCategory::Local)
+				.count(),
+			2
+		);
 	}
 
 	#[test]
