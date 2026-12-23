@@ -30,7 +30,7 @@
 - 情報タブ: 設定の「情報」タブにアプリ名 `fhrk-78/harness`・バージョン（`env!("CARGO_PKG_VERSION")`）・作者「春原はぴ」・ウェブサイト `https://hapichan.dev`・リポジトリ `https://github.com/fhrk-78/harness` を表示し、URL は `link` コンポーネントと `nsh.json` の `openUrl` capability で外部ブラウザに開く
 - セッション削除: サイドバーのゴミ箱ボタンから確認ダイアログを経て削除。アクティブ削除時は残っているセッションへ切替、最後なら空状態にする
 - 正式名称は **fhrk-78/harness**。`/` を含められない技術名・パッケージ名は **fhrk78-harness**（`Cargo.toml` package name、`nsh.json` `"name"`、native module `fhrk78-harness/native`）
-- バージョン形式は`(西暦-2000).(alpha|beta|)-(番号)`であり、互換性を求める場合は`(西暦-2000).(alphaなら0, betaなら1, releaseなら2).(番号)`を使う。
+- バージョン形式は`(西暦-2000).(alpha|beta|)-(番号)`であり、互換性を求める場合は`(西暦-2000).(alphaなら0, betaなら1, releaseなら2).(番号-1)`を使う。
 
 ## 必ず読むドキュメント（作業前に該当するものを読むこと）
 

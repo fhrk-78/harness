@@ -1,9 +1,12 @@
-# 26.beta-1
+# 26.beta-2
 
 - Refactor: E2E テストを領域別の `tests/*.test.tsx`（承認・ツール・チャット・設定・プロバイダー・コンテキスト・スラッシュコマンド・セッション・MCP）に分割し、共通ヘルパーを `tests/helpers.ts` に切り出し
 - Enhance: 不明瞭な点を最初のターンで確認できる `ask_user` ツールを追加し、右レビューペインの質問パネルから回答できるように（レスポンス通知がオンのときは質問時にも通知）
 - Enhance: 設定でレスポンス通知をオンにしているとき、エージェントの応答完了時に nsh の Notifications で通知するように
 - Enhance: 会話を Markdown ファイルとしてエクスポートできるように（保存先確認モーダル・OS の保存ダイアログ対応）
+
+# 26.beta-1
+
 - Enhance: サブエージェントを呼び出して管理する `subagent` ツール（読み取り専用・バックグラウンド実行）を追加
 - Enhance: MCP 設定にブラウザ操作（Browser-Use）MCP テンプレート（Playwright / Chrome Devtools / Firefox MCP）を追加し、一覧に「ブラウザ操作」カテゴリを追加
 - Enhance: チャット入力欄の `@` メンションでワークスペースのファイル（`@/README.md`）やスキル（`@skill-name`）をコンテキストに追加できるように

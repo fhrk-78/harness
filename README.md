@@ -2,7 +2,7 @@
 
 AIに作らせてるAIハーネス
 
-26.0.3の[Commit`a00755d`](https://github.com/fhrk-78/harness/commit/a00755d8a13dcda280fd3852cedaf151b2a82472)からMITでライセンスされています
+26.beta-1の[Commit`a00755d`](https://github.com/fhrk-78/harness/commit/a00755d8a13dcda280fd3852cedaf151b2a82472)からMITでライセンスされています
 
 自己主張が強いんじゃなくて、かっこいい名前が思い浮かばなかっただけな😠
 
