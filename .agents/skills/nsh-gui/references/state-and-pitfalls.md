@@ -111,6 +111,7 @@ owner.run(move || {
 - セッション削除確認: `session_delete: Option<SessionMeta>`
 - エラーは `error: Signal<Option<String>>` に置き、モーダル内に `when(ctrl.error.get().is_some(), ...)` で表示。ダイアログを開くときに `error` をクリアする
 - 会話エクスポートは `src/export.rs`（NSH 非依存）の `markdown` / `suggested_file_name` / `default_path` と `Controller::export_open`（`bool`）・`export_path`・`export_error` が担当する。`export-conversation` で `open_export_dialog` が既定パス（ワークスペース、無ければホーム配下、タイトルを安全化した `.md`）を入れて `export-dialog` を開き、`set_export_path` は入力変更と同時にエラーを消す。`pick_export_path` は `pick_save_path(SaveDialog ...)` を `owner.run(|| spawn(async ...))` で開き、選択結果か「保存先を選択できません」を反映する。`confirm_export` は空パス・空会話を拒否し、`std::fs::write` 成功でモーダルを閉じて `show_copy_notice("エクスポートしました")`、失敗は `export_error` に入れる（UI が `エラー: ...` を表示）。`cancel_export_dialog` / `close_export_dialog` は下書きとエラーを破棄する
+- レスポンス通知は `Controller::notify_response: Signal<bool>`（`settings.json` の `notify_response`、既定 false）と `select_notify_response` で切り替え、設定「全般」タブの `toggle-notify-response` から操作する。`ProviderEvent::Done`（応答完了）で `maybe_notify_response` が `Notification`（id `response-{session_id}`、タイトル `fhrk-78/harness`、本文はセッションタイトル+最新エージェント応答の先頭120文字）を作り、`owner.run(|| spawn(async ...))` で `notification_permission` / `request_notification_permission` を確認してから `show_notification` を呼ぶ。TUI（`Idiom::Terminal`）とオフ時は何もしない。`nsh.json` の `capabilities.notifications: true` が必要
 - モーダルの表示順は `src/ui/mod.rs` の `shell()` の子の順序。後ろほど上に重なり、前面のモーダルが背面の操作をブロックする。テストではモーダル表示中に背面の UI を操作しない
 
 ## ライフタイムの落とし穴（`impl IntoElement + use`）

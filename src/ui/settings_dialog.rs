@@ -621,6 +621,28 @@ fn general_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 					}
 				})),
 		)
+		.child(
+			view()
+				.flex_col()
+				.gap_2()
+				.child(label(Tabler::Bell, "レスポンス通知"))
+				.child(
+					text("エージェントの応答が完了したとき、OS の通知で知らせます。TUI では通知されません。")
+						.text_size(px(12.0))
+						.text_color(move || theme().muted_foreground),
+				)
+				.child(dynamic({
+					let ctrl = ctrl.clone();
+					move || {
+						let enabled = ctrl.notify_response.get();
+						let press_ctrl = ctrl.clone();
+						segment_toggle_button("toggle-notify-response", enabled, move || {
+							press_ctrl
+								.select_notify_response(!press_ctrl.notify_response.get_untracked());
+						})
+					}
+				})),
+		)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

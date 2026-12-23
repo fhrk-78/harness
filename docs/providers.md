@@ -132,6 +132,7 @@
   "title_model": { "provider": "openai", "model": "gpt-4o-mini" },
   "judge_model": { "provider": "openai_resp", "model": "gpt-5-mini" },
   "auto_compact": true,
+  "notify_response": false,
   "context_limit_tokens": 128000,
   "send_key": "enter",
   "theme_mode": "system",
@@ -141,6 +142,7 @@
 ```
 
 - `title_model` / `judge_model` は未設定なら `null`。プロバイダーキーは `AdapterKind::as_lower_str()`、モデルは名前空間なしのモデル名
+- `notify_response` は設定「全般」タブのレスポンス通知のオン/オフ（既定 `false`、`settings.json` に保存）。オンのときだけエージェントの応答完了時に `nsh` の Notifications（`show_notification`、`nsh.json` の `capabilities.notifications: true`）で通知する。TUI では通知しない
 - `context_limit_tokens` はコンテキスト使用率と自動圧縮しきい値の基準になる上限トークン数（既定 `128000`、0 以下は保存・読み込み時に既定へ戻す）。設定の「全般」タブの `context-limit-input` または右レビューペインの使用量表示の下の `context-limit-main-input` から `128000` / `256k` / `1m` のような形式で入力できる
 - `provider_api_keys` / `provider_enabled` は空でも `{}` として保存される。旧ファイルにこれらが無い場合は空として読み込む
 - `disabled_skills` は設定「スキル」タブのオフにしたスキル名、`mcp_servers` は設定「MCP」タブで登録した MCP サーバー（省略時は空配列、詳細は [mcp.md](mcp.md)）。検索テンプレートから追加したサーバーは内部タグ `"for": "search"` を持ち、一覧では「検索プロバイダー」と「MCP一覧」のカテゴリに分けて表示する

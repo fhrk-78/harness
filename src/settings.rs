@@ -197,6 +197,9 @@ pub struct AppSettings {
 	/// Automatically summarize older conversation messages when estimated
 	/// context usage reaches [`crate::context::AUTO_COMPACT_PERCENT`].
 	pub auto_compact: bool,
+	/// Show an OS notification (`nsh`'s `Notifications`) when an agent
+	/// response completes. Terminals (TUI) have no notifications.
+	pub notify_response: bool,
 	/// Context window limit in tokens used for the usage percentage and the
 	/// automatic compression threshold (default
 	/// [`crate::context::DEFAULT_CONTEXT_LIMIT_TOKENS`]).
@@ -227,6 +230,7 @@ impl Default for AppSettings {
 			title_model: None,
 			judge_model: None,
 			auto_compact: true,
+			notify_response: false,
 			context_limit_tokens: crate::context::DEFAULT_CONTEXT_LIMIT_TOKENS,
 			send_key: SendKey::Enter,
 			theme_mode: ThemeMode::System,
@@ -401,6 +405,7 @@ pub fn save(data_dir: &Path, settings: &AppSettings) -> Result<(), String> {
 		title_model: normalize(settings.title_model.clone()),
 		judge_model: normalize(settings.judge_model.clone()),
 		auto_compact: settings.auto_compact,
+		notify_response: settings.notify_response,
 		context_limit_tokens: normalize_context_limit(settings.context_limit_tokens),
 		send_key: settings.send_key,
 		theme_mode: settings.theme_mode,
@@ -449,6 +454,7 @@ mod tests {
 				model: " mini-judge ".into(),
 			}),
 			auto_compact: false,
+			notify_response: true,
 			context_limit_tokens: 256_000,
 			send_key: SendKey::CtrlEnter,
 			theme_mode: ThemeMode::Dark,
@@ -520,6 +526,7 @@ mod tests {
 					model: "mini-judge".into(),
 				}),
 				auto_compact: false,
+				notify_response: true,
 				context_limit_tokens: 256_000,
 				send_key: SendKey::CtrlEnter,
 				theme_mode: ThemeMode::Dark,
@@ -566,6 +573,7 @@ mod tests {
 			model: "m".into(),
 		}));
 		assert!(loaded.auto_compact);
+		assert!(!loaded.notify_response);
 		assert_eq!(
 			loaded.context_limit_tokens,
 			crate::context::DEFAULT_CONTEXT_LIMIT_TOKENS

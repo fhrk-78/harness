@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use genai::adapter::AdapterKind;
 use nsh_core::file_dialog::{FileFilter, SaveDialog};
+use nsh_core::notifications::{Notification, NotificationPermission};
 use nsh_core::prelude::*;
 
 use crate::agent::genai_provider;
@@ -345,6 +346,8 @@ pub(crate) struct Controller {
 	/// Whether older conversation messages are automatically compressed at
 	/// the auto threshold when a turn ends.
 	pub(super) auto_compact: Signal<bool>,
+	/// Whether an OS notification is shown when an agent response completes.
+	pub(super) notify_response: Signal<bool>,
 	/// Context window limit in tokens (percentage and auto-compression use).
 	pub(super) context_limit_tokens: Signal<usize>,
 	/// Draft text of the context limit input in the settings page.
@@ -466,6 +469,7 @@ impl Controller {
 			title_model: signal(app_settings.title_model),
 			judge_model: signal(app_settings.judge_model),
 			auto_compact: signal(auto_compact),
+			notify_response: signal(app_settings.notify_response),
 			context_limit_tokens: signal(context_limit),
 			context_limit_input: signal(context_limit.to_string()),
 			new_prompt_segment_title: signal(String::new()),
@@ -959,6 +963,15 @@ impl Controller {
 		self.save_settings();
 	}
 
+	/// Turns OS response notifications on/off and saves the setting.
+	pub(super) fn select_notify_response(&self, enabled: bool) {
+		if self.notify_response.get_untracked() == enabled {
+			return;
+		}
+		self.notify_response.set(enabled);
+		self.save_settings();
+	}
+
 	/// Updates the context limit input draft and applies/saves the limit as
 	/// soon as `value` parses (e.g. `128000`, `256k`, `1m`).
 	pub(super) fn edit_context_limit(&self, value: &str) {
@@ -1396,6 +1409,7 @@ impl Controller {
 			title_model: self.title_model.get_untracked(),
 			judge_model: self.judge_model.get_untracked(),
 			auto_compact: self.auto_compact.get_untracked(),
+			notify_response: self.notify_response.get_untracked(),
 			context_limit_tokens: self.context_limit_tokens.get_untracked(),
 			send_key: self.send_key.get_untracked(),
 			theme_mode: self.theme_mode.get_untracked(),
@@ -2025,6 +2039,47 @@ impl Controller {
 		}
 	}
 
+	/// Shows an OS notification via `nsh`'s Notifications when enabled and a
+	/// terminal is not in use. The body previews the latest agent response
+	/// and the session title; permission is requested when needed.
+	fn maybe_notify_response(&self) {
+		if !self.notify_response.get_untracked() || Self::is_terminal_idiom() {
+			return;
+		}
+		let id = format!(
+			"response-{}",
+			self.active_session
+				.get_untracked()
+				.unwrap_or_else(|| "current".to_string())
+		);
+		let session_title = self.current_conversation_title();
+		let preview = notification_preview(&self.conversation.get_untracked());
+		let body = match (
+			session_title.is_empty() || session_title == session::DEFAULT_TITLE,
+			preview.is_empty(),
+		) {
+			(true, true) => "応答が完了しました".to_string(),
+			(true, false) => preview,
+			(false, true) => session_title,
+			(false, false) => format!("{session_title}: {preview}"),
+		};
+		let notification = Notification::new(id, "fhrk-78/harness", body);
+		let owner = self.owner;
+		owner.run(move || {
+			spawn(async move {
+				let permission = notification_permission().await;
+				let permission = if permission == NotificationPermission::Default {
+					request_notification_permission().await
+				} else {
+					permission
+				};
+				if permission == NotificationPermission::Granted {
+					let _ = show_notification(notification).await;
+				}
+			});
+		});
+	}
+
 	/// Summarizes the older prefix of the conversation in the background
 	/// and replaces it with a `Summary` message on success.
 	fn start_compaction(&self) -> Result<(), String> {
@@ -2569,6 +2624,7 @@ impl Controller {
 							ctrl.busy.set(false);
 							ctrl.cancel.borrow_mut().take();
 							ctrl.save_session();
+							ctrl.maybe_notify_response();
 							ctrl.maybe_auto_compact();
 							return;
 						}
@@ -2592,6 +2648,7 @@ impl Controller {
 				{
 					ctrl.busy.set(false);
 					ctrl.save_session();
+					ctrl.maybe_notify_response();
 					ctrl.maybe_auto_compact();
 				}
 			});
@@ -3143,6 +3200,31 @@ impl Controller {
 	}
 }
 
+/// A one-line preview of the latest assistant text for response
+/// notifications, collapsed whitespace and truncated to 120 characters.
+fn notification_preview(messages: &[ProviderMessage]) -> String {
+	let content = messages
+		.iter()
+		.rev()
+		.find_map(|message| match message {
+			ProviderMessage::Assistant { content, .. } if !content.trim().is_empty() => {
+				Some(content.as_str())
+			}
+			_ => None,
+		})
+		.unwrap_or_default();
+	let collapsed = content.split_whitespace().collect::<Vec<_>>().join(" ");
+	if collapsed.is_empty() {
+		return String::new();
+	}
+	let count = collapsed.chars().count();
+	let mut preview: String = collapsed.chars().take(120).collect();
+	if count > 120 {
+		preview.push('…');
+	}
+	preview
+}
+
 /// Text of one user or assistant message for copying (`None` for tool
 /// results, summaries and empty messages).
 fn message_copy_text(message: &ProviderMessage) -> Option<&str> {
@@ -3235,5 +3317,38 @@ fn command_result(output: &CommandOutput) -> (ProposalStatus, String) {
 			ProposalStatus::Failed(reason.clone()),
 			format!("Command failed ({reason}):\n{}", detail.trim()),
 		)
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn notification_preview_collapses_and_truncates_latest_assistant_text() {
+		assert_eq!(notification_preview(&[]), "");
+		let messages = vec![
+			ProviderMessage::Assistant {
+				content: "first response".into(),
+				tool_calls: Vec::new(),
+			},
+			ProviderMessage::Tool {
+				call_id: "call-1".into(),
+				content: "tool output".into(),
+			},
+			ProviderMessage::Assistant {
+				content: "  latest\n  response  ".into(),
+				tool_calls: Vec::new(),
+			},
+		];
+		assert_eq!(notification_preview(&messages), "latest response");
+
+		let long = "あ".repeat(130);
+		let preview = notification_preview(&[ProviderMessage::Assistant {
+			content: long,
+			tool_calls: Vec::new(),
+		}]);
+		assert_eq!(preview.chars().count(), 121);
+		assert!(preview.ends_with('…'));
 	}
 }

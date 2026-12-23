@@ -1045,17 +1045,65 @@ test("configures automatic compression in the general settings tab", async () =>
   await app.waitFor("id:toggle-auto-compact");
   expect(app.texts()).toContain("自動圧縮");
   expect(app.texts().filter((t) => t === "オン").length).toBe(1);
+  expect(app.texts().filter((t) => t === "オフ").length).toBe(1);
   await app.press("id:toggle-auto-compact");
-  await app.waitUntil(() => app.texts().filter((t) => t === "オフ").length === 1);
+  await app.waitUntil(() => app.texts().filter((t) => t === "オフ").length === 2);
   await app.press("id:close-settings-dialog");
   await app.waitUntil(() => !app.shows("id:settings-dialog"));
 
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
   await app.waitFor("id:toggle-auto-compact");
-  expect(app.texts().filter((t) => t === "オフ").length).toBe(1);
+  expect(app.texts().filter((t) => t === "オフ").length).toBe(2);
   await app.press("id:toggle-auto-compact");
   await app.waitUntil(() => app.texts().filter((t) => t === "オン").length === 1);
+});
+
+test("configures response notifications in the general settings tab", async () => {
+  const dir = makeWorkspace("notify");
+  await mkdir(dir, { recursive: true });
+  try {
+    const app = await open(".", WINDOW);
+    await app.press("id:open-settings-dialog");
+    await app.waitFor("id:settings-dialog");
+    await app.waitFor("id:toggle-notify-response");
+    expect(app.texts()).toContain("レスポンス通知");
+    expect(app.texts().some((t) => t.includes("TUI では通知されません"))).toBe(true);
+    // Notifications default to off (auto compaction is on).
+    expect(app.texts().filter((t) => t === "オフ").length).toBe(1);
+
+    await app.press("id:toggle-notify-response");
+    await app.waitUntil(() => app.texts().filter((t) => t === "オン").length === 2);
+    await app.press("id:close-settings-dialog");
+    await app.waitUntil(() => !app.shows("id:settings-dialog"));
+
+    // The setting is kept when the settings page is reopened.
+    await app.press("id:open-settings-dialog");
+    await app.waitFor("id:settings-dialog");
+    await app.waitFor("id:toggle-notify-response");
+    expect(app.texts().filter((t) => t === "オン").length).toBe(2);
+
+    // Showing a notification is unavailable in headless tests, but the
+    // response path still completes normally with notifications enabled.
+    await app.press("id:close-settings-dialog");
+    await app.waitUntil(() => !app.shows("id:settings-dialog"));
+    await app.type("id:workspace-input", dir);
+    await app.submit("id:workspace-input");
+    await app.type("id:message-input", "hello.txt を作成して");
+    await app.press("id:send");
+    await app.waitFor("id:approve");
+    await app.press("id:approve");
+    await app.waitFor("text:変更を適用しました。完了です。");
+    await app.waitFor("id:send");
+
+    await app.press("id:open-settings-dialog");
+    await app.waitFor("id:settings-dialog");
+    await app.waitFor("id:toggle-notify-response");
+    await app.press("id:toggle-notify-response");
+    await app.waitUntil(() => app.texts().filter((t) => t === "オフ").length === 1);
+  } finally {
+    await removeWorkspace(dir);
+  }
 });
 
 test("configures the context limit from settings and the review pane footer", async () => {
