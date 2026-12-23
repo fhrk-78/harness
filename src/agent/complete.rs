@@ -2,15 +2,13 @@
 //! such as session titles, approval risk judgement and context compression.
 //! Nothing here depends on NSH.
 
-use std::collections::BTreeMap;
+use super::CompletionTarget;
 
-/// Sends one user prompt to `model` in Chat mode (no tools, default chat
-/// prompt) through the provider and returns the response text.
+/// Sends one user prompt to the target model in Chat mode (no tools, default
+/// chat prompt) through the provider and returns the response text.
 pub(crate) fn complete_text(
-	provider_key: &str,
-	model: &str,
-	api_keys: &BTreeMap<String, String>,
+	target: &CompletionTarget,
 	prompt: &str,
 ) -> Result<String, String> {
-	super::genai_provider::complete_text(provider_key, model, api_keys, prompt)
+	super::genai_provider::complete_text(target, prompt)
 }

@@ -6,6 +6,7 @@
 
 - [genai](https://github.com/jeremychone/rust-genai) crate（0.7）によるマルチプロバイダ対応。OpenAI / OpenAI Responses / Anthropic / Gemini / xAI / Groq / Qwen Cloud / OpenRouter / Ollama / OpenCode Go など `AdapterKind` の各プロバイダーを利用でき、ストリーミング表示・ツール呼び出し・補助モデル呼び出しに対応
 - プロバイダー: 設定の「プロバイダー」タブに genai のプロバイダー一覧を表示し、一覧上部の検索欄でプロバイダーを絞り込める。各プロバイダーのオン/オフと API キー上書きを設定できる。API キーは既定で genai 標準の環境変数（`OPENAI_API_KEY` / `GROQ_API_KEY` / `XAI_API_KEY` / `OPEN_ROUTER_API_KEY` など）を使い、入力した上書きキーがあれば優先する。オフのプロバイダーはモデル選択肢・補助モデル・送信から除外される
+- 独自プロバイダー: 設定の「プロバイダー」タブで、独自の OpenAI 互換プロバイダーを複数追加・削除・オン/オフできる（名前・ベース URL・任意の API キー。`settings.json` の `custom_providers` に保存）。`{base_url}/models` から取得したモデル一覧と、モデルごとの最大コンテキスト（`context_length` / `max_input_tokens` / `context_window` / `max_model_len` / `max_tokens`）・料金（`pricing.prompt` / `pricing.completion` / `pricing.input_cache_read` / `pricing.input_cache_write` や `input_cost_per_token` / `output_cost_per_token` など）を保持し、選択中プロバイダーのカードにモデル・最大コンテキスト・料金（1M トークンあたり）を表示する。登録したプロバイダは genai と同様にチャットのモデル選択・ミニモデル選択・送信に使える
 - MCP: [rmcp](https://github.com/modelcontextprotocol/rust-sdk) crate（3.16）の `client` feature で外部 MCP サーバー（ローカルの stdio コマンド / Streamable HTTP の URL）へ接続し、`tools/list` で取得したツールを Action モードで `mcp__<server>__<tool>` としてモデルに公開する。設定の「MCP」タブでサーバーの追加（stdio の環境変数・Streamable HTTP のカスタムヘッダーを含む）・検索・編集・削除・オン/オフと接続状態・検出ツールを確認できる（`settings.json` の `mcp_servers` に保存）。各カードの編集ボタンから編集モーダルを開き、名前・接続方式・引数・環境変数・URL・ヘッダーを変更できる（順序とオン/オフ状態は維持）。テンプレートは用途別の2つのアコーディオンカード（初期状態は折りたたみ）に分かれ、検索用（Tavily / Perplexity / Exa / Brave Search API）とブラウザ操作用（Playwright / Chrome Devtools / Firefox MCP）を縦並びで追加できる。テンプレートから追加したサーバーには内部タグ `for: "search"` / `for: "browseruse"` を保存し、一覧の「検索プロバイダー」「ブラウザ操作」カテゴリに表示する。通常追加のサーバーは「MCP一覧」カテゴリに表示する。登録済みのテンプレートは選択できない。追加フォームには入力を空に戻す「クリア」ボタンがある。Tavily と Perplexity は Bearer トークン、Brave Search API は環境変数 `BRAVE_API_KEY` が必須（ブラウザ操作テンプレートは認証不要）。MCP ツールの実行は全ツール承認必須で、レビューペインに提案（サーバー名・ツール名・引数 JSON）を表示し、承認後にのみ実行する
 - ファイル検索: 読み取り専用ツール `search_files` で正規表現（Rust regex）による内容検索ができる。`path` がファイルなら単一ファイル、フォルダなら複数ファイルを再帰検索、省略時はワークスペース全体を検索し、`include` でワークスペース相対パスを正規表現フィルタできる。`path:line: text` 形式の一致行を最大 200 件返し、承認は不要
 - サブエージェント: `subagent` ツールで読み取り専用のサブエージェントをバックグラウンド起動・管理できる（`action` は `run` / `status` / `wait` / `cancel` / `list`）。サブエージェントは現在のモデル・プロンプト設定で動き、読み取り専用ツール（`list_files` / `search_files` / `read_file` / `read_skill`）だけを使える（ファイル変更・コマンド実行・MCP ツールは渡されない）。結果は `wait` / `status` で回収でき、実行中のサブエージェントは右レビューペインの一覧から停止できる
@@ -25,7 +26,7 @@
 - システムプロンプトはセグメント単位で組み立て、設定の「システムプロンプト」タブでデフォルトセグメントのオン/オフと、タイトル・内容を持つ独自セグメントの追加・削除・オン/オフができる。設定は `~/.fhrk78-harness/system_prompt.json` に保存される
 - 設定の「全般」タブからテーマ（`システム` / `ライト` / `ダーク`）、セッションタイトル生成用と承認判定用のミニモデル（有効なプロバイダー・モデル単位）、コンテキスト上限（トークン数、既定 128000、`256k` や `1m` の接尾辞も入力可）、送信キー（`Enterで送信（デフォルト）` / `Enter+Ctrlで送信`）、自動圧縮のオン/オフを設定できる。「スキル」タブでは認識しているスキルをオン/オフできる
 - テーマは `settings.json` の `theme_mode` に保存され、`システム` は OS のライト/ダーク設定に従い、`ライト` / `ダーク` は固定の外観になる（NSH のテーマトークンで全画面を描画）
-- 設定画面: ワークスペース表示と入れ替わる**フルページ**として表示し、「戻る」で元のワークスペースに戻る。左に `nsh/base` の `Tabs` / `Tab` による縦タブ（全般 / プロバイダー / MCP / システムプロンプト / スキル / 情報、上下キーと Home/End で移動、選択インジケータ付き）、右に最大幅 760 で中央寄せしたスクロール可能な設定内容を置く
+- 設定画面: ワークスペース表示と入れ替わる**フルページ**として表示し、「戻る」で元のワークスペースに戻る。左に `nsh/base` の `Tabs` / `Tab` による縦タブ（全般 / プロバイダー / MCP / システムプロンプト / スキル / 情報、上下キーと Home/End で移動、選択インジケータ付き）、右に最大幅 760 で中央寄せしたスクロール可能な設定内容を置く。「プロバイダー」タブには genai プロバイダの一覧に加え、独自プロバイダーの追加フォームと一覧（オン/オフ・API キー編集・再取得・削除・料金と最大コンテキスト付きモデル一覧）がある
 - 設定の「情報」タブにアプリ名（`fhrk-78/harness`）とバージョン（`Cargo.toml` の package version）、作者（春原はぴ / `https://hapichan.dev`）、ソースリポジトリ（`https://github.com/fhrk-78/harness`）への外部リンクを表示する
 - チャット入力欄: 複数行入力に対応し、Shift+Enter で改行できる。既定は Enter で送信し、設定の「全般」タブで「Enter+Ctrlで送信」を選ぶと Enter は改行・Ctrl+Enter で送信になる。TUI では端末が Ctrl+Enter を区別できないため「Enter+Ctrlで送信」は無効化され、常に Enter で送信する
 - TUI レイアウト: 端末幅に応じてサイドバーとレビューペインの幅を縮め、80〜120 桁の狭い端末でもチャット欄が潰れずユーザーメッセージが折り返される
@@ -76,7 +77,7 @@ cargo run     # Win32 バックエンドで直接起動
 
 ```
 ~/.fhrk78-harness/
-  settings.json               # ミニモデル、テーマ、コンテキスト上限（context_limit_tokens）、送信キー、自動圧縮、プロバイダーのオン/オフと API キー上書き、オフにしたスキル（disabled_skills）、MCP サーバー設定（mcp_servers）
+  settings.json               # ミニモデル、テーマ、コンテキスト上限（context_limit_tokens）、送信キー、自動圧縮、プロバイダーのオン/オフと API キー上書き、独自プロバイダーとモデル料金/最大コンテキスト（custom_providers）、オフにしたスキル（disabled_skills）、MCP サーバー設定（mcp_servers）
   system_prompt.json          # デフォルトセグメントのオン/オフと、タイトル・内容付き追加セグメント
   sessions/
     index.json                # アクティブなセッションIDと、セッション→フォルダの対応表
@@ -87,7 +88,7 @@ cargo run     # Win32 バックエンドで直接起動
 - 旧 `providers.json` は genai 移行に伴い使わなくなった（残っていても読み込まない）
 - 会話内容、API キーの上書き、アプリ設定は平文 JSON で保存されます（ローカル PC 前提）
 
-genai ベースのプロバイダー管理・モデル切替の詳細は [providers.md](providers.md) を、MCP クライアント・設定・承認フローの詳細は [mcp.md](mcp.md) を参照してください。
+genai ベースのプロバイダー管理・モデル切替・独自プロバイダーの `/models` メタデータ（最大コンテキスト・料金）の詳細は [providers.md](providers.md) を、MCP クライアント・設定・承認フローの詳細は [mcp.md](mcp.md) を参照してください。
 
 ## 現時点の制限
 
@@ -105,7 +106,7 @@ genai ベースのプロバイダー管理・モデル切替の詳細は [provid
 ## ロードマップ
 
 - M0（完了）: モジュール骨格、プロバイダ抽象、Mock/OpenAI アダプタ、ワークスペース、差分レビュー、承認/拒否、テスト
-- M1（一部完了）: セッション永続化・復元、複数セッション管理とサイドバー一覧、フォルダとセッションの対応保存、自動スクロール、新しい会話、停止時の整合性、コマンド実行（承認制）、genai ベースのプロバイダー管理（オン/オフ・API キー上書き・モデル取得/切替・文字絞り込み）、MCP クライアント（rmcp・stdio / Streamable HTTP・MCP ツールの承認フロー）、セッション削除、セッションタイトル・承認判定のミニモデルは完了。ハンク単位の採否、実行中コマンドのキャンセル、セッションのリネームは未実装
+- M1（一部完了）: セッション永続化・復元、複数セッション管理とサイドバー一覧、フォルダとセッションの対応保存、自動スクロール、新しい会話、停止時の整合性、コマンド実行（承認制）、genai ベースのプロバイダー管理（オン/オフ・API キー上書き・モデル取得/切替・文字絞り込み）、独自 OpenAI 互換プロバイダー管理（`/models` の料金・最大コンテキスト保持）、MCP クライアント（rmcp・stdio / Streamable HTTP・MCP ツールの承認フロー）、セッション削除、セッションタイトル・承認判定のミニモデルは完了。ハンク単位の採否、実行中コマンドのキャンセル、セッションのリネームは未実装
 - M2: CLI 系エージェント（OpenCode / Claude Code 等）アダプタ、テスト実行結果の構造化表示、レビューコメント注釈
 - M3: 履歴からのロールバック、Windows 以外の検証
 

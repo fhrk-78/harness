@@ -13,7 +13,7 @@ use genai::chat::{
 	ChatMessage, ChatOptions, ChatRequest, ChatStreamEvent, ContentPart, MessageContent, Tool,
 	ToolCall as GenaiToolCall, ToolResponse,
 };
-use genai::resolver::AuthData;
+use genai::resolver::{AuthData, Endpoint};
 use genai::{Client, Headers, ModelIden};
 use serde_json::Value;
 use tokio::sync::mpsc::UnboundedSender;
@@ -21,7 +21,8 @@ use tokio::sync::mpsc::UnboundedSender;
 use super::mcp::McpToolSpec;
 use super::tools::{mcp_tool_specs, system_prompt, tool_specs};
 use super::{
-	AgentMode, AgentProvider, ProviderConfig, ProviderEvent, ProviderMessage, ToolCall, ToolScope,
+	AgentMode, AgentProvider, CompletionTarget, ProviderConfig, ProviderEvent, ProviderMessage,
+	ToolCall, ToolScope,
 };
 
 /// Every built-in genai provider, in genai's canonical order.
@@ -121,6 +122,24 @@ pub(crate) fn build_client(api_keys: &BTreeMap<String, String>) -> Result<Client
 		.map_err(|error| format!("genai クライアントを初期化できません: {error}"))
 }
 
+/// Builds a genai client for a custom OpenAI-compatible endpoint, sending the
+/// custom provider's key as a Bearer token. genai requires a non-empty key for
+/// the OpenAI adapter, so anonymous local endpoints receive a placeholder
+/// token (servers that require no auth ignore it).
+pub(crate) fn build_custom_client(base_url: &str, api_key: &str) -> Result<Client, String> {
+	let endpoint = crate::custom_provider::genai_endpoint(base_url);
+	let key = api_key.trim();
+	let auth = if key.is_empty() {
+		AuthData::from_single("local")
+	} else {
+		AuthData::from_single(key)
+	};
+	Client::builder()
+		.append_provider_config(AdapterKind::OpenAI, (Endpoint::from_owned(endpoint), auth))
+		.build()
+		.map_err(|error| format!("genai クライアントを初期化できません: {error}"))
+}
+
 fn sorted_models(result: Result<Vec<String>, genai::Error>) -> Result<Vec<String>, String> {
 	let mut models = result.map_err(|error| format!("モデル一覧を取得できません: {error}"))?;
 	for model in &mut models {
@@ -157,17 +176,20 @@ fn unknown_adapter_key(key: &str) -> String {
 	format!("プロバイダが見つかりません: {key}")
 }
 
-/// Sends one Chat-mode (no tools) prompt to `model` through `kind` and returns
-/// the response text.
-pub(crate) fn complete_text(
-	provider_key: &str,
-	model: &str,
-	api_keys: &BTreeMap<String, String>,
-	prompt: &str,
-) -> Result<String, String> {
-	let kind = parse_adapter_key(provider_key).ok_or_else(|| unknown_adapter_key(provider_key))?;
-	let client = build_client(api_keys)?;
-	complete_text_with_client(&client, kind, model, prompt)
+/// Sends one Chat-mode (no tools) prompt to `model` through the target's
+/// provider and returns the response text.
+pub(crate) fn complete_text(target: &CompletionTarget, prompt: &str) -> Result<String, String> {
+	let (client, kind) = if let Some(custom) = &target.custom_endpoint {
+		(
+			build_custom_client(&custom.base_url, &custom.api_key)?,
+			AdapterKind::OpenAI,
+		)
+	} else {
+		let kind = parse_adapter_key(&target.provider_key)
+			.ok_or_else(|| unknown_adapter_key(&target.provider_key))?;
+		(build_client(&target.api_keys)?, kind)
+	};
+	complete_text_with_client(&client, kind, &target.model, prompt)
 }
 
 /// Sends one Chat-mode prompt with an already-configured client (used by tests
@@ -254,15 +276,23 @@ impl AgentProvider for GenaiProvider {
 		std::thread::spawn(move || {
 			let client = match client {
 				Some(client) => client,
-				None => match build_client(&config.api_keys) {
-					Ok(client) => client,
-					Err(error) => {
-						if !cancel.load(Ordering::SeqCst) {
-							let _ = tx.send(ProviderEvent::Error(error));
+				None => {
+					let built = match &config.custom_endpoint {
+						Some(custom) => {
+							build_custom_client(&custom.base_url, &custom.api_key)
 						}
-						return;
+						None => build_client(&config.api_keys),
+					};
+					match built {
+						Ok(client) => client,
+						Err(error) => {
+							if !cancel.load(Ordering::SeqCst) {
+								let _ = tx.send(ProviderEvent::Error(error));
+							}
+							return;
+						}
 					}
-				},
+				}
 			};
 			let result = stream_turn_with_client(&client, &config, &messages, &cancel, &tx);
 			if let Err(error) = result
@@ -490,6 +520,7 @@ mod tests {
 			mode: AgentMode::Action,
 			mcp_tools: Vec::new(),
 			tool_scope: ToolScope::All,
+			custom_endpoint: None,
 		}
 	}
 
@@ -531,6 +562,28 @@ mod tests {
 		)
 		.unwrap();
 		assert!(matches!(target.auth, AuthData::FromEnv(name) if name == "OPENAI_API_KEY"));
+	}
+
+	#[test]
+	fn builds_custom_endpoint_clients_with_the_provider_token() {
+		let client = build_custom_client("https://gateway.test/v1/", "custom-key").unwrap();
+		let target = block_on(
+			client.resolve_service_target(ModelIden::new(AdapterKind::OpenAI, "model-a")),
+		)
+		.unwrap();
+		assert_eq!(target.endpoint.base_url(), "https://gateway.test/v1/");
+		assert!(target.model.model_name.as_str() == "model-a");
+		assert!(matches!(target.auth, AuthData::Key(key) if key == "custom-key"));
+
+		// Empty keys use a placeholder token because the OpenAI adapter
+		// requires auth data; local servers that need no auth ignore it.
+		let client = build_custom_client("http://localhost:11434/v1", "").unwrap();
+		let target = block_on(
+			client.resolve_service_target(ModelIden::new(AdapterKind::OpenAI, "local")),
+		)
+		.unwrap();
+		assert_eq!(target.endpoint.base_url(), "http://localhost:11434/v1/");
+		assert!(matches!(target.auth, AuthData::Key(key) if key == "local"));
 	}
 
 	#[test]

@@ -204,6 +204,43 @@ impl ApprovalPolicy {
 	}
 }
 
+/// A custom provider connection: an OpenAI-compatible base URL and optional
+/// Bearer token.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CustomEndpoint {
+	pub base_url: String,
+	pub api_key: String,
+}
+
+/// The resolved provider/model target for one-shot helper completions
+/// (titles, risk judgement and context compression). Custom providers carry
+/// their endpoint; genai providers resolve through the adapter key and API-key
+/// overrides.
+#[derive(Debug, Clone)]
+pub struct CompletionTarget {
+	pub provider_key: String,
+	pub model: String,
+	pub api_keys: BTreeMap<String, String>,
+	pub custom_endpoint: Option<CustomEndpoint>,
+}
+
+impl CompletionTarget {
+	/// A genai provider target (no custom endpoint); used by tests.
+	#[cfg(test)]
+	pub fn genai(
+		provider_key: &str,
+		model: &str,
+		api_keys: &BTreeMap<String, String>,
+	) -> Self {
+		Self {
+			provider_key: provider_key.to_string(),
+			model: model.to_string(),
+			api_keys: api_keys.clone(),
+			custom_endpoint: None,
+		}
+	}
+}
+
 /// Settings of one model turn, resolved from the selected genai provider
 /// and model and the app's API-key overrides.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -230,6 +267,10 @@ pub struct ProviderConfig {
 	/// Which tools are offered (`All` for normal turns, `ReadOnly` for
 	/// sub-agents, `None` for plain chat).
 	pub tool_scope: ToolScope,
+	/// Custom OpenAI-compatible endpoint (`None` for built-in genai
+	/// providers; when set, `kind` is `AdapterKind::OpenAI` and requests use
+	/// this base URL and Bearer token).
+	pub custom_endpoint: Option<CustomEndpoint>,
 }
 
 impl ProviderConfig {

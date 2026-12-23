@@ -2,11 +2,12 @@
 
 ## 方針
 
-プロバイダー管理と実際の API 呼び出しは [genai](https://github.com/jeremychone/rust-genai) crate（`genai = "0.7"`）に委ねる。独自のプロバイダプロファイル（`providers.json`）、プリセット、HTTP クライアント、Responses API のリクエスト組み立ては持たない。
+プロバイダー管理と実際の API 呼び出しは [genai](https://github.com/jeremychone/rust-genai) crate（`genai = "0.7"`）に委ねる。独自のチャット送信 HTTP 実装・Responses API のリクエスト組み立て・旧 `providers.json`・プリセット一覧は持たない。独自の OpenAI 互換プロバイダーは `settings.json` の `custom_providers` で管理し、送信は genai の OpenAI アダプターへエンドポイントとキーを差し替えて委ねる（`/models` のメタデータ取得のみ `reqwest` を使う）。
 
-- プロバイダーは `genai::adapter::AdapterKind` の一覧（`AdapterKind::all()`）をそのまま使う
-- モデルの送信・ストリーミング・ツール呼び出し・補助モデル（タイトル生成・承認判定・圧縮）はすべて genai の `Client` 経由
-- アプリが持つ設定は「プロバイダーのオン/オフ」「API キーの上書き」「取得したモデル一覧」のみ
+- 組み込みプロバイダーは `genai::adapter::AdapterKind` の一覧（`AdapterKind::all()`）をそのまま使う
+- さらに設定「プロバイダー」タブで、独自の **OpenAI 互換プロバイダー** を複数登録・管理できる（`settings.json` の `custom_providers`）。独自プロバイダーは `{base_url}/models` からモデル一覧・最大コンテキスト・料金を取得し、モデルごとのメタデータとして `settings.json` に保持する
+- モデルの送信・ストリーミング・ツール呼び出し・補助モデル（タイトル生成・承認判定・圧縮）は、組み込みも独自も genai の `Client` 経由（独自は OpenAI アダプターのエンドポイントを差し替え）。独自のチャット送信 HTTP 実装・プリセット一覧・旧 `providers.json` は持たない。`/models` のメタデータ取得だけ `reqwest` を使う
+- アプリが持つ設定は「プロバイダーのオン/オフ」「API キーの上書き」「取得したモデル一覧とメタデータ」
 - 実際の genai 連携は `src/agent/genai_provider.rs` に集約する（NSH 非依存）
 
 ## プロバイダー一覧と設定画面
@@ -82,11 +83,55 @@
   - 起動時・保存時にプロバイダーキーが未知の場合は `reconcile_model_settings` が未設定に戻す
 - 選択中のプロバイダーとモデルはセッションの `selected_provider`（アダプターキー、旧形式の大文字や別名も `parse_adapter_key` で読み替え）と `selected_model` に保存し、セッション選択・起動時に復元する。プロバイダーが無効・未知なら未選択に戻す
 
+## 独自プロバイダー（OpenAI 互換）
+
+### 設定と管理
+
+- `src/custom_provider.rs`（NSH 非依存）が型・正規化・`/models` 取得・解析を担当する
+- `settings.json` の `custom_providers` は `CustomProviderConfig` の配列:
+  - `id`: 安定した内部 ID（`custom-1`, `custom-2`, ...）。セッションやミニモデル選択では `custom:<id>` をプロバイダキーとして保存する
+  - `name`: 一意の表示名（大文字小文字を無視して重複拒否）
+  - `base_url`: OpenAI 互換 API のベース URL（末尾 `/` は正規化で除去。`http://` または `https://` で始まること）
+  - `api_key`: 任意の Bearer トークン。空なら `/models` 取得時に Authorization ヘッダーを付けない（送信は genai の OpenAI アダプタ仕様上ダミーキー `local` を使う）
+  - `enabled`: 既定 `true`。オフのプロバイダはモデル選択・送信・ミニモデル・起動時取得から除外する
+  - `models`: `/models` から取得したキャッシュ。各モデルは `id`, `max_context_tokens?`, `pricing { input?, output?, cache_read?, cache_write? }`
+  - `models_fetched_at?`: 最後に成功した取得時刻（Unix ミリ秒）
+- 保存・読み込み時に `custom_provider::normalize_providers` が各フィールドを trim し、空の ID/名前/URL や大文字小文字を無視した重複 ID/名前を先勝ちで除去する。API キーは trim する。価格は負・非有限の値を `None` に落とす
+- 追加フォームの検証は名前必須、`http://`/`https://` で始まる URL 必須（空白不可）、名前の大文字小文字を無視した重複拒否。成功時はフォームを空にして保存し、`enabled=true` のまま即座に `/models` を取得する
+- 既存カードの API キーは入力中は `Controller::custom_provider_key_drafts` に保持し、フォーカスアウト・Enter・再取得・オン/オフ時にプロバイダ設定へ反映して保存する（入力のたびにカード一覧を再構築してフォーカスを失わないため）
+- オンにしたとき、API キーを変更したとき、再取得ボタン、起動時に有効なプロバイダは `/models` を取得する。失敗時は既存のキャッシュを消さず、一時エラー（`custom_provider_errors`）をカードに表示する
+- 追加した独自プロバイダは genai プロバイダと同じく、チャットのモデル選択・設定「全般」のタイトル生成/承認判定ミニモデル・送信・補助モデルにプロバイダ名のグループで表示される
+
+### `/models` の取得とメタデータ
+
+- `custom_provider::fetch_models(base_url, api_key)` が `GET {base_url}/models`（`Accept: application/json`、キーがあれば `Authorization: Bearer <key>`）を 30 秒タイムアウトで呼び、JSON を解析する。レスポンスは `{ "data": [ ... ] }` または配列を受け付ける
+- 各モデルは `id`（無ければ `name`）を取り込み、空 ID と重複 ID（先勝ち）を除く
+- 最大コンテキスト `max_context_tokens` は次の優先順で最初に見つかった正の整数（数値または数値文字列）を使う:
+  1. `context_length`
+  2. `max_input_tokens`
+  3. `context_window`
+  4. `max_model_len`
+  5. `max_tokens`
+  6. `top_provider.context_length`（OpenRouter 形式のフォールバック）
+- 料金はトークン単価（`f64`）として保持する。値は数値または数値文字列で、負・非有限・解析不能は未取得扱い:
+  - 入力: `pricing.prompt` / `pricing.input` / `input_cost_per_token` / `prompt_cost_per_token` / `prompt_token_cost`
+  - 出力: `pricing.completion` / `pricing.output` / `output_cost_per_token` / `completion_cost_per_token` / `completion_token_cost`
+  - キャッシュ読取: `pricing.input_cache_read` / `pricing.cache_read` / `input_cache_read` / `cache_read` / `input_cache_read_cost_per_token` / `cache_read_input_token_cost` / `cache_read_cost_per_token`
+  - キャッシュ書込: `pricing.input_cache_write` / `pricing.cache_write` / `input_cache_write` / `cache_write` / `input_cache_write_cost_per_token` / `cache_creation_input_token_cost` / `cache_write_cost_per_token`
+  - `pricing.prompt` のようなドット付きフラットキー（`"pricing.prompt": "..."`）もフォールバックとして読む
+- カードには最大コンテキストを `最大コンテキスト: 128k トークン` の形で、料金を 1M トークンあたりに換算して `料金（1Mトークン）: 入力 $1 / 出力 $2 / キャッシュ読取 $0.1 / キャッシュ書込 $0.125` の形で表示する（未取得の項目は表示しない）
+
+### 送信経路
+
+- `Controller::build_provider` は独自プロバイダ選択時に `ProviderConfig { kind: AdapterKind::OpenAI, custom_endpoint: Some(CustomEndpoint { base_url, api_key }), .. }` を作る
+- `genai_provider::build_custom_client` が `Client::builder().append_provider_config(AdapterKind::OpenAI, (Endpoint::from_owned("{base_url}/"), AuthData::from_single(key)))` でクライアントを作り、通常チャット・サブエージェント・補助モデル（`CompletionTarget::custom_endpoint`）が同じ OpenAI アダプタ経由で `{base_url}/chat/completions` を呼ぶ
+- テスト用の `build_custom_client` 単体テストで、エンドポイント末尾スラッシュとトークン（空なら `local`）を確認する
+
 ## 認証・送信経路（genai）
 
 ### 通常ターン
 
-- `Controller::active_provider` が `GenaiProvider`（`src/agent/genai_provider.rs`）を作り、`ProviderConfig { kind, model, api_keys, agents_md, skills_catalog, prompt_settings, mode, mcp_tools, tool_scope }` を渡す。`Controller::build_provider(ToolScope)` が通常ターン（`ToolScope::All`）とサブエージェント（`ToolScope::ReadOnly`）を作り分ける
+- `Controller::active_provider` が `GenaiProvider`（`src/agent/genai_provider.rs`）を作り、`ProviderConfig { kind, model, api_keys, agents_md, skills_catalog, prompt_settings, mode, mcp_tools, tool_scope, custom_endpoint }` を渡す（独自プロバイダーでは `custom_endpoint` に `CustomEndpoint { base_url, api_key }` を入れ、`kind` は `AdapterKind::OpenAI`）。`Controller::build_provider(ToolScope)` が通常ターン（`ToolScope::All`）とサブエージェント（`ToolScope::ReadOnly`）を作り分ける
 - `GenaiProvider::stream_turn` はワーカースレッドで genai の `Client` を作り、`Client::exec_chat_stream(ModelIden::new(kind, model), ChatRequest, ChatOptions)` を実行する
 - `ChatRequest` は `ChatRequest::from_system(system_prompt(...))` に `ChatMessage` を追加して作る:
   - `ProviderMessage::User` → `ChatMessage::user`
@@ -100,8 +145,8 @@
 
 ### 補助モデル（タイトル生成・承認判定・コンテキスト圧縮）
 
-- `src/agent/complete.rs` の `complete_text` → `genai_provider::complete_text` が `Client::exec_chat(ModelIden::new(kind, model), ChatRequest::from_user(prompt).with_system(chat用システムプロンプト), None)` を実行し、`into_first_text()` を返す（非ストリーミング、ツールなし）
-- `title::generate_title` / `approval::judge_action` / `compact::summarize` は `(provider_key, model, api_keys)` を受け取るように変更された
+- `src/agent/complete.rs` の `complete_text` → `genai_provider::complete_text` が `CompletionTarget { provider_key, model, api_keys, custom_endpoint }` を受け取り、genai なら `Client::exec_chat(ModelIden::new(kind, model), ...)`、独自なら `build_custom_client` の OpenAI クライアントで `ChatRequest::from_user(prompt).with_system(chat用システムプロンプト)` を実行し、`into_first_text()` を返す（非ストリーミング、ツールなし）
+- `title::generate_title` / `approval::judge_action` / `compact::summarize` は `CompletionTarget` を受け取る（`Controller::make_completion_target` が `custom:<id>` を独自エンドポイントへ、genai キーをアダプターと API キー上書きへ解決する）
 - セッションタイトル: 最初のユーザーメッセージ送信時に、設定の `title_model`（有効なプロバイダーのみ）があればバックグラウンドで `generate_title` を呼ぶ。返答は `clean_title` で整形し、`apply_generated_title` がセッション ID で保存先を探して更新する。未設定・失敗時は先頭メッセージ由来のタイトルのまま
 - 承認判定: `ApprovalPolicy::Auto` は `judge_model` があれば `judge_action` をバックグラウンド実行し、`low` のときだけ提案を自動承認する。`medium` / `high`・失敗・未設定時は手動確認に残す
 - コンテキスト圧縮: `Controller::start_compaction` が現在のチャットプロバイダー・モデルで `compact::summarize` を呼ぶ。Mock（ヘッドレステストで未選択）時はネットワークを使わず `compact::MOCK_SUMMARY` を返す
@@ -137,7 +182,29 @@
   "send_key": "enter",
   "theme_mode": "system",
   "provider_api_keys": { "groq": "gsk_..." },
-  "provider_enabled": { "groq": true, "ollama": false }
+  "provider_enabled": { "groq": true, "ollama": false },
+  "custom_providers": [
+    {
+      "id": "custom-1",
+      "name": "My Gateway",
+      "base_url": "https://gateway.example/v1",
+      "api_key": "sk-...",
+      "enabled": true,
+      "models": [
+        {
+          "id": "model-a",
+          "max_context_tokens": 128000,
+          "pricing": {
+            "input": 0.000001,
+            "output": 0.000002,
+            "cache_read": 0.0000001,
+            "cache_write": 0.000000125
+          }
+        }
+      ],
+      "models_fetched_at": 1766400000000
+    }
+  ]
 }
 ```
 
@@ -146,6 +213,7 @@
 - `context_limit_tokens` はコンテキスト使用率と自動圧縮しきい値の基準になる上限トークン数（既定 `128000`、0 以下は保存・読み込み時に既定へ戻す）。設定の「全般」タブの `context-limit-input` または右レビューペインの使用量表示の下の `context-limit-main-input` から `128000` / `256k` / `1m` のような形式で入力できる
 - `provider_api_keys` / `provider_enabled` は空でも `{}` として保存される。旧ファイルにこれらが無い場合は空として読み込む
 - `disabled_skills` は設定「スキル」タブのオフにしたスキル名、`mcp_servers` は設定「MCP」タブで登録した MCP サーバー（省略時は空配列、詳細は [mcp.md](mcp.md)）。検索テンプレートから追加したサーバーは内部タグ `"for": "search"` を持ち、一覧では「検索プロバイダー」と「MCP一覧」のカテゴリに分けて表示する
+- `custom_providers` は設定「プロバイダー」タブの独自プロバイダー（省略時は空配列）。取得済みモデルの料金・最大コンテキストもここにキャッシュとして保存する
 - 旧 `providers.json` は読み書きしない
 
 ## 環境変数（初期プロバイダー）
@@ -169,3 +237,4 @@ nsh run
 - プロバイダー登録/編集/削除ダイアログ（`register_dialog.rs`）は genai 移行に伴い削除した
 - プロバイダー一覧は `src/ui/providers_panel.rs`、MCP サーバー一覧・追加フォーム・編集モーダルは `src/ui/mcp_panel.rs` に分離している。各プロバイダーのカードは外側を静的なツリーで組み、オン/オフ・取得状態・選択中カードのモデルドロップダウンだけを内側の `dynamic` にする（API キー入力欄を `dynamic` の外に置くことで、1文字入力するたびに再構築されてフォーカスが外れるのを防ぐ）
 - モデルのドロップダウンは `nsh_base::select()` を `searchable(true)`・`search_test_id("provider-model-search")` で使い、`value` は選択中プロバイダーが一致し `selected_model` が空でないときだけ `Some(...)`、それ以外は `None` を返す（トリガーも同じ条件でモデル名を表示し、未選択時は空にする）
+- 独自プロバイダー一覧は `src/ui/providers_panel.rs` にあり、genai 一覧の下に「独自プロバイダー」セクション（`custom-providers-section`）を置く。追加フォームは `custom-provider-name-input` / `custom-provider-url-input` / `custom-provider-key-input` と `add-custom-provider` / `clear-custom-provider-draft`、エラーは `custom-provider-add-error`。カードは登録順の `custom-provider-{index}`・`toggle-custom-provider-{index}`・`custom-provider-key-input-{index}`・`refresh-custom-provider-{index}`・`remove-custom-provider-{index}`、選択中カードには `custom-provider-models` と各モデル `custom-model-{index}`（最大コンテキスト・1M トークンあたり料金を表示し、押すとそのモデルを選択）を表示する

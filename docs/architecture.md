@@ -17,14 +17,15 @@ src/
     review.rs           # レビューペイン（DiffView / コマンド / MCP 提案、承認・拒否、`ask_user` の質問パネル、コンテキスト使用量フッター）
     widgets.rs          # 共通ヘルパー（icon_label, label, field_caption, tool_icon, truncate, modal_frame 等。modal_frame はセッション削除確認用）
   agent/
-    mod.rs              # プロバイダ非依存の型・AgentMode・ToolScope・ApprovalPolicy・AgentProvider trait・ProviderConfig（NSH 非依存）
-    genai_provider.rs   # genai crate 連携（AdapterKind キー変換、AuthResolver による API キー上書き、モデル一覧、GenaiProvider のチャットストリーミング、補助モデル用 complete_text。NSH 非依存）
+    mod.rs              # プロバイダ非依存の型・AgentMode・ToolScope・ApprovalPolicy・AgentProvider trait・ProviderConfig・CompletionTarget/CustomEndpoint（NSH 非依存）
+    genai_provider.rs   # genai crate 連携（AdapterKind キー変換、AuthResolver による API キー上書き、モデル一覧、GenaiProvider のチャットストリーミング、補助モデル用 complete_text、独自プロバイダー用の OpenAI エンドポイントクライアント。NSH 非依存）
     complete.rs         # 補助モデル用のワンショット Chat モード呼び出しラッパー（genai_provider::complete_text、NSH 非依存）
     tools.rs            # システムプロンプト連結とフラットなツール定義（組み込み9ツール + MCP ツール変換）、読み取り専用ツールの実行（`run_read_only_tool` / `is_read_only_tool`、NSH 非依存）
     mcp.rs              # rmcp client による MCP 接続管理（stdio / Streamable HTTP）、ツール一覧・名前空間付き公開名・呼び出し結果整形（NSH 非依存）
     mock.rs             # 決定論的 MockProvider（ヘッドレス E2E 専用。実アプリの UI には表示しない）
   storage.rs            # 半永続保存ディレクトリ `~/.fhrk78-harness` の解決（main.rs 用、NSH 非依存）
-  settings.rs           # AppSettings / ModelChoice / SendKey / ThemeMode / auto_compact / context_limit_tokens / provider_api_keys / provider_enabled / disabled_skills / mcp_servers（McpServerConfig・McpTransport）と settings.json の保存・復元（NSH 非依存）
+  settings.rs           # AppSettings / ModelChoice / SendKey / ThemeMode / auto_compact / context_limit_tokens / provider_api_keys / provider_enabled / disabled_skills / mcp_servers（McpServerConfig・McpTransport）/ custom_providers（独自プロバイダーとモデルメタデータ）と settings.json の保存・復元（NSH 非依存）
+  custom_provider.rs    # 独自 OpenAI 互換プロバイダーの設定・正規化、/models からの最大コンテキストと料金メタデータ取得・解析・表示整形（CustomProviderConfig / ModelMetadata / NSH 非依存）
   compact.rs            # コンテキスト圧縮（古い会話の要約、直近メッセージの保持、要約プロンプト、NSH 非依存）
   export.rs             # 会話の Markdown エクスポート（時系列のトランスクリプト、添付・ツール呼び出しのフェンス、タイトルからの安全なファイル名と既定保存先、NSH 非依存）
   title.rs              # セッションタイトル生成用ミニモデルの呼び出し（Chat モード・ツールなし）とタイトルの整形（NSH 非依存）
@@ -43,11 +44,12 @@ AGENTS.md               # エージェント向けの入口（読むべき docs 
 
 ## 依存の向きと可視性
 
-- `agent/`・`approval.rs`・`compact.rs`・`context.rs`・`export.rs`・`mentions.rs`・`settings.rs`・`title.rs`・`skills.rs`・`subagent.rs`・`system_prompt.rs`・`storage.rs`・`workspace.rs`・`session.rs` は NSH UI に依存させない（`cargo test` で検証するため）。`agent/genai_provider.rs` は genai crate に、`agent/mcp.rs` は rmcp crate に依存するが NSH には依存しない
+- `agent/`・`approval.rs`・`compact.rs`・`context.rs`・`custom_provider.rs`・`export.rs`・`mentions.rs`・`settings.rs`・`title.rs`・`skills.rs`・`subagent.rs`・`system_prompt.rs`・`storage.rs`・`workspace.rs`・`session.rs` は NSH UI に依存させない（`cargo test` で検証するため）。`agent/genai_provider.rs` は genai crate に、`agent/mcp.rs` は rmcp crate に、`custom_provider.rs` は reqwest crate に依存するが NSH には依存しない
 - `ui/controller.rs` は状態とアクションだけを持ち、NSH のウィジェット（`button` / `input` / `diff_view` など）は描画しない。各 view モジュールは `Controller` のシグナルを読み、`pub(super)` のアクションメソッドを呼ぶ。`ui/mod.rs` の `shell` は `show_settings` が true の間、ワークスペース（サイドバー + チャット + レビュー）の代わりに設定フルページ（`settings_dialog::settings_page`）を `dynamic` で表示し、閉じると元のワークスペース表示へ戻る。設定ページのタブは `nsh_base` の `Tabs` / `Tab`（`tabs()` / `tab()`）を使い、`Tab` の `selected` と `on_press` を `Controller::settings_tab` に接続する
 - `Controller` のフィールドと UI から使うメソッドは `pub(super)`（`ui` サブツリー内で共有）、`Controller::new` と `ui::shell` は `pub(crate)`（`lib.rs` から利用）
 - UI（`src/ui/`）は `Controller` 経由で状態を更新し、プロバイダ固有の実装（genai の型）をビューに持ち込まない（プロバイダー一覧のラベルや環境変数名は `agent::genai_provider` のヘルパー経由）
-- プロバイダーは genai の `AdapterKind` をそのまま使う。アプリ独自の `ProviderProfile` / プリセット / `providers.json` は廃止し、設定は `settings.json` の `provider_api_keys`（上書きキー）と `provider_enabled`（明示的なオン/オフ）だけを持つ。既定の有効判定は「上書きキーがある → 有効」「環境変数がある → 有効」「それ以外は無効（ヘッドレステストは環境変数を無視）」で、オフのプロバイダーは選択肢・補助モデル・送信から除外する。`Controller` の `toggle_provider` / `set_provider_api_key` / `refresh_provider_models` / `select_provider_model` が状態を更新し、genai による送信・モデル取得・補助モデル呼び出しは `agent/genai_provider.rs` に集約する。別のバックエンドを足す場合は `AgentProvider` trait を実装し、`Controller::active_provider` に追加する
+- 組み込みプロバイダーは genai の `AdapterKind` をそのまま使う。アプリ独自の `ProviderProfile` / プリセット / 旧 `providers.json` は廃止し、組み込み設定は `settings.json` の `provider_api_keys`（上書きキー）と `provider_enabled`（明示的なオン/オフ）を持つ。既定の有効判定は「上書きキーがある → 有効」「環境変数がある → 有効」「それ以外は無効（ヘッドレステストは環境変数を無視）」で、オフのプロバイダーは選択肢・補助モデル・送信から除外する。`Controller` の `toggle_provider` / `set_provider_api_key` / `refresh_provider_models` / `select_provider_model` が状態を更新し、genai による送信・モデル取得・補助モデル呼び出しは `agent/genai_provider.rs` に集約する。別のバックエンドを足す場合は `AgentProvider` trait を実装し、`Controller::active_provider` に追加する
+- 独自プロバイダーは `settings.json` の `custom_providers` に `CustomProviderConfig { id, name, base_url, api_key, enabled, models, models_fetched_at }` として保存し、`custom:<id>` をセッション/ミニモデルのプロバイダキーに使う。`Controller` は `custom_providers` / `custom_provider_loading` / `custom_provider_errors` / `custom_provider_key_drafts` と追加フォームのシグナルを持ち、`add_custom_provider` / `remove_custom_provider` / `toggle_custom_provider` / `select_custom_provider` / `refresh_custom_provider_models` が更新する。モデル一覧は `custom_provider::fetch_models`（`/models` の `{base_url}/models`、Bearer トークン任意、30 秒タイムアウト）で取得し、`ModelMetadata` の最大コンテキストと料金をキャッシュとして保存する。有効な独自プロバイダーは `enabled_provider_models` を通じて genai と同じモデル選択・ミニモデル選択に並び、送信は `ProviderConfig::custom_endpoint`（`CustomEndpoint { base_url, api_key }`）を `genai_provider::build_custom_client` が genai の OpenAI アダプターへ渡す。補助モデルは `CompletionTarget`（genai プロバイダキーまたは `custom_endpoint`）で同じ経路を使う
 - MCP サーバーは `settings.json` の `mcp_servers` に保存する。`Controller` は `mcp_servers` と接続状態 `mcp_status` のシグナル、および `McpManager` を持ち、`add_mcp_server` / `remove_mcp_server` / `toggle_mcp_server` と `sync_mcp_servers` が設定変更を接続へ反映する。`McpManager` は専用 tokio ランタイム上で rmcp クライアントを動かし、接続状態の変化を `McpEvent` チャネルで `Controller::start_mcp_events` のタスクへ送る。ツール公開は `collect_tool_specs` → `ProviderConfig::mcp_tools` → `genai_provider::build_chat_request`（Action モードのみ）で、MCP 呼び出しは `ProposalKind::McpCall` の承認フローを通す（[mcp.md](mcp.md)）
 
 ## ブランディング

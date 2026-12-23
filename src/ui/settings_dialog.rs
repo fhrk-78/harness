@@ -11,7 +11,6 @@ use nsh_core::geometry::Axis;
 use nsh_core::prelude::*;
 use nsh_icon_tabler::{Icon, Tabler, icon, labeled_icon};
 
-use crate::agent::genai_provider;
 use crate::context;
 use crate::settings::{ModelChoice, SendKey, ThemeMode};
 use crate::skills::SkillScope;
@@ -843,16 +842,16 @@ fn helper_model_key(provider: &str, model: &str) -> String {
 fn helper_model_select(ctrl: &Controller, kind: HelperModelKind) -> AnyElement {
 	let providers = ctrl.enabled_provider_models();
 	let selected = kind.selected(ctrl).filter(|choice| {
-		providers.iter().any(|(adapter, models)| {
-			adapter.as_lower_str() == choice.provider
-				&& models.iter().any(|model| model == &choice.model)
+		providers.iter().any(|provider| {
+			provider.key == choice.provider
+				&& provider.models.iter().any(|model| model == &choice.model)
 		})
 	});
 	let mut items = vec![SelectItem::new("", kind.unset_label())];
-	for (adapter, models) in &providers {
-		let key = adapter.as_lower_str();
-		let group = adapter.as_str().to_string();
-		for model in models {
+	for provider in &providers {
+		let key = provider.key.as_str();
+		let group = provider.label.clone();
+		for model in &provider.models {
 			items.push(
 				SelectItem::new(helper_model_key(key, model), model.clone()).group(group.clone()),
 			);
@@ -867,7 +866,7 @@ fn helper_model_select(ctrl: &Controller, kind: HelperModelKind) -> AnyElement {
 		.map(|choice| {
 			format!(
 				"{} / {}",
-				genai_provider::adapter_label_from_key(&choice.provider),
+				ctrl.provider_label(&choice.provider),
 				choice.model
 			)
 		})

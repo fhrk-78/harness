@@ -781,6 +781,7 @@ dependencies = [
  "nsh-platform-macos",
  "nsh-platform-windows",
  "regex",
+ "reqwest",
  "rmcp",
  "serde",
  "serde_json",

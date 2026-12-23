@@ -55,6 +55,122 @@ test("manages genai providers and switches models", async () => {
   await app.waitUntil(() => app.texts().some((t) => t === "OpenAIResp / gpt-5-mini"));
 });
 
+test("manages custom providers and retains model pricing and context", async () => {
+  const app = await open("..", WINDOW);
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-providers");
+  await app.waitFor("id:custom-provider-name-input");
+
+  // Validation errors appear in the add form and clear on edit.
+  await app.press("id:add-custom-provider");
+  await app.waitFor("id:custom-provider-add-error");
+  expect(
+    app.texts().some((t) => t.includes("エラー: 独自プロバイダーの名前を入力してください。")),
+  ).toBe(true);
+  await app.type("id:custom-provider-name-input", "My Gateway");
+  await app.waitUntil(() => !app.shows("id:custom-provider-add-error"));
+  await app.type("id:custom-provider-url-input", "not-a-url");
+  await app.press("id:add-custom-provider");
+  await app.waitFor("id:custom-provider-add-error");
+  expect(app.texts().some((t) => t.includes("http:// または https://"))).toBe(true);
+
+  // Add a first provider (with key) and a second provider (without key).
+  await app.clear("id:custom-provider-url-input");
+  await app.type("id:custom-provider-url-input", "http://localhost:8000/v1");
+  await app.type("id:custom-provider-key-input", "sk-custom");
+  await app.press("id:add-custom-provider");
+  await app.waitFor("id:custom-provider-0");
+  expect(app.value("id:custom-provider-name-input")).toBe("");
+  expect(app.value("id:custom-provider-url-input")).toBe("");
+  expect(app.value("id:custom-provider-key-input")).toBe("");
+  await app.type("id:custom-provider-name-input", "Local Llama");
+  await app.type("id:custom-provider-url-input", "http://localhost:11434/v1");
+  await app.press("id:add-custom-provider");
+  await app.waitFor("id:custom-provider-1");
+
+  // Names are unique case-insensitively; clear resets the draft.
+  await app.type("id:custom-provider-name-input", "my gateway");
+  await app.type("id:custom-provider-url-input", "http://localhost:9000/v1");
+  await app.press("id:add-custom-provider");
+  await app.waitFor("id:custom-provider-add-error");
+  expect(
+    app.texts().some((t) => t.includes("同じ名前の独自プロバイダーがすでにあります。")),
+  ).toBe(true);
+  await app.press("id:clear-custom-provider-draft");
+  await app.waitUntil(() => !app.shows("id:custom-provider-add-error"));
+  expect(app.value("id:custom-provider-name-input")).toBe("");
+  expect(app.value("id:custom-provider-url-input")).toBe("");
+
+  // Selecting the first provider shows the cached models fetched from
+  // /models with their maximum context and pricing.
+  await app.press("id:custom-provider-0");
+  await app.waitFor("id:custom-provider-models");
+  await app.waitFor("id:custom-model-0");
+  expect(app.texts()).toContain("モデル（My Gateway）");
+  expect(app.texts().some((t) => t === "custom-model-a")).toBe(true);
+  expect(app.texts().some((t) => t === "最大コンテキスト: 128k トークン")).toBe(true);
+  expect(
+    app
+      .texts()
+      .some(
+        (t) =>
+          t === "料金（1Mトークン）: 入力 $1 / 出力 $2 / キャッシュ読取 $0.1 / キャッシュ書込 $0.125",
+      ),
+  ).toBe(true);
+  expect(app.shows("id:custom-model-1")).toBe(true);
+
+  // Selecting a model makes it the active chat model; both custom providers
+  // appear as groups in the chat model selector.
+  await app.press("id:custom-model-1");
+  await app.press("id:close-settings-dialog");
+  await app.waitUntil(() => !app.shows("id:settings-dialog"));
+  await app.waitFor("id:chat-model-select");
+  expect(app.texts()).toContain("My Gateway / custom-model-b");
+  await app.press("id:chat-model-trigger");
+  await app.waitFor("id:chat-model-search");
+  expect(app.shows("text:custom-model-a")).toBe(true);
+  expect(app.shows("text:custom-model-b")).toBe(true);
+  expect(app.texts()).toContain("Local Llama");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("id:chat-model-search"));
+
+  // Reopening settings keeps both providers, their models and the API key.
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-providers");
+  await app.waitFor("id:custom-provider-card-0");
+  await app.waitFor("id:custom-provider-card-1");
+  expect(app.value("id:custom-provider-key-input-0")).toBe("sk-custom");
+  expect(app.texts().some((t) => t.includes("モデル・料金・最大コンテキストを保持しています"))).toBe(true);
+
+  // Editing the API key keeps the value in the field and the cached models.
+  await app.clear("id:custom-provider-key-input-0");
+  await app.type("id:custom-provider-key-input-0", "sk-updated");
+  expect(app.value("id:custom-provider-key-input-0")).toBe("sk-updated");
+  await app.press("id:refresh-custom-provider-0");
+  await app.waitFor("id:custom-model-0");
+
+  // Turning the selected provider off clears the chat selection; the other
+  // enabled custom provider remains in the model selector.
+  await app.press("id:toggle-custom-provider-0");
+  await app.press("id:close-settings-dialog");
+  await app.waitUntil(() => !app.shows("id:settings-dialog"));
+  await app.waitFor("id:chat-model-select");
+  expect(app.texts()).toContain("モデルを選択");
+
+  // Removing a provider updates the list; removing all shows the empty text.
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-providers");
+  await app.press("id:remove-custom-provider-1");
+  await app.waitUntil(() => !app.shows("id:custom-provider-card-1"));
+  expect(app.shows("id:custom-provider-card-0")).toBe(true);
+  await app.press("id:remove-custom-provider-0");
+  await app.waitUntil(() => !app.shows("id:custom-provider-card-0"));
+  await app.waitFor("text:独自プロバイダーは登録されていません。");
+});
+
 test("lists genai providers with environment hints", async () => {
   const app = await open("..", WINDOW);
   await app.press("id:open-settings-dialog");

@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::custom_provider::{self, CustomProviderConfig};
+
 const FILE_NAME: &str = "settings.json";
 
 /// The provider/model pair for a configured helper model (title generation
@@ -187,7 +189,7 @@ impl McpServerConfig {
 }
 
 /// Settings editable in the settings dialog.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
 	/// `None`: titles are derived from the first user message (no model).
@@ -222,6 +224,9 @@ pub struct AppSettings {
 	/// endpoints). Disabled servers are neither connected nor offered to the
 	/// model.
 	pub mcp_servers: Vec<McpServerConfig>,
+	/// User-defined OpenAI-compatible model providers, with the models and
+	/// pricing/context metadata cached from their `/models` endpoint.
+	pub custom_providers: Vec<CustomProviderConfig>,
 }
 
 impl Default for AppSettings {
@@ -238,6 +243,7 @@ impl Default for AppSettings {
 			provider_enabled: BTreeMap::new(),
 			disabled_skills: Vec::new(),
 			mcp_servers: Vec::new(),
+			custom_providers: Vec::new(),
 		}
 	}
 }
@@ -394,6 +400,7 @@ pub fn load(data_dir: &Path) -> AppSettings {
 	settings.provider_enabled = normalize_enabled(&settings.provider_enabled);
 	settings.disabled_skills = normalize_disabled_skills(&settings.disabled_skills);
 	settings.mcp_servers = normalize_mcp_servers(&settings.mcp_servers);
+	settings.custom_providers = custom_provider::normalize_providers(&settings.custom_providers);
 	settings
 }
 
@@ -413,6 +420,7 @@ pub fn save(data_dir: &Path, settings: &AppSettings) -> Result<(), String> {
 		provider_enabled: normalize_enabled(&settings.provider_enabled),
 		disabled_skills: normalize_disabled_skills(&settings.disabled_skills),
 		mcp_servers: normalize_mcp_servers(&settings.mcp_servers),
+		custom_providers: custom_provider::normalize_providers(&settings.custom_providers),
 	};
 	let json = serde_json::to_string_pretty(&settings)
 		.map_err(|error| format!("設定を保存できません: {error}"))?;
@@ -504,12 +512,44 @@ mod tests {
 				McpServerConfig::stdio("", "npx", Vec::new()),
 				McpServerConfig::stdio("empty-command", "   ", Vec::new()),
 			],
+			custom_providers: vec![
+				CustomProviderConfig {
+					id: " custom-1 ".into(),
+					name: " My Gateway ".into(),
+					base_url: " https://gateway.test/v1/ ".into(),
+					api_key: " sk-custom ".into(),
+					enabled: true,
+					models: vec![custom_provider::ModelMetadata {
+						id: " model-a ".into(),
+						max_context_tokens: Some(128_000),
+						pricing: custom_provider::ModelPricing {
+							input: Some(0.000001),
+							output: Some(0.000002),
+							cache_read: Some(0.0000001),
+							cache_write: Some(0.0000002),
+						},
+					}],
+					models_fetched_at: Some(99),
+				},
+				CustomProviderConfig {
+					id: "custom-2".into(),
+					name: "MY GATEWAY".into(),
+					base_url: "https://duplicate.test/v1".into(),
+					api_key: String::new(),
+					enabled: true,
+					models: Vec::new(),
+					models_fetched_at: None,
+				},
+			],
 		};
 		save(&dir, &settings).unwrap();
 		assert!(path(&dir).ends_with("settings.json"));
 		let raw = std::fs::read_to_string(path(&dir)).unwrap();
 		assert!(raw.contains("\"for\": \"search\""), "{raw}");
 		assert!(!raw.contains("\"purpose\""), "{raw}");
+		assert!(raw.contains("\"custom_providers\""), "{raw}");
+		assert!(raw.contains("\"max_context_tokens\": 128000"), "{raw}");
+		assert!(raw.contains("\"input\": 1e-6"), "{raw}");
 		let mut expected_api_keys = BTreeMap::new();
 		expected_api_keys.insert("openai".to_string(), "sk-test".to_string());
 		let mut expected_provider_enabled = BTreeMap::new();
@@ -557,6 +597,24 @@ mod tests {
 						},
 					},
 				],
+				custom_providers: vec![CustomProviderConfig {
+					id: "custom-1".into(),
+					name: "My Gateway".into(),
+					base_url: "https://gateway.test/v1".into(),
+					api_key: "sk-custom".into(),
+					enabled: true,
+					models: vec![custom_provider::ModelMetadata {
+						id: "model-a".into(),
+						max_context_tokens: Some(128_000),
+						pricing: custom_provider::ModelPricing {
+							input: Some(0.000001),
+							output: Some(0.000002),
+							cache_read: Some(0.0000001),
+							cache_write: Some(0.0000002),
+						},
+					}],
+					models_fetched_at: Some(99),
+				}],
 			}
 		);
 
@@ -584,6 +642,7 @@ mod tests {
 		assert!(loaded.provider_enabled.is_empty());
 		assert!(loaded.disabled_skills.is_empty());
 		assert!(loaded.mcp_servers.is_empty());
+		assert!(loaded.custom_providers.is_empty());
 
 		assert_eq!(ThemeMode::default(), ThemeMode::System);
 		assert_eq!(ThemeMode::ALL.len(), 3);
