@@ -80,6 +80,6 @@ labeled_icon(Tabler::X, "閉じる").size(px(16.0))
 注意点:
 
 - `icon()` は周囲の文字色を継承する。ボタン内でラベルだけに色を付けるとアイコンが別色になるため、`icon_label` か親の `.text_color(...)` でまとめて指定する
-- アイコンはテキストノードを増やさないので、`App.test.tsx` の `text:` セレクタや `texts()` には影響しない
+- アイコンはテキストノードを増やさないので、E2E テスト（`tests/`）の `text:` セレクタや `texts()` には影響しない
 - 現在の使用箇所: サイドバー見出し（Robot / FolderOpen / Messages）と設定ボタン（Settings）、設定ページのヘッダー（Settings / ArrowLeft「戻る」）、タブ列の見出し（ListDetails）、設定タブ（Adjustments / Plug / PlugConnected / Message2 / Book / InfoCircle）、テーマ設定（SunMoon）、送信キー設定（Keyboard）、プロバイダー一覧の項目（Api）、MCP タブ（PlugConnected / Terminal / World / Plus / Trash / Search / Eraser / Pencil / ChevronDown / ChevronUp）、モデル見出し・入力欄の下のモデル選択・タイトル生成モデル（Cpu / Sparkles / ChevronDown）、承認ポリシー・承認判定モデル（ShieldCheck）、コンテキスト圧縮のボタン・設定・要約カード（Fold）、レスポンス通知（Bell）、システムプロンプトの追加・削除（Plus / Trash）、デフォルトセグメント見出し（ListDetails）、オン/オフ切替（Check / X）、フォルダ選択・送信・停止・新しい会話、チャット見出し（MessageDots）、会話エクスポート（FileExport / FolderSearch）、スラッシュコマンド候補見出し（Command）、レビュー見出し・コマンド・MCP 提案（FileDiff / Terminal / PlugConnected）、質問確認・`ask_user` ツール（MessageQuestion）、コンテキスト使用量（Gauge）、承認（Check）・拒否（X）、削除（Trash）、削除確認（AlertTriangle）、チャットのツール折りたたみ（Tool / CircleCheck / CircleX / ChevronRight / ChevronDown）、メッセージコピー（Copy）
 - テスト用の `test_id` 一覧は [testing.md](testing.md) を参照

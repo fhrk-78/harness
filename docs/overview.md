@@ -116,8 +116,8 @@ genai ベースのプロバイダー管理・モデル切替の詳細は [provid
 このアプリは NSH の Rust アプリテンプレートから初期化されています。NSH の一般的なコマンド:
 
 ```sh
-nsh check                    # cargo check of the crate, then type checks App.test.tsx
-nsh test                     # cargo test, then App.test.tsx
+nsh check                    # cargo check of the crate, then type checks the tests
+nsh test                     # cargo test, then the headless E2E tests under tests/
 nsh test nsh.json --trace    # headless: what the root mounts, and the time of each commit
 nsh package --target web     # or ios, android, macos, linux, windows
 ```

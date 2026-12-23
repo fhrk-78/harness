@@ -36,7 +36,7 @@ src/
   system_prompt.rs      # 基本セグメント（オン/オフ可）+ タイトル・内容付きユーザーセグメント + AGENTS.md + スキルカタログの連結、system_prompt.json の保存（NSH 非依存）
   workspace.rs          # パス検証、読み書き、正規表現検索（search_files の単一/複数ファイル検索）、ChangeProposal、適用・競合検出、コマンド実行（NSH 非依存）
   session.rs            # セッションの保存・復元（sessions/index.json + sessions/<id>.json、旧 session.json 移行、待機中の `ask_user` 質問 `PendingQuestion` の保存・復元、NSH 非依存）
-App.test.tsx            # ヘッドレステスト（nsh test）
+tests/                  # ヘッドレス E2E テスト（nsh test、`*.test.tsx` と共有の `helpers.ts`）
 docs/                   # このドキュメント群
 AGENTS.md               # エージェント向けの入口（読むべき docs の案内）
 ```
@@ -58,7 +58,7 @@ AGENTS.md               # エージェント向けの入口（読むべき docs 
 - `nsh.json` の `"name"`: `fhrk78-harness`（`/` を含めると NSH がパッケージ名として使えず無視する）。実際に表示するウィンドウは `App` が開く `app_window()` で、そのタイトルは `src/lib.rs` の `.title("fhrk-78/harness")` が決める（`main.rs` の `AppOptions.title` だけでは空タイトルになる）
 - native module 名（`src/lib.rs`）: `fhrk78-harness/native`
 - アイコン: `resources/icon.png`（128×128 の正方形 PNG）を `nsh.json` の `"icon"` に指定する。Windows の `nsh run` は `.nsh/rust/run/nsh/icon.ico` を生成し、ウィンドウ（タイトルバー・タスクバー）に使う。`nsh package --icon` は SVG または正方形 PNG（1024×1024 推奨）を受け付ける
-- `nsh.json` の `"capabilities": { "windows": true }` は `nsh run` で `app_window()` のウィンドウを開くために必要（未許可だとウィンドウが開かない）。`"application": true` はチャット入力欄の `/exit`（`nsh_core::element::desktop::quit()`）でアプリを終了するために必要。`"openUrl": { "schemes": ["https"] }` は設定「情報」タブのウェブサイト・リポジトリリンクを既定のブラウザで開くために、`"clipboard": true` はチャットのコピー（`set_clipboard_text`）に、`"notifications": true` はレスポンス通知（`show_notification`）に必要。`homeDir` と `${homeDir}` の `fs` read/write は `App.test.tsx` が一時ワークスペースを作るためにも使う
+- `nsh.json` の `"capabilities": { "windows": true }` は `nsh run` で `app_window()` のウィンドウを開くために必要（未許可だとウィンドウが開かない）。`"application": true` はチャット入力欄の `/exit`（`nsh_core::element::desktop::quit()`）でアプリを終了するために必要。`"openUrl": { "schemes": ["https"] }` は設定「情報」タブのウェブサイト・リポジトリリンクを既定のブラウザで開くために、`"clipboard": true` はチャットのコピー（`set_clipboard_text`）に、`"notifications": true` はレスポンス通知（`show_notification`）に必要。`homeDir` と `${homeDir}` の `fs` read/write は E2E テスト（`tests/`）が一時ワークスペースを作るためにも使う
 
 ## プロバイダ非依存の設計
 

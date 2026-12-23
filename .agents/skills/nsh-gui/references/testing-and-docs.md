@@ -5,7 +5,7 @@
 ```sh
 nsh check                              # Rust の cargo check + TS 型チェック（最速）
 nsh test --filter "settings dialog"    # 名前の一部で絞って E2E だけ実行
-nsh test                               # cargo test → ヘッドレス E2E（App.test.tsx）
+nsh test                               # cargo test → ヘッドレス E2E（tests/*.test.tsx）
 cargo test                             # 純 Rust の単体テストのみ
 nsh run                                # ネイティブホストで実アプリ起動（目視確認）
 ```
@@ -16,23 +16,14 @@ nsh run                                # ネイティブホストで実アプリ
 
 ## E2E テストの基本形
 
-`App.test.tsx` は `nsh/test` の `open` / `expect` / `test` を使う。
+`tests/*.test.tsx` は `nsh/test` の `open` / `expect` / `test` を使う。共通の `WINDOW`・`makeWorkspace`・`removeWorkspace` は `tests/helpers.ts` から読み込み、テストファイルは `tests/` にあるのでアプリは `open("..", WINDOW)` で開く。
 
 ```tsx
 import { expect, open, test } from "nsh/test";
-import { exists, mkdir, readFile, rmdir, unlink } from "fs/promises";
-import { homedir } from "os";
-
-// ヘッドレス既定のビューポートは 390×844 のスマホサイズ。デスクトップ UI は 1280×800 で開く
-const WINDOW = { width: 1280, height: 800 };
-
-function makeWorkspace(name: string): string {
-  const home = homedir().replace(/\\/g, "/");
-  return `${home}/AppData/Local/Temp/harness-e2e-${name}-${Date.now()}-${Math.floor(Math.random() * 1_000_000)}`;
-}
+import { WINDOW } from "./helpers";
 
 test("settings dialog opens from the bottom of the sidebar with tabs", async () => {
-  const app = await open(".", WINDOW);
+  const app = await open("..", WINDOW);
 
   // ボタンの位置を確認（サイドバー下端に固定されているか）
   const settingsButton = app.layout("id:open-settings-dialog");
@@ -87,7 +78,7 @@ test("settings dialog opens from the bottom of the sidebar with tabs", async () 
 - 一時ワークスペースを使うテストは `try { ... } finally { await removeWorkspace(dir); }` で後片付けする
 - `app.type` は入力欄の末尾に**追記**する。アプリが値を入れた入力欄（ワークスペース入力は開いたパスで埋まる）を別の値に変えるときは、先に `app.clear("id:...")` してから `app.type` する
 - セッション一覧は `session-{index}`（新しい順、0始まり）。ワークスペースを開くとセッションが作られ、同じフォルダを開き直すと既存セッションが選ばれる。E2E では `session-0` / `session-1` の切替で会話・提案・ワークスペースが戻ることを確認している
-- テストは `open(".", WINDOW)` ごとに独立したヘッドレスエンジン
+- テストは `open("..", WINDOW)` ごとに独立したヘッドレスエンジン
 - 既存 UI の文言・空状態・既定値を変える場合は、それを検証している既存テストのアサーションも同じ変更で更新する（例:「全般の設定はまだありません。」→ 新しい設定 UI の test_id/文言）。新しいテストを追加するだけでなく、壊れた既存テストを放置しない
 - 追加した状態がタブ切替やダイアログ再オープンで保持されることを確かめたいときは、`close-settings-dialog` → `open-settings-dialog` の往復をテストに含める
 
@@ -162,13 +153,13 @@ if (settingsButton) {
 - テスト環境では実際の OpenAPI などネットワークに繋がない。genai の待ち受けは単体テスト（`agent::genai_provider` / `title` / `compact` のローカル TCP サーバー）で確認する
 - スキル探索・カタログ注入・`read_skill` は `src/skills.rs` と `agent::genai_provider` の単体テストで確認する。E2E は Mock のためスキル本文を消費しない
 - 正規表現検索 `search_files` は `src/workspace.rs` の単体テスト（単一ファイル・フォルダ再帰・`include`・除外・上限・エラー）と、Mock に「検索」を含む発言を送る E2E（承認なしの自動実行と折りたたみ/展開の確認）で検証する
-- スラッシュコマンドは E2E で検証する: 入力欄に `/` を入力すると `slash-command-candidates` に `/compact` と `/exit` の候補と「↑↓ 選択 / Enter・Tab 決定」が表示され、文字入力で前方一致絞り込み、候補押下で入力欄にコマンドが入る（候補は消える）。`/` の状態で ↓ → Enter は `/exit`、Tab は `/compact`、↑ → Tab は `/exit` を補完し、送信はしない。文字を足すとハイライトが先頭へ戻る。`/compact` は会話が短いときエラー、2ターン分の会話では要約カード、入力欄クリア、会話に追加されないこと。`/exit` は `nsh.json` の `application: true` が必要で、`app.quit()` を確認するため `open(".", { ...WINDOW, platform: "windows" })` とデスクトップウィンドウ付きで開く（既定の `open(".", WINDOW)` は iOS 扱いで `app.quit()` が常に false）
+- スラッシュコマンドは E2E で検証する: 入力欄に `/` を入力すると `slash-command-candidates` に `/compact` と `/exit` の候補と「↑↓ 選択 / Enter・Tab 決定」が表示され、文字入力で前方一致絞り込み、候補押下で入力欄にコマンドが入る（候補は消える）。`/` の状態で ↓ → Enter は `/exit`、Tab は `/compact`、↑ → Tab は `/exit` を補完し、送信はしない。文字を足すとハイライトが先頭へ戻る。`/compact` は会話が短いときエラー、2ターン分の会話では要約カード、入力欄クリア、会話に追加されないこと。`/exit` は `nsh.json` の `application: true` が必要で、`app.quit()` を確認するため `open("..", { ...WINDOW, platform: "windows" })` とデスクトップウィンドウ付きで開く（既定の `open("..", WINDOW)` は iOS 扱いで `app.quit()` が常に false）
 
 ## 典型的なテスト失敗と対処
 
 | 症状 | 原因と対処 |
 |---|---|
-| `no input matches id:...; on screen: [...]` | viewport がスマホサイズのまま／モーダルを開いていない／タブを切り替えていない。`open(".", WINDOW)` と前提操作（settings → providers）を確認 |
+| `no input matches id:...; on screen: [...]` | viewport がスマホサイズのまま／モーダルを開いていない／タブを切り替えていない。`open("..", WINDOW)` と前提操作（settings → providers）を確認 |
 | `showing never happened` | `when` の条件が真になっていない。Controller のシグナルやアクションの呼び出しを確認 |
 | `expected ... to be less than 4` | レイアウトがずれている。モーダルなら `modal_frame` を使っているか、`dialog()` の子として中央寄せしているか確認 |
 | 背景の操作が効かない | モーダルが開いていると背面はブロックされる。モーダル内の test_id を操作するか先に閉じる |

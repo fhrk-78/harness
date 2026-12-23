@@ -3,7 +3,7 @@ name: nsh-gui
 description: >-
   fhrk-78/harness の NSH + Rust GUI を設計・変更するためのリポジトリ固有スキル。
   サイドバー、チャット欄、レビューペイン、モーダル、設定タブ、ボタン、入力欄、
-  アイコン、レイアウト、見た目、test_id、App.test.tsx の E2E、docs 更新までを
+  アイコン、レイアウト、見た目、test_id、tests/*.test.tsx の E2E、docs 更新までを
   一貫して行うときに使う。Use when adding or changing UI in this repository
   (screens, panels, settings tabs, dialogs/modals, buttons, inputs, icons,
   layout, styling, or headless UI tests).
@@ -11,7 +11,7 @@ description: >-
 
 # NSH Rust GUI の作成・変更手順（fhrk-78/harness）
 
-このリポジトリの UI は `src/ui/` の Rust + NSH コンポーネントで書く。見た目は `nsh_base::theme()` のトークンと既存のレシピに合わせ、状態は `Controller` のシグナル、検証は `App.test.tsx` と `nsh check` / `nsh test` で行う。詳細なコード片と落とし穴は必要に応じて references を読む。
+このリポジトリの UI は `src/ui/` の Rust + NSH コンポーネントで書く。見た目は `nsh_base::theme()` のトークンと既存のレシピに合わせ、状態は `Controller` のシグナル、検証は `tests/*.test.tsx` と `nsh check` / `nsh test` で行う。詳細なコード片と落とし穴は必要に応じて references を読む。
 
 ## 最初に読む
 
@@ -34,7 +34,7 @@ description: >-
 3. **見た目** — 色は `theme()` のセマンティックトークンだけを使う
    - `move || theme().primary` のようにクロージャで渡す（ライト/ダーク切替に追従させる）
    - 直値はモーダル背景 `rgba(0x00000073)` と破壊的ボタン上の白 `AdaptiveColor::rgb(0xffffff, 0xffffff)` のみ
-4. **テストと docs** — `App.test.tsx` と `docs/` を必ず同じ変更で更新する
+4. **テストと docs** — `tests/*.test.tsx` と `docs/` を必ず同じ変更で更新する
 
 ## デザインの基準（既存 UI に合わせる）
 
@@ -83,7 +83,7 @@ nsh test                               # 仕上げに全体（cargo test + E2E�
 cargo test                             # UI 以外の純 Rust の単体テストのみ
 ```
 
-- `App.test.tsx` はヘッドレス既定の 390×844 では狭いので `open(".", { width: 1280, height: 800 })` で開く
+- `tests/*.test.tsx` はヘッドレス既定の 390×844 では狭いので `open("..", WINDOW)`（`tests/helpers.ts` の `{ width: 1280, height: 800 }`）で開く
 - 操作は `id:` セレクタ（`app.press("id:...")`, `app.type`, `app.submit`, `app.clear`, `app.value`）。表示待ちは `waitFor("id:...")`、非表示待ちは `waitUntil(() => !app.shows("id:..."))`
 - 位置の確認は `app.layout("id:...")`（`{ x, y, width, height }`）。モーダルは中央 ±4px、下部固定ボタンは下端付近にあることを確認している
 - プロバイダ系 UI は設定モーダル内:「設定を開く（`open-settings-dialog`）→`settings-tab-providers`」してから操作する。モーダル表示中に背面の要素は操作しない
@@ -109,7 +109,7 @@ cargo test                             # UI 以外の純 Rust の単体テスト
 - [ ] 見た目は `theme()` トークンと既存のボタン・カード・見出しのレシピに揃っている
 - [ ] モーダルは `modal_frame` を使い、`shell()` の順序に登録した
 - [ ] 状態は `Controller` に置き、ビューにロジックを持ち込んでいない
-- [ ] `App.test.tsx` に操作フローのテストを追加し、既存のアサーション（空状態の文言など）が変わったら更新した
+- [ ] `tests/*.test.tsx` に操作フローのテストを追加し、既存のアサーション（空状態の文言など）が変わったら更新した
 - [ ] `nsh check` と `nsh test` の両方が成功した
 - [ ] 関係する `docs/` を更新した
 - [ ] `.agents/skills/git-commit/SKILL.md` に従って Conventional Commits 形式でコミットした

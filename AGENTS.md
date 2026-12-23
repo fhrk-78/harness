@@ -63,7 +63,7 @@
 
 ```sh
 nsh check          # cargo check + TS 型チェック
-nsh test           # cargo test の後、App.test.tsx をヘッドレス実行
+nsh test           # cargo test の後、tests/*.test.tsx をヘッドレス実行
 cargo test         # 純 Rust コアの単体テストのみ（高速）
 nsh run            # ネイティブホストでアプリを起動（Rust 編集で再ビルド・再起動）
 cargo run          # Win32 バックエンドで直接起動

@@ -4,7 +4,7 @@
 
 ```sh
 nsh check          # cargo check + TS 型チェック
-nsh test           # cargo test の後、App.test.tsx をヘッドレス実行
+nsh test           # cargo test の後、tests/*.test.tsx をヘッドレス実行
 cargo test         # 純 Rust コアの単体テストのみ（高速）
 nsh run            # ネイティブホストでアプリを起動（Rust 編集で再ビルド・再起動）
 cargo run          # Win32 バックエンドで直接起動
@@ -33,7 +33,21 @@ cargo run          # Win32 バックエンドで直接起動
 - `session.rs`: 複数セッションとフォルダ対応（`sessions/index.json`）の保存・復元、`mode`（Action/Chat）と `approval_policy`（Manual/Auto/FullAccess）と `Summary` メッセージと待機中の質問（`pending_question`）の保存・復元、セッションファイルの削除（`delete_one`、存在しないファイルを無視、不正IDの拒否）、旧 `session.json` からの移行（旧ファイルは Action / Manual）、不正ID・破損ファイルの扱い、タイトル生成（`short_title` / `title_from_messages`）
 - `storage.rs`: `home_dir()`（`USERPROFILE` → `HOME`）と `default_data_dir()` が `%USERPROFILE%` / `$HOME` 配下の `.fhrk78-harness` を返す（`nsh.json` の `dataDir` と同じパス）
 
-## E2E テスト（`App.test.tsx`）
+## E2E テスト（`tests/*.test.tsx`）
+
+テストは領域ごとのファイルに分かれ、`tests/helpers.ts`（`WINDOW` / `makeWorkspace` / `removeWorkspace`）を共有する。テストファイルは `tests/` にあるので、アプリは `open("..", WINDOW)` で開く。
+
+| ファイル | 内容 |
+|---|---|
+| `tests/approval.test.tsx` | 差分・コマンドの承認と拒否、承認待ち中の停止 |
+| `tests/tools.test.tsx` | `search_files`、連続ツール呼び出しのアコーディオン、`ask_user`、`subagent` |
+| `tests/chat.test.tsx` | Action/Chat モード、承認ポリシー、コピー、エクスポート、`@` メンション、長文の折り返し |
+| `tests/settings.test.tsx` | 設定フルページのタブ、スキル、情報、システムプロンプト、ミニモデル、自動圧縮、通知、送信キー、テーマ |
+| `tests/providers.test.tsx` | 「プロバイダー」タブの一覧・検索・オン/オフ、モデル選択 |
+| `tests/context.test.tsx` | コンテキスト使用量、圧縮、コンテキスト上限 |
+| `tests/slash-commands.test.tsx` | `/compact` と `/exit` の候補・補完・実行 |
+| `tests/sessions.test.tsx` | セッションの切替・削除・新しい会話 |
+| `tests/mcp.test.tsx` | 「MCP」タブの追加・検索・編集・テンプレート・カテゴリ、MCP ツール承認 |
 
 ヘッドレステストでは既定の Mock プロバイダのまま一時フォルダをワークスペースとして開き、以下を検証する:
 
@@ -86,9 +100,9 @@ cargo run          # Win32 バックエンドで直接起動
 
 ### テスト環境の注意点
 
-- ヘッドレスの既定ビューポートはスマホサイズ（390×844）なので、`open(".", { width: 1280, height: 800 })` でデスクトップサイズを指定する
-- `nsh.json` の `capabilities`（`homeDir` と `${homeDir}` の fs read/write）は `App.test.tsx` が `fs/promises` で一時ワークスペースを作るためのもの。`windows: true` は `nsh run` のデスクトップ実行で `app_window()` のウィンドウを開くためのもの（ヘッドレスではデスクトップ判定にならないためゲートされない）。`application: true` は入力欄の `/exit` が呼ぶ `nsh_core::element::desktop::quit()` の許可に必要。`openUrl: { schemes: ["https"] }` は「情報」タブのリンクを開くためのもの、`clipboard: true` はチャットのコピー（`set_clipboard_text`）のためのもの、`notifications: true` はレスポンス通知（応答完了・`ask_user` の質問、`show_notification`）のためのもの。Rust 側のファイルアクセスは capability の対象外（ゲートされない）
-- ヘッドレスの `open(".", { width, height })` は既定プラットフォームが iOS 扱いでデスクトップのウィンドウを持たないため、`app.quit()` を検証する `/exit` テストだけは `{ ...WINDOW, platform: "windows" }` で開く
+- ヘッドレスの既定ビューポートはスマホサイズ（390×844）なので、`tests/helpers.ts` の `WINDOW` を渡して `open("..", WINDOW)` でデスクトップサイズを指定する
+- `nsh.json` の `capabilities`（`homeDir` と `${homeDir}` の fs read/write）は E2E テスト（`tests/`）が `fs/promises` で一時ワークスペースを作るためのもの。`windows: true` は `nsh run` のデスクトップ実行で `app_window()` のウィンドウを開くためのもの（ヘッドレスではデスクトップ判定にならないためゲートされない）。`application: true` は入力欄の `/exit` が呼ぶ `nsh_core::element::desktop::quit()` の許可に必要。`openUrl: { schemes: ["https"] }` は「情報」タブのリンクを開くためのもの、`clipboard: true` はチャットのコピー（`set_clipboard_text`）のためのもの、`notifications: true` はレスポンス通知（応答完了・`ask_user` の質問、`show_notification`）のためのもの。Rust 側のファイルアクセスは capability の対象外（ゲートされない）
+- ヘッドレスの `open("..", { width, height })` は既定プラットフォームが iOS 扱いでデスクトップのウィンドウを持たないため、`app.quit()` を検証する `/exit` テストだけは `{ ...WINDOW, platform: "windows" }` で開く
 - `data_dir()` はヘッドレスでは `None` なので、セッション/`settings.json`/`system_prompt.json` の永続化はテストに影響しない（設定はヘッドレスではインメモリのシグナルとして保持される）
 - ヘッドレスの既定は Mock（`selected_provider = None` + `mock_available`）で、既定モードは Action、既定承認ポリシーは Manual。環境変数に `OPENAI_API_KEY` があっても Mock 前提の既存テストは影響を受けない（ヘッドレスでは環境変数によるプロバイダーの自動有効化を無視し、上書きキー入力時のみ有効にする）
 - ヘッドレスではモデル一覧取得もネットワークを使わず、`mock_provider_models` の決定的な一覧（OpenAI: `gpt-4o-mini` / `gpt-4o` / `o3-mini`、OpenAIResp: `gpt-5-mini` / `gpt-5` など）を使う。実プロバイダーを選択した E2E はモデル選択・表示のみを確認し、送信は行わない
