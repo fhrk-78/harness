@@ -278,12 +278,20 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 							let ctrl = ctrl.clone();
 							move || composer_candidates(&ctrl, input_ref)
 						}))
+						.child(dynamic({
+							let ctrl = ctrl.clone();
+							move || pending_attachments_panel(&ctrl)
+						}))
 						.child(
 							view()
 								.w_full()
 								.flex_row()
 								.items_center()
 								.gap_2()
+								.child(dynamic({
+									let ctrl = ctrl.clone();
+									move || attach_file_button(&ctrl)
+								}))
 								.child(
 									input()
 										.element_ref(&input_ref)
@@ -568,6 +576,90 @@ fn composer_candidates(ctrl: &Controller, input_ref: ElementRef) -> AnyElement {
 		return mention_candidates(ctrl, input_ref);
 	}
 	slash_command_candidates(ctrl, input_ref)
+}
+
+/// The composer button that opens the system file picker for attachments.
+fn attach_file_button(ctrl: &Controller) -> AnyElement {
+	let press_ctrl = ctrl.clone();
+	button()
+		.test_id("attach-file")
+		.px_3()
+		.py_2()
+		.rounded_md()
+		.border_1()
+		.border_color(move || theme().border)
+		.bg(move || theme().card)
+		.on_press(move || press_ctrl.pick_attachments())
+		.child(
+			labeled_icon(Tabler::Paperclip, "ファイルを添付")
+				.size(px(16.0))
+				.text_color(move || theme().foreground),
+		)
+		.into_element()
+}
+
+/// Files picked for the next message, shown as removable rows above the
+/// composer input.
+fn pending_attachments_panel(ctrl: &Controller) -> AnyElement {
+	let attachments = ctrl.pending_attachments.get();
+	if attachments.is_empty() {
+		return view().into_element();
+	}
+	let mut panel = view()
+		.test_id("pending-attachments")
+		.w_full()
+		.flex_col()
+		.gap_1()
+		.pt_2();
+	for (index, attachment) in attachments.into_iter().enumerate() {
+		let remove_ctrl = ctrl.clone();
+		panel = panel.child(
+			view()
+				.test_id(&format!("pending-attachment-{index}"))
+				.w_full()
+				.flex_row()
+				.items_center()
+				.gap_2()
+				.px_2()
+				.py_1()
+				.rounded_md()
+				.border_1()
+				.border_color(move || theme().border)
+				.bg(move || theme().card)
+				.child(
+					icon(Tabler::Paperclip)
+						.size(px(14.0))
+						.text_color(move || theme().muted_foreground),
+				)
+				.child(
+					view()
+						.flex_1()
+						.min_w_0()
+						.child(
+							text(attachment.label)
+								.w_full()
+								.truncate()
+								.text_size(px(12.0))
+								.text_color(move || theme().foreground),
+						),
+				)
+				.child(
+					button()
+						.test_id(&format!("remove-pending-attachment-{index}"))
+						.px_1()
+						.py_1()
+						.rounded_md()
+						.bg(move || theme().muted)
+						.on_press(move || remove_ctrl.remove_pending_attachment(index))
+						.child(
+							labeled_icon(Tabler::X, "添付を削除")
+								.size(px(12.0))
+								.text_color(move || theme().muted_foreground),
+						),
+				),
+		);
+	}
+	panel.into_element()
 }
 
 /// `@` mention candidates shown above the composer while an `@` mention is
@@ -1289,6 +1381,11 @@ fn render_message(ctrl: &Controller, index: usize, message: ProviderMessage) -> 
 						.text_color(move || theme().secondary_foreground),
 				);
 			for attachment in attachments {
+				let glyph = if attachment.label.starts_with('@') {
+					Tabler::At
+				} else {
+					Tabler::Paperclip
+				};
 				bubble = bubble.child(
 					view()
 						.test_id("message-attachment")
@@ -1300,7 +1397,7 @@ fn render_message(ctrl: &Controller, index: usize, message: ProviderMessage) -> 
 						.rounded_md()
 						.bg(move || theme().muted)
 						.child(
-							icon(Tabler::At)
+							icon(glyph)
 								.size(px(12.0))
 								.text_color(move || theme().muted_foreground),
 						)

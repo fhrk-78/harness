@@ -46,7 +46,18 @@ impl ContextAttachment {
 	}
 }
 
-fn truncate(text: &str, max_chars: usize) -> String {
+/// Builds an attachment from a file the user picked in the system picker.
+/// Only UTF-8 text files are accepted; `name` becomes the attachment label
+/// and the content is truncated to [`MAX_ATTACHMENT_CHARS`].
+pub fn attachment_from_bytes(name: &str, bytes: &[u8]) -> Result<ContextAttachment, String> {
+	let name = name.trim();
+	let label = if name.is_empty() { "file" } else { name };
+	let text = std::str::from_utf8(bytes)
+		.map_err(|_| format!("{label}: テキストファイルとして読み込めません"))?;
+	Ok(ContextAttachment::new(label, text))
+}
+
+pub fn truncate(text: &str, max_chars: usize) -> String {
 	if text.chars().count() <= max_chars {
 		return text.to_string();
 	}
@@ -164,5 +175,30 @@ mod tests {
 		);
 		let short = ContextAttachment::new("@/a.txt", "hello");
 		assert_eq!(short.content, "hello");
+	}
+
+	#[test]
+	fn builds_attachments_from_picked_text_files() {
+		let attachment = attachment_from_bytes("notes.txt", "こんにちは\n".as_bytes()).unwrap();
+		assert_eq!(attachment.label, "notes.txt");
+		assert_eq!(attachment.content, "こんにちは\n");
+
+		let unnamed = attachment_from_bytes("   ", b"body").unwrap();
+		assert_eq!(unnamed.label, "file");
+		assert_eq!(unnamed.content, "body");
+
+		let long = "x".repeat(MAX_ATTACHMENT_CHARS + 5);
+		let truncated = attachment_from_bytes("long.txt", long.as_bytes()).unwrap();
+		assert!(truncated.content.ends_with("…(省略)"));
+		assert_eq!(
+			truncated.content.chars().count(),
+			MAX_ATTACHMENT_CHARS + "\n…(省略)".chars().count()
+		);
+
+		let binary = attachment_from_bytes("photo.png", &[0xff, 0xfe, 0x00]);
+		assert_eq!(
+			binary,
+			Err("photo.png: テキストファイルとして読み込めません".into())
+		);
 	}
 }

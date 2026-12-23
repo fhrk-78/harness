@@ -16,6 +16,7 @@
     "windows": true,
     "application": true,
     "clipboard": true,
+    "picker": true,
     "notifications": true,
     "openUrl": {
       "schemes": ["https"]

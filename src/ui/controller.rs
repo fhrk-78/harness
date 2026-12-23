@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use genai::adapter::AdapterKind;
 use nsh_core::file_dialog::{FileFilter, SaveDialog};
+use nsh_core::picker::{FilePickRequest, PickedFile, PickedStatus};
 use nsh_core::notifications::{Notification, NotificationPermission};
 use nsh_core::prelude::*;
 
@@ -104,6 +105,12 @@ pub(super) enum McpDraftTransport {
 /// How many `@` mention candidates the composer panel shows at once.
 pub(super) const MAX_MENTION_CANDIDATES: usize = 20;
 
+/// How many files one system-picker request may return for chat attachments.
+pub(super) const MAX_PICKED_ATTACHMENTS: u32 = 20;
+
+/// Largest picked attachment (in bytes) read into context.
+pub(super) const MAX_PICKED_ATTACHMENT_BYTES: u64 = 1024 * 1024;
+
 /// One candidate offered by the composer's `@` mention panel: a workspace file
 /// (`@/path`) or a skill (`@skill-name`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -174,6 +181,34 @@ fn mention_candidates_for(
 			description: skill.description.clone(),
 		})
 		.collect()
+}
+
+/// Turns files returned by the system picker into context attachments:
+/// UTF-8 text only, truncated by [`mentions::attachment_from_bytes`]. Files
+/// that are too large or not UTF-8 are reported as errors and skipped.
+fn collect_picked_attachments(
+	files: Vec<PickedFile>,
+) -> (Vec<mentions::ContextAttachment>, Vec<String>) {
+	let mut attachments = Vec::new();
+	let mut errors = Vec::new();
+	for file in files {
+		if matches!(file.status, PickedStatus::TooLarge) {
+			errors.push(format!(
+				"{}: ファイルが大きすぎます（最大 1 MiB）",
+				file.name
+			));
+			continue;
+		}
+		match mentions::attachment_from_bytes(&file.name, file.data.bytes()) {
+			Ok(attachment) => {
+				if !attachments.contains(&attachment) {
+					attachments.push(attachment);
+				}
+			}
+			Err(error) => errors.push(error),
+		}
+	}
+	(attachments, errors)
 }
 
 fn env_lines(env: &BTreeMap<String, String>) -> String {
@@ -279,6 +314,9 @@ pub(crate) struct Controller {
 	/// The session awaiting delete confirmation.
 	pub(super) session_delete: Signal<Option<SessionMeta>>,
 	pub(super) input_text: Signal<String>,
+	/// Files picked from the composer's attach button, waiting to be sent
+	/// with the next user message (cleared on send and session switch).
+	pub(super) pending_attachments: Signal<Vec<mentions::ContextAttachment>>,
 	/// Highlighted candidate in the composer's slash command candidate panel.
 	pub(super) slash_candidate_index: Signal<usize>,
 	/// Highlighted candidate in the composer's `@` mention candidate panel.
@@ -442,6 +480,7 @@ impl Controller {
 			mock_available,
 			session_delete: signal(None),
 			input_text: signal(String::new()),
+			pending_attachments: signal(Vec::new()),
 			slash_candidate_index: signal(0),
 			mention_candidate_index: signal(0),
 			composer_focused: signal(false),
@@ -573,6 +612,7 @@ impl Controller {
 			self.workspace.set(session.workspace.clone());
 			self.conversation.set(session.conversation.clone());
 			self.expanded_tool_groups.set(BTreeSet::new());
+			self.pending_attachments.set(Vec::new());
 			self.proposals.set(session.proposals.clone());
 			self.pending_question.set(pending_question);
 			self.question_answer.set(String::new());
@@ -1181,6 +1221,48 @@ impl Controller {
 			.get_untracked()
 			.min(candidates.len() - 1);
 		self.accept_mention(&candidates[index].label())
+	}
+
+	/// Opens the system file picker and adds the chosen text files to the
+	/// composer's pending attachments. Unreadable files are reported in the
+	/// sidebar error while the valid ones are still attached.
+	pub(super) fn pick_attachments(&self) {
+		let request = FilePickRequest::new(true, MAX_PICKED_ATTACHMENTS)
+			.max_size(MAX_PICKED_ATTACHMENT_BYTES);
+		let ctrl = self.clone();
+		let owner = self.owner;
+		owner.run(move || {
+			spawn(async move {
+				let files = pick_files(request).await;
+				if files.is_empty() {
+					return;
+				}
+				let (added, errors) = collect_picked_attachments(files);
+				if !added.is_empty() {
+					ctrl.pending_attachments.update(|pending| {
+						for attachment in added {
+							if !pending.contains(&attachment) {
+								pending.push(attachment);
+							}
+						}
+					});
+				}
+				if errors.is_empty() {
+					ctrl.error.set(None);
+				} else {
+					ctrl.error.set(Some(errors.join(" / ")));
+				}
+			});
+		});
+	}
+
+	/// Removes one pending attachment by its index in the composer list.
+	pub(super) fn remove_pending_attachment(&self, index: usize) {
+		self.pending_attachments.update(|pending| {
+			if index < pending.len() {
+				pending.remove(index);
+			}
+		});
 	}
 
 	/// Resolves the `@` mentions in `input` into attachments: `@/path` reads a
@@ -2367,6 +2449,7 @@ impl Controller {
 				self.workspace_input.set(String::new());
 				self.conversation.set(Vec::new());
 				self.expanded_tool_groups.set(BTreeSet::new());
+				self.pending_attachments.set(Vec::new());
 				self.proposals.set(Vec::new());
 				self.pending_question.set(None);
 				self.question_answer.set(String::new());
@@ -2445,18 +2528,23 @@ impl Controller {
 	/// `/compact` compresses older conversation messages.
 	pub(super) fn send(&self) {
 		let text = self.input_text.get_untracked().trim().to_string();
-		if text.is_empty() {
+		let pending_attachments = self.pending_attachments.get_untracked();
+		if text.is_empty() && pending_attachments.is_empty() {
 			return;
 		}
-		if text == "/exit" {
-			nsh_core::element::desktop::quit();
-			self.input_text.set(String::new());
-			return;
-		}
-		if text == "/compact" {
-			self.input_text.set(String::new());
-			self.compact_context();
-			return;
+		// Slash commands apply only to plain text; a message carrying file
+		// attachments is sent normally even if its text starts with `/`.
+		if pending_attachments.is_empty() {
+			if text == "/exit" {
+				nsh_core::element::desktop::quit();
+				self.input_text.set(String::new());
+				return;
+			}
+			if text == "/compact" {
+				self.input_text.set(String::new());
+				self.compact_context();
+				return;
+			}
 		}
 		if self.busy.get_untracked() {
 			return;
@@ -2467,6 +2555,7 @@ impl Controller {
 			return;
 		}
 		self.input_text.set(String::new());
+		self.pending_attachments.set(Vec::new());
 		self.error.set(None);
 		let first_user_message = !self
 			.conversation
@@ -2479,7 +2568,17 @@ impl Controller {
 			self.store.borrow_mut().insert(0, session);
 		}
 		let user_text = text.clone();
-		let (attachments, mention_errors) = self.resolve_mentions(&text);
+		let title_source = if user_text.trim().is_empty() {
+			pending_attachments
+				.first()
+				.map(|attachment| attachment.label.clone())
+				.unwrap_or_default()
+		} else {
+			user_text.clone()
+		};
+		let (mention_attachments, mention_errors) = self.resolve_mentions(&text);
+		let mut attachments = pending_attachments;
+		attachments.extend(mention_attachments);
 		self.conversation
 			.update(|messages| messages.push(ProviderMessage::User {
 				content: text,
@@ -2492,7 +2591,7 @@ impl Controller {
 		}
 		self.save_session();
 		if first_user_message {
-			self.request_session_title(user_text);
+			self.request_session_title(title_source);
 		}
 	}
 

@@ -321,6 +321,116 @@ test("attaches workspace files and skills with @ mentions", async () => {
   }
 });
 
+test("attaches files picked with the attach button", async () => {
+  const dir = makeWorkspace("attachments");
+  await mkdir(dir, { recursive: true });
+  try {
+    const app = await open("..", WINDOW);
+    await app.type("id:workspace-input", dir);
+    await app.submit("id:workspace-input");
+    await app.waitFor("id:session-0");
+
+    expect(app.shows("id:pending-attachments")).toBe(false);
+
+    // Cancelling the system picker leaves the composer unchanged.
+    app.onPick(() => null);
+    await app.press("id:attach-file");
+    await app.waitUntil(() => app.picks().length === 1);
+    expect(app.picks()[0].kind).toBe("files");
+    expect(app.picks()[0].multiple).toBe(true);
+    expect(app.shows("id:pending-attachments")).toBe(false);
+
+    // Picking text files shows removable pending attachment rows.
+    app.onPick(() => [
+      {
+        name: "notes.txt",
+        type: "text/plain",
+        data: new TextEncoder().encode("Picked notes content\n"),
+      },
+      {
+        name: "readme.md",
+        type: "text/markdown",
+        data: new TextEncoder().encode("# Picked readme\n"),
+      },
+    ]);
+    await app.press("id:attach-file");
+    await app.waitFor("id:pending-attachments");
+    await app.waitFor("id:pending-attachment-0");
+    await app.waitFor("id:pending-attachment-1");
+    expect(app.texts()).toContain("notes.txt");
+    expect(app.texts()).toContain("readme.md");
+    expect(app.shows("id:message-attachment")).toBe(false);
+
+    // Removing one row keeps the other pending attachment.
+    await app.press("id:remove-pending-attachment-1");
+    await app.waitUntil(() => !app.shows("id:pending-attachment-1"));
+    expect(app.shows("id:pending-attachment-0")).toBe(true);
+    expect(app.texts()).not.toContain("readme.md");
+
+    // Non-UTF-8 files are rejected with an error and keep the current draft.
+    app.onPick(() => [
+      {
+        name: "bad.bin",
+        type: "application/octet-stream",
+        data: new Uint8Array([0xff, 0xfe]),
+      },
+    ]);
+    await app.press("id:attach-file");
+    await app.waitUntil(() =>
+      app
+        .texts()
+        .some((t) => t.includes("bad.bin: テキストファイルとして読み込めません")),
+    );
+    expect(app.shows("id:pending-attachment-0")).toBe(true);
+    expect(app.shows("id:pending-attachment-1")).toBe(false);
+
+    // Sending includes the pending file and clears the draft; the sent bubble
+    // shows the attachment with a paperclip row.
+    await app.type("id:message-input", "添付を確認して");
+    await app.press("id:send");
+    await app.waitFor("id:chat-message-0");
+    await app.waitFor("id:message-attachment");
+    expect(app.texts()).toContain("notes.txt");
+    expect(app.shows("id:pending-attachments")).toBe(false);
+    await app.waitFor("id:approve");
+    await app.press("id:reject");
+    await app.waitFor("text:変更は適用しませんでした。");
+    await app.waitFor("id:send");
+
+    // Exporting the conversation includes the picked attachment content.
+    await app.press("id:export-conversation");
+    await app.waitFor("id:export-dialog");
+    const exportPath = `${dir}/export.md`;
+    await app.clear("id:export-path-input");
+    await app.type("id:export-path-input", exportPath);
+    await app.press("id:confirm-export-dialog");
+    await app.waitUntil(() => !app.shows("id:export-dialog"));
+    const exported = await readFile(exportPath, "utf8");
+    expect(exported).toContain("### 添付: notes.txt");
+    expect(exported).toContain("Picked notes content");
+
+    // A file can also be sent without any message text.
+    app.onPick(() => [
+      {
+        name: "solo.txt",
+        type: "text/plain",
+        data: new TextEncoder().encode("Solo attachment body"),
+      },
+    ]);
+    await app.press("id:attach-file");
+    await app.waitFor("id:pending-attachment-0");
+    await app.press("id:send");
+    await app.waitFor("id:approve");
+    expect(app.shows("id:pending-attachments")).toBe(false);
+    expect(
+      app.count("id:message-attachment") >= 2,
+    ).toBe(true);
+    await app.press("id:reject");
+  } finally {
+    await removeWorkspace(dir);
+  }
+});
+
 test("wraps long user messages inside the chat column", async () => {
   const dir = makeWorkspace("wrap");
   await mkdir(dir, { recursive: true });

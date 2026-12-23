@@ -168,10 +168,20 @@ fn valid_id(id: &str) -> bool {
 /// there is no user message yet.
 pub fn title_from_messages(messages: &[ProviderMessage]) -> String {
 	for message in messages {
-		if let ProviderMessage::User { content, .. } = message {
+		if let ProviderMessage::User {
+			content,
+			attachments,
+		} = message
+		{
 			let title = short_title(content);
 			if title != DEFAULT_TITLE {
 				return title;
+			}
+			if let Some(label) = attachments.first().map(|attachment| attachment.label.as_str()) {
+				let title = short_title(label);
+				if title != DEFAULT_TITLE {
+					return title;
+				}
 			}
 		}
 	}
@@ -489,6 +499,11 @@ mod tests {
 		}]);
 		assert_eq!(title.chars().count(), TITLE_MAX_CHARS + 1);
 		assert!(title.ends_with('…'));
+		let attachment_title = title_from_messages(&[ProviderMessage::User {
+			content: "   ".into(),
+			attachments: vec![crate::mentions::ContextAttachment::new("notes.txt", "body")],
+		}]);
+		assert_eq!(attachment_title, "notes.txt");
 		assert_ne!(new_id(), new_id());
 	}
 }
