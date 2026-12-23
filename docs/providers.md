@@ -163,7 +163,7 @@ nsh run
 
 ## ダイアログ UI の実装メモ
 
-- 設定フルページ（`settings_dialog`）はモーダルではなく、`shell()` の `show_settings` による表示切替でワークスペースと入れ替える。ヘッダー右上の `close-settings-dialog`（`ArrowLeft`「戻る」）で閉じる。セッション削除確認モーダル（`sidebar::confirm_delete_session_dialog`）と MCP 編集モーダル（`mcp_panel::edit_mcp_dialog`）は共通の `modal_frame(label, panel)`（`src/ui/widgets.rs`）を使い、`shell()` ルートの子として並べる
+- 設定フルページ（`settings_dialog`）はモーダルではなく、`shell()` の `show_settings` による表示切替でワークスペースと入れ替える。ヘッダー右上の `close-settings-dialog`（`ArrowLeft`「戻る」）で閉じる。セッション削除確認モーダル（`sidebar::confirm_delete_session_dialog`）、MCP 編集モーダル（`mcp_panel::edit_mcp_dialog`）、会話エクスポートモーダル（`chat::export_dialog`）は共通の `modal_frame(label, panel)`（`src/ui/widgets.rs`）を使い、`shell()` ルートの子として並べる
 - プロバイダー登録/編集/削除ダイアログ（`register_dialog.rs`）は genai 移行に伴い削除した
 - プロバイダー一覧は `src/ui/providers_panel.rs`、MCP サーバー一覧・追加フォーム・編集モーダルは `src/ui/mcp_panel.rs` に分離している。各プロバイダーのカードは外側を静的なツリーで組み、オン/オフ・取得状態・選択中カードのモデルドロップダウンだけを内側の `dynamic` にする（API キー入力欄を `dynamic` の外に置くことで、1文字入力するたびに再構築されてフォーカスが外れるのを防ぐ）
 - モデルのドロップダウンは `nsh_base::select()` を `searchable(true)`・`search_test_id("provider-model-search")` で使い、`value` は選択中プロバイダーが一致し `selected_model` が空でないときだけ `Some(...)`、それ以外は `None` を返す（トリガーも同じ条件でモデル名を表示し、未選択時は空にする）

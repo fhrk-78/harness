@@ -1,5 +1,6 @@
 # 26.beta-1
 
+- Enhance: 会話を Markdown ファイルとしてエクスポートできるように（保存先確認モーダル・OS の保存ダイアログ対応）
 - Enhance: サブエージェントを呼び出して管理する `subagent` ツール（読み取り専用・バックグラウンド実行）を追加
 - Enhance: MCP 設定にブラウザ操作（Browser-Use）MCP テンプレート（Playwright / Chrome Devtools / Firefox MCP）を追加し、一覧に「ブラウザ操作」カテゴリを追加
 - Enhance: チャット入力欄の `@` メンションでワークスペースのファイル（`@/README.md`）やスキル（`@skill-name`）をコンテキストに追加できるように

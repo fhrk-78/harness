@@ -14,7 +14,7 @@ function makeWorkspace(name: string): string {
 }
 
 async function removeWorkspace(dir: string): Promise<void> {
-  for (const name of ["hello.txt", "notes.txt", "other.txt"]) {
+  for (const name of ["hello.txt", "notes.txt", "other.txt", "export.md"]) {
     try {
       if (await exists(`${dir}/${name}`)) {
         await unlink(`${dir}/${name}`);
@@ -2517,6 +2517,83 @@ test("shows a short-lived notice at the top after copying a message", async () =
     await removeWorkspace(dir);
   }
 });
+
+test("exports the conversation to a Markdown file", async () => {
+  const dir = makeWorkspace("export");
+  await mkdir(dir, { recursive: true });
+  try {
+    const app = await open(".", WINDOW);
+    // The export button is disabled while the conversation is empty.
+    expect(app.shows("id:export-conversation")).toBe(true);
+    let blocked = false;
+    try {
+      await app.press("id:export-conversation");
+    } catch {
+      blocked = true;
+    }
+    expect(blocked).toBe(true);
+    expect(app.shows("id:export-dialog")).toBe(false);
+
+    await app.type("id:workspace-input", dir);
+    await app.submit("id:workspace-input");
+    await app.type("id:message-input", "hello.txt を作成して");
+    await app.press("id:send");
+    await app.waitFor("id:approve");
+    await app.press("id:approve");
+    await app.waitFor("text:変更を適用しました。完了です。");
+    await app.waitFor("id:send");
+
+    await app.press("id:export-conversation");
+    await app.waitFor("id:export-dialog");
+    // The suggested path is the workspace folder plus a safe file name.
+    const suggested = app.value("id:export-path-input") ?? "";
+    expect(suggested).toContain("harness-e2e-export-");
+    expect(suggested).toContain("hello.txt を作成して.md");
+
+    // The system save dialog is optional; when unavailable the modal reports
+    // it and the path can still be typed by hand.
+    await app.press("id:pick-export-path");
+    await app.waitUntil(() =>
+      app.texts().some((t) => t.includes("エラー: 保存先を選択できません")),
+    );
+    expect(app.shows("id:export-dialog")).toBe(true);
+
+    // Empty paths are rejected inside the modal.
+    await app.clear("id:export-path-input");
+    await app.press("id:confirm-export-dialog");
+    await app.waitFor("id:export-error");
+    expect(app.texts().some((t) => t.includes("エラー: 保存先を入力してください。"))).toBe(true);
+    expect(app.shows("id:export-dialog")).toBe(true);
+
+    // Editing clears the error; confirming writes the Markdown transcript.
+    const exportPath = `${dir}/export.md`;
+    await app.type("id:export-path-input", exportPath);
+    expect(app.shows("id:export-error")).toBe(false);
+    await app.press("id:confirm-export-dialog");
+    await app.waitUntil(() => !app.shows("id:export-dialog"));
+    await app.waitFor("id:copy-notice");
+    expect(app.texts()).toContain("エクスポートしました");
+
+    const content = await readFile(exportPath, "utf8");
+    expect(content).toContain("# hello.txt を作成して");
+    expect(content).toContain("- ワークスペース: ");
+    expect(content).toContain("## ユーザー\n\nhello.txt を作成して");
+    expect(content).toContain("## エージェント\n\n了解しました。 `hello.txt` を作成する提案をします。");
+    expect(content).toContain("### ツール呼び出し");
+    expect(content).toContain("#### write_file");
+    expect(content).toContain("## ツール結果");
+    expect(content).toContain("## エージェント\n\n変更を適用しました。完了です。");
+
+    // Cancelling closes the modal without writing another file.
+    await app.press("id:export-conversation");
+    await app.waitFor("id:export-dialog");
+    await app.press("id:cancel-export-dialog");
+    await app.waitUntil(() => !app.shows("id:export-dialog"));
+  } finally {
+    await removeWorkspace(dir);
+  }
+});
+
 test("attaches workspace files and skills with @ mentions", async () => {
   const dir = makeWorkspace("mentions");
   const skillDir = `${dir}/.agents/skills/alpha-skill`;

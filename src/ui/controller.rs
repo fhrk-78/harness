@@ -2,13 +2,14 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use genai::adapter::AdapterKind;
+use nsh_core::file_dialog::{FileFilter, SaveDialog};
 use nsh_core::prelude::*;
 
 use crate::agent::genai_provider;
@@ -22,6 +23,7 @@ use crate::agent::{
 use crate::approval::{self, RiskLevel};
 use crate::compact;
 use crate::context;
+use crate::export;
 use crate::mentions;
 use crate::session::{self, SessionData, SessionMeta};
 use crate::settings::{
@@ -358,6 +360,11 @@ pub(crate) struct Controller {
 	/// Text of the short-lived notice shown at the top of the screen after
 	/// copying a chat message (`None`: hidden).
 	pub(super) copy_notice: Signal<Option<String>>,
+	/// Whether the conversation export modal is open, the chosen save path,
+	/// and its validation/write error.
+	pub(super) export_open: Signal<bool>,
+	pub(super) export_path: Signal<String>,
+	pub(super) export_error: Signal<Option<String>>,
 	/// Read-only background sub-agents started through the `subagent` tool,
 	/// as reported to the UI (`id` order).
 	pub(super) subagents: Signal<Vec<SubagentInfo>>,
@@ -466,6 +473,9 @@ impl Controller {
 			conversation: signal(Vec::new()),
 			expanded_tool_groups: signal(BTreeSet::new()),
 			copy_notice: signal(None),
+			export_open: signal(false),
+			export_path: signal(String::new()),
+			export_error: signal(None),
 			subagents: signal(Vec::new()),
 			pending_subagent_waits: Rc::new(RefCell::new(Vec::new())),
 			proposals: signal(Vec::new()),
@@ -1215,6 +1225,132 @@ impl Controller {
 				}
 			});
 		});
+	}
+
+	/// The current session's display title: the sidebar title when known,
+	/// otherwise derived from the first user message.
+	fn current_conversation_title(&self) -> String {
+		if let Some(id) = self.active_session.get_untracked()
+			&& let Some(title) = self
+				.sessions
+				.get_untracked()
+				.into_iter()
+				.find(|session| session.id == id)
+				.map(|session| session.title)
+			&& !title.trim().is_empty()
+		{
+			return title;
+		}
+		session::title_from_messages(&self.conversation.get_untracked())
+	}
+
+	/// Opens the conversation export modal prefilled with a suggested
+	/// Markdown path (workspace folder or home, titled file name).
+	pub(super) fn open_export_dialog(&self) {
+		if self.conversation.get_untracked().is_empty() {
+			return;
+		}
+		let title = self.current_conversation_title();
+		let workspace = self.workspace.get_untracked();
+		let home = storage::home_dir();
+		let path = export::default_path(workspace.as_deref(), home.as_deref(), &title);
+		batch(|| {
+			self.export_path
+				.set(display_path(&path.to_string_lossy()));
+			self.export_error.set(None);
+			self.export_open.set(true);
+		});
+	}
+
+	/// Updates the export path draft and clears a shown error.
+	pub(super) fn set_export_path(&self, value: &str) {
+		batch(|| {
+			self.export_path.set(value.to_string());
+			self.export_error.set(None);
+		});
+	}
+
+	/// Closes the export modal without writing anything.
+	pub(super) fn close_export_dialog(&self) {
+		batch(|| {
+			self.export_open.set(false);
+			self.export_path.set(String::new());
+			self.export_error.set(None);
+		});
+	}
+
+	/// Opens the system save dialog and fills the export path when a file is
+	/// chosen. Platforms without a save dialog report the error in the modal.
+	pub(super) fn pick_export_path(&self) {
+		let title = self.current_conversation_title();
+		let file_name = export::suggested_file_name(&title);
+		let current = self.export_path.get_untracked();
+		let directory = Path::new(&current)
+			.parent()
+			.filter(|parent| !parent.as_os_str().is_empty())
+			.map(Path::to_path_buf);
+		let mut dialog = SaveDialog::new()
+			.title("会話をエクスポート")
+			.file_name(file_name)
+			.filter(FileFilter::new("Markdown", [export::EXPORT_EXTENSION]))
+			.button_label("エクスポート");
+		if let Some(directory) = directory {
+			dialog = dialog.directory(directory);
+		}
+		let ctrl = self.clone();
+		let owner = self.owner;
+		owner.run(move || {
+			spawn(async move {
+				match pick_save_path(dialog).await {
+					Ok(Some(path)) => {
+						batch(|| {
+							ctrl.export_path
+								.set(display_path(&path.to_string_lossy()));
+							ctrl.export_error.set(None);
+						});
+					}
+					Ok(None) => {}
+					Err(error) => {
+						ctrl.export_error
+							.set(Some(format!("保存先を選択できません: {error}")));
+					}
+				}
+			});
+		});
+	}
+
+	/// Writes the active conversation as Markdown to the chosen path, closes
+	/// the export modal and shows a short success notice.
+	pub(super) fn confirm_export(&self) {
+		let raw_path = self.export_path.get_untracked().trim().to_string();
+		if raw_path.is_empty() {
+			self.export_error.set(Some("保存先を入力してください。".into()));
+			return;
+		}
+		let messages = self.conversation.get_untracked();
+		if messages.is_empty() {
+			self.export_error
+				.set(Some("エクスポートできる会話がありません。".into()));
+			return;
+		}
+		let title = self.current_conversation_title();
+		let workspace = self.workspace.get_untracked();
+		let workspace_display = workspace.as_deref().map(display_path);
+		let content = export::markdown(&title, workspace_display.as_deref(), &messages);
+		match std::fs::write(&raw_path, content) {
+			Ok(()) => {
+				batch(|| {
+					self.export_open.set(false);
+					self.export_path.set(String::new());
+					self.export_error.set(None);
+				});
+				self.show_copy_notice("エクスポートしました");
+			}
+			Err(error) => {
+				self.export_error
+					.set(Some(format!("エクスポートできません: {error}")));
+			}
+		}
 	}
 
 	/// Whether the tool-group accordion item with `key` is expanded.

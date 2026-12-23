@@ -44,6 +44,7 @@ pub(crate) fn shell(ctrl: &Controller) -> impl IntoElement + use<> {
 		}))
 		.child(sidebar::confirm_delete_session_dialog(&ctrl))
 		.child(mcp_panel::edit_mcp_dialog(&ctrl))
+		.child(chat::export_dialog(&ctrl))
 		.child(copy_notice(&ctrl))
 }
 
