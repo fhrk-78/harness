@@ -104,7 +104,7 @@
   - ゲートウェイ: OpenCode (`https://opencode.ai/inference/openai/v1`), OpenCode Go (`https://opencode.ai/inference/go/v1`), OpenRouter (`https://openrouter.ai/api/v1`), Vercel AI Gateway (`https://ai-gateway.vercel.sh/v1`), Inworld AI (`https://api.inworld.ai/v1`)
   - ローカル: Ollama (`http://localhost:11434/v1`), Niko1221/Strata (`http://127.0.0.1:47831/v1`)
 - 既存カードの API キーは入力中は `Controller::custom_provider_key_drafts` に保持し、フォーカスアウト・Enter・再取得・オン/オフ時にプロバイダ設定へ反映して保存する（入力のたびにカード一覧を再構築してフォーカスを失わないため）
-- オンにしたとき、API キーを変更したとき、再取得ボタン、起動時に有効なプロバイダは `/models` を取得する。失敗時は既存のキャッシュを消さず、一時エラー（`custom_provider_errors`）をカードに表示する
+- オンにしたとき、API キーを変更したとき、再取得ボタン、起動時に有効なプロバイダは `/models` を取得する。同一プロバイダーの取得要求は世代番号（`custom_provider_fetch_seqs`）で管理し、古い応答が新しい成功結果やエラーを上書きしないようにする。失敗時は既存のキャッシュを消さず、一時エラー（`custom_provider_errors`）をカードと選択中モデル一覧に表示する。読み込み中でモデル未取得のときも「モデルがありません」ではなく「モデルを読み込み中…」を表示する
 - 追加した独自プロバイダは genai プロバイダと同じく、チャットのモデル選択・設定「全般」のタイトル生成/承認判定ミニモデル・送信・補助モデルにプロバイダ名のグループで表示される
 
 ### `/models` の取得とメタデータ

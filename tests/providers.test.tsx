@@ -182,6 +182,33 @@ test("manages custom providers and retains model pricing and context", async () 
   await app.waitFor("text:独自プロバイダーは登録されていません。");
 });
 
+test("shows model lists for two custom providers when each is selected", async () => {
+  const app = await open("..", WINDOW);
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-providers");
+  await app.waitFor("id:provider-tab-custom");
+  await app.press("id:provider-tab-custom");
+  await app.waitFor("id:custom-provider-template-openai");
+  await app.press("id:custom-provider-template-openai");
+  await app.press("id:add-custom-provider");
+  await app.waitFor("id:custom-provider-card-0");
+  await app.press("id:custom-provider-template-deepseek");
+  await app.press("id:add-custom-provider");
+  await app.waitFor("id:custom-provider-card-1");
+  await app.press("id:custom-provider-0");
+  await app.waitFor("id:custom-provider-models");
+  expect(app.texts()).toContain("モデル（OpenAI）");
+  expect(app.shows("id:custom-model-1")).toBe(true);
+  await app.press("id:custom-provider-1");
+  await app.waitUntil(() => app.texts().includes("モデル（DeepSeek）"));
+  expect(app.texts()).not.toContain("モデル（OpenAI）");
+  expect(app.shows("id:custom-provider-models")).toBe(true);
+  expect(app.shows("id:custom-model-1")).toBe(true);
+  await app.press("id:custom-provider-0");
+  await app.waitUntil(() => app.texts().includes("モデル（OpenAI）"));
+});
+
 test("fills custom provider templates grouped by category", async () => {
   const app = await open("..", WINDOW);
   await app.press("id:open-settings-dialog");

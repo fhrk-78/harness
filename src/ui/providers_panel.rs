@@ -349,8 +349,6 @@ fn custom_provider_template_button(
 
 fn custom_provider_cards(ctrl: &Controller) -> AnyElement {
 	let providers = ctrl.custom_providers.get();
-	let loading = ctrl.custom_provider_loading.get();
-	let errors = ctrl.custom_provider_errors.get();
 	if providers.is_empty() {
 		return view()
 			.child(
@@ -362,16 +360,7 @@ fn custom_provider_cards(ctrl: &Controller) -> AnyElement {
 	}
 	let mut column = view().flex_col().gap_2();
 	for (index, provider) in providers.into_iter().enumerate() {
-		let id = provider.id.clone();
-		let is_loading = loading.contains(&id);
-		let error = errors.get(&id).cloned();
-		column = column.child(custom_provider_card(
-			ctrl,
-			index,
-			provider,
-			is_loading,
-			error,
-		));
+		column = column.child(custom_provider_card(ctrl, index, provider));
 	}
 	column.into_element()
 }
@@ -380,8 +369,6 @@ fn custom_provider_card(
 	ctrl: &Controller,
 	index: usize,
 	provider: custom_provider::CustomProviderConfig,
-	loading: bool,
-	error: Option<String>,
 ) -> AnyElement {
 	let id = provider.id.clone();
 	let key = provider.key();
@@ -552,41 +539,97 @@ fn custom_provider_card(
 						})),
 				),
 		);
-	if enabled {
-		if loading {
-			card = card.child(
-				text("モデルを読み込み中…")
-					.text_size(px(11.0))
-					.text_color(move || theme().muted_foreground),
-			);
-		} else if let Some(error) = error {
-			card = card.child(
-				text(format!("モデルを取得できません: {error}"))
-					.text_size(px(11.0))
-					.text_color(move || theme().destructive),
-			);
-		} else if provider.models.is_empty() {
-			card = card.child(
-				text("モデルがありません")
-					.text_size(px(11.0))
-					.text_color(move || theme().muted_foreground),
-			);
-		} else {
-			card = card.child(
-				text("モデル・料金・最大コンテキストを保持しています")
-					.text_size(px(11.0))
-					.text_color(move || theme().muted_foreground),
-			);
-		}
-	}
-	let models_ctrl = ctrl.clone();
-	let models_key = key;
-	let models_provider = provider;
-	card.child(dynamic(move || {
-		if models_ctrl.selected_provider.get().as_deref() != Some(models_key.as_str()) {
+	let status_ctrl = ctrl.clone();
+	let status_id = id.clone();
+	let status_count = count;
+	card = card.child(dynamic(move || {
+		if !enabled {
 			return view().into_element();
 		}
-		custom_provider_models_section(&models_ctrl, &models_provider)
+		if status_ctrl.custom_provider_loading.get().contains(&status_id) {
+			return text("モデルを読み込み中…")
+				.text_size(px(11.0))
+				.text_color(move || theme().muted_foreground)
+				.into_element();
+		}
+		if let Some(error) = status_ctrl
+			.custom_provider_errors
+			.get()
+			.get(&status_id)
+			.cloned()
+		{
+			return text(format!("モデルを取得できません: {error}"))
+				.text_size(px(11.0))
+				.text_color(move || theme().destructive)
+				.into_element();
+		}
+		if status_count == 0 {
+			text("モデルがありません")
+				.text_size(px(11.0))
+				.text_color(move || theme().muted_foreground)
+				.into_element()
+		} else {
+			text("モデル・料金・最大コンテキストを保持しています")
+				.text_size(px(11.0))
+				.text_color(move || theme().muted_foreground)
+				.into_element()
+		}
+	}));
+	let models_ctrl = ctrl.clone();
+	let models_id = id;
+	card.child(dynamic(move || {
+		let key = custom_provider::provider_key(&models_id);
+		if models_ctrl.selected_provider.get().as_deref() != Some(key.as_str()) {
+			return view().into_element();
+		}
+		let Some(provider) = models_ctrl
+			.custom_providers
+			.get()
+			.into_iter()
+			.find(|provider| provider.id == models_id)
+		else {
+			return view().into_element();
+		};
+		if provider.models.is_empty() {
+			if models_ctrl.custom_provider_loading.get().contains(&models_id) {
+				return view()
+					.test_id("custom-provider-models")
+					.flex_col()
+					.gap_2()
+					.child(label(
+						Tabler::Cpu,
+						&format!("モデル（{}）", provider.name),
+					))
+					.child(
+						text("モデルを読み込み中…")
+							.text_size(px(12.0))
+							.text_color(move || theme().muted_foreground),
+					)
+					.into_element();
+			}
+			if let Some(error) = models_ctrl
+				.custom_provider_errors
+				.get()
+				.get(&models_id)
+				.cloned()
+			{
+				return view()
+					.test_id("custom-provider-models")
+					.flex_col()
+					.gap_2()
+					.child(label(
+						Tabler::Cpu,
+						&format!("モデル（{}）", provider.name),
+					))
+					.child(
+						text(format!("モデルを取得できません: {error}"))
+							.text_size(px(12.0))
+							.text_color(move || theme().destructive),
+					)
+					.into_element();
+			}
+		}
+		custom_provider_models_section(&models_ctrl, &provider)
 	}))
 	.into_element()
 }

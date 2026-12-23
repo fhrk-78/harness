@@ -431,6 +431,10 @@ pub(crate) struct Controller {
 	subagent_manager: SubagentManager,
 	/// Monotonic counter for new custom provider ids (`custom-1`, ...).
 	custom_provider_seq: Rc<Cell<u64>>,
+	/// Generation of the latest `/models` request per custom provider id, so
+	/// an older in-flight response cannot overwrite a newer one (or report a
+	/// stale error after a successful refresh).
+	custom_provider_fetch_seqs: Rc<RefCell<BTreeMap<String, u64>>>,
 	/// Where the session and providers are kept (`None` in headless tests).
 	data_dir: Option<PathBuf>,
 }
@@ -557,6 +561,7 @@ impl Controller {
 			mcp,
 			subagent_manager,
 			custom_provider_seq: Rc::new(Cell::new(custom_provider_seq)),
+			custom_provider_fetch_seqs: Rc::new(RefCell::new(BTreeMap::new())),
 			data_dir: data_dir.clone(),
 		};
 		set_color_scheme(theme_appearance(theme_mode));
@@ -1192,6 +1197,7 @@ impl Controller {
 			self.custom_provider_errors.update(|errors| {
 				errors.remove(id);
 			});
+			self.custom_provider_fetch_seqs.borrow_mut().remove(id);
 			if was_selected {
 				self.selected_provider.set(None);
 				self.selected_model.set(String::new());
@@ -1358,6 +1364,12 @@ impl Controller {
 		let base_url = provider.base_url;
 		let api_key = provider.api_key;
 		let id_owned = id.to_string();
+		let generation = {
+			let mut seqs = self.custom_provider_fetch_seqs.borrow_mut();
+			let entry = seqs.entry(id_owned.clone()).or_insert(0);
+			*entry += 1;
+			*entry
+		};
 		let (tx, rx) = tokio::sync::oneshot::channel();
 		std::thread::spawn(move || {
 			let result = custom_provider::fetch_models(&base_url, &api_key);
@@ -1370,12 +1382,26 @@ impl Controller {
 				let result = rx
 					.await
 					.unwrap_or_else(|_| Err("モデル一覧の取得結果を受け取れませんでした".into()));
-				ctrl.apply_custom_provider_models(&id_owned, result);
+				ctrl.apply_custom_provider_models(&id_owned, generation, result);
 			});
 		});
 	}
 
-	fn apply_custom_provider_models(&self, id: &str, result: Result<Vec<custom_provider::ModelMetadata>, String>) {
+	fn apply_custom_provider_models(
+		&self,
+		id: &str,
+		generation: u64,
+		result: Result<Vec<custom_provider::ModelMetadata>, String>,
+	) {
+		if self
+			.custom_provider_fetch_seqs
+			.borrow()
+			.get(id)
+			.copied()
+			!= Some(generation)
+		{
+			return;
+		}
 		let mut saved = false;
 		batch(|| {
 			self.custom_provider_loading.update(|loading| {
