@@ -108,9 +108,13 @@ test("manages custom providers and retains model pricing and context", async () 
   expect(app.value("id:custom-provider-url-input")).toBe("");
 
   // Selecting the first provider shows the cached models fetched from
-  // /models with their maximum context and pricing.
+  // /models inside a collapsed accordion; expanding it reveals their maximum
+  // context and pricing.
   await app.press("id:custom-provider-0");
   await app.waitFor("id:custom-provider-models");
+  await app.waitFor("id:toggle-custom-provider-models-0");
+  expect(app.shows("id:custom-model-0")).toBe(false);
+  await app.press("id:toggle-custom-provider-models-0");
   await app.waitFor("id:custom-model-0");
   expect(app.texts()).toContain("モデル（My Gateway）");
   expect(app.texts().some((t) => t === "custom-model-a")).toBe(true);
@@ -158,6 +162,9 @@ test("manages custom providers and retains model pricing and context", async () 
   await app.type("id:custom-provider-key-input-0", "sk-updated");
   expect(app.value("id:custom-provider-key-input-0")).toBe("sk-updated");
   await app.press("id:refresh-custom-provider-0");
+  await app.waitFor("id:toggle-custom-provider-models-0");
+  expect(app.shows("id:custom-model-0")).toBe(false);
+  await app.press("id:toggle-custom-provider-models-0");
   await app.waitFor("id:custom-model-0");
 
   // Turning the selected provider off clears the chat selection; the other
@@ -198,15 +205,22 @@ test("shows model lists for two custom providers when each is selected", async (
   await app.waitFor("id:custom-provider-card-1");
   await app.press("id:custom-provider-0");
   await app.waitFor("id:custom-provider-models");
+  expect(app.shows("id:custom-model-1")).toBe(false);
+  await app.press("id:toggle-custom-provider-models-0");
+  await app.waitFor("id:custom-model-1");
   expect(app.texts()).toContain("モデル（OpenAI）");
   expect(app.shows("id:custom-model-1")).toBe(true);
   await app.press("id:custom-provider-1");
   await app.waitUntil(() => app.texts().includes("モデル（DeepSeek）"));
   expect(app.texts()).not.toContain("モデル（OpenAI）");
   expect(app.shows("id:custom-provider-models")).toBe(true);
-  expect(app.shows("id:custom-model-1")).toBe(true);
+  expect(app.shows("id:toggle-custom-provider-models-1")).toBe(true);
+  expect(app.shows("id:custom-model-1")).toBe(false);
+  await app.press("id:toggle-custom-provider-models-1");
+  await app.waitFor("id:custom-model-1");
   await app.press("id:custom-provider-0");
   await app.waitUntil(() => app.texts().includes("モデル（OpenAI）"));
+  await app.waitFor("id:custom-model-1");
 });
 
 test("fills custom provider templates grouped by category", async () => {

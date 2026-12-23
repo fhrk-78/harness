@@ -45,7 +45,7 @@ test("uses the selected custom model context in the review pane footer", async (
   await app.press("id:add-custom-provider");
   await app.waitFor("id:custom-provider-0");
   await app.press("id:custom-provider-0");
-  await app.waitFor("id:custom-model-0");
+  await app.waitFor("id:custom-provider-models");
   await app.press("id:close-settings-dialog");
   await app.waitUntil(() => !app.shows("id:settings-dialog"));
 
@@ -67,6 +67,8 @@ test("uses the selected custom model context in the review pane footer", async (
   await app.press("id:settings-tab-providers");
   await app.waitFor("id:provider-tab-custom");
   await app.press("id:provider-tab-custom");
+  await app.waitFor("id:toggle-custom-provider-models-0");
+  await app.press("id:toggle-custom-provider-models-0");
   await app.waitFor("id:custom-model-1");
   await app.press("id:custom-model-1");
   await app.press("id:close-settings-dialog");

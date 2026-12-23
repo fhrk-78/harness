@@ -7,6 +7,7 @@ use nsh_icon_tabler::{Tabler, labeled_icon};
 
 use super::controller::Controller;
 use super::widgets::{display_path, icon_label, label, modal_frame};
+use crate::session::SessionMeta;
 
 /// The left sidebar: workspace picker and status on a scrollable body, with
 /// the settings button pinned to the bottom.
@@ -138,97 +139,133 @@ pub(super) fn sidebar(ctrl: &Controller) -> impl IntoElement {
 												.text_color(move || theme().muted_foreground),
 										);
 									}
+									let mut groups: Vec<(
+										Option<String>,
+										String,
+										Vec<(usize, SessionMeta)>,
+									)> = Vec::new();
 									for (index, session) in sessions.into_iter().enumerate() {
-										let selected =
-											active.as_deref() == Some(session.id.as_str());
-										let click_ctrl = ctrl.clone();
-										let delete_ctrl = ctrl.clone();
-										let id = session.id.clone();
-										let delete_id = session.id.clone();
-										let folder = session
+										let group_key = session.workspace.as_deref().map(|path| {
+											if cfg!(windows) {
+												path.to_ascii_lowercase()
+											} else {
+												path.to_string()
+											}
+										});
+										let group_label = session
 											.workspace
 											.as_deref()
 											.map(folder_name)
 											.unwrap_or_else(|| "フォルダ未選択".into());
-										column = column.child(
-											view()
-												.flex_row()
-												.items_center()
-												.gap_1()
-												.child(
-													view().flex_1().min_w_0().child(
+										if let Some((_, _, items)) = groups
+											.iter_mut()
+											.find(|(key, _, _)| *key == group_key)
+										{
+											items.push((index, session));
+										} else {
+											groups.push((
+												group_key,
+												group_label,
+												vec![(index, session)],
+											));
+										}
+									}
+									for (group_index, (_, group_label, items)) in
+										groups.into_iter().enumerate()
+									{
+										let mut group = view()
+											.test_id(&format!("session-group-{group_index}"))
+											.flex_col()
+											.gap_1()
+											.child(
+												view()
+													.test_id(&format!(
+														"session-group-header-{group_index}"
+													))
+													.w_full()
+													.child(label(Tabler::Folder, &group_label)),
+											);
+										for (index, session) in items {
+											let selected =
+												active.as_deref() == Some(session.id.as_str());
+											let click_ctrl = ctrl.clone();
+											let delete_ctrl = ctrl.clone();
+											let id = session.id.clone();
+											let delete_id = session.id.clone();
+											group = group.child(
+												view()
+													.flex_row()
+													.items_center()
+													.gap_1()
+													.child(
+														view().flex_1().min_w_0().child(
+															button()
+																.test_id(&format!("session-{index}"))
+																.w_full()
+																.flex_col()
+																.items_start()
+																.gap_1()
+																.px_3()
+																.py_2()
+																.rounded_md()
+																.border_1()
+																.border_color(move || theme().border)
+																.bg(move || {
+																	if selected {
+																		theme().primary
+																	} else {
+																		theme().card
+																	}
+																})
+																.on_press(move || {
+																	click_ctrl.select_session(&id)
+																})
+																.child(
+																	text(session.title)
+																		.w_full()
+																		.truncate()
+																		.text_size(px(12.0))
+																		.font_weight(FontWeight::SEMIBOLD)
+																		.text_color(move || {
+																			if selected {
+																				theme()
+																					.primary_foreground
+																			} else {
+																				theme().foreground
+																			}
+																		}),
+																),
+														),
+													)
+													.child(
 														button()
-															.test_id(&format!("session-{index}"))
-															.w_full()
-															.flex_col()
-															.items_start()
-															.gap_1()
-															.px_3()
+															.test_id(&format!(
+																"delete-session-{index}"
+															))
+															.px_2()
 															.py_2()
 															.rounded_md()
 															.border_1()
 															.border_color(move || theme().border)
-															.bg(move || {
-																if selected {
-																	theme().primary
-																} else {
-																	theme().card
-																}
+															.bg(move || theme().card)
+															.on_press(move || {
+																delete_ctrl
+																	.ask_delete_session(&delete_id)
 															})
-															.on_press(move || click_ctrl.select_session(&id))
 															.child(
-																text(session.title)
-																	.w_full()
-																	.truncate()
-																	.text_size(px(12.0))
-																	.font_weight(FontWeight::SEMIBOLD)
-																	.text_color(move || {
-																		if selected {
-																			theme().primary_foreground
-																		} else {
-																			theme().foreground
-																		}
-																	}),
-															)
-															.child(
-																text(folder)
-																	.w_full()
-																	.truncate()
-																	.text_size(px(11.0))
-																	.text_color(move || {
-																		if selected {
-																			theme().primary_foreground
-																		} else {
-																			theme().muted_foreground
-																		}
-																	}),
+																labeled_icon(
+																	Tabler::Trash,
+																	"セッションを削除",
+																)
+																.size(px(14.0))
+																.text_color(move || {
+																	theme().muted_foreground
+																}),
 															),
 													),
-												)
-												.child(
-													button()
-														.test_id(&format!("delete-session-{index}"))
-														.px_2()
-														.py_2()
-														.rounded_md()
-														.border_1()
-														.border_color(move || theme().border)
-														.bg(move || theme().card)
-														.on_press(move || {
-															delete_ctrl.ask_delete_session(&delete_id)
-														})
-														.child(
-															labeled_icon(
-																Tabler::Trash,
-																"セッションを削除",
-															)
-															.size(px(14.0))
-															.text_color(move || {
-																theme().muted_foreground
-															}),
-														),
-												),
-										);
+											);
+										}
+										column = column.child(group);
 									}
 									column
 								}

@@ -3,7 +3,8 @@
 
 use genai::adapter::AdapterKind;
 use nsh_base::{
-	SelectEntry, SelectItem, button, input, select, tab, tabs, theme,
+	SelectEntry, SelectItem, accordion, accordion_header, accordion_item, accordion_panel,
+	accordion_trigger, button, input, select, tab, tabs, theme,
 };
 use nsh_core::geometry::Axis;
 use nsh_core::prelude::*;
@@ -590,46 +591,13 @@ fn custom_provider_card(
 		else {
 			return view().into_element();
 		};
-		if provider.models.is_empty() {
-			if models_ctrl.custom_provider_loading.get().contains(&models_id) {
-				return view()
-					.test_id("custom-provider-models")
-					.flex_col()
-					.gap_2()
-					.child(label(
-						Tabler::Cpu,
-						&format!("モデル（{}）", provider.name),
-					))
-					.child(
-						text("モデルを読み込み中…")
-							.text_size(px(12.0))
-							.text_color(move || theme().muted_foreground),
-					)
-					.into_element();
-			}
-			if let Some(error) = models_ctrl
-				.custom_provider_errors
-				.get()
-				.get(&models_id)
-				.cloned()
-			{
-				return view()
-					.test_id("custom-provider-models")
-					.flex_col()
-					.gap_2()
-					.child(label(
-						Tabler::Cpu,
-						&format!("モデル（{}）", provider.name),
-					))
-					.child(
-						text(format!("モデルを取得できません: {error}"))
-							.text_size(px(12.0))
-							.text_color(move || theme().destructive),
-					)
-					.into_element();
-			}
-		}
-		custom_provider_models_section(&models_ctrl, &provider)
+		let loading = models_ctrl.custom_provider_loading.get().contains(&models_id);
+		let error = models_ctrl
+			.custom_provider_errors
+			.get()
+			.get(&models_id)
+			.cloned();
+		custom_provider_models_section(&models_ctrl, &provider, index, loading, error)
 	}))
 	.into_element()
 }
@@ -637,85 +605,196 @@ fn custom_provider_card(
 fn custom_provider_models_section(
 	ctrl: &Controller,
 	provider: &custom_provider::CustomProviderConfig,
+	index: usize,
+	loading: bool,
+	error: Option<String>,
 ) -> AnyElement {
 	let key = provider.key();
-	let mut column = view()
+	let provider_id = provider.id.clone();
+	let provider_name = provider.name.clone();
+	let model_count = provider.models.len();
+	let accordion_id = provider_id.clone();
+	let item_value = SharedString::from(accordion_id.clone());
+	let item_value_for_item = item_value.clone();
+	let item_value_for_value = item_value.clone();
+	let value_ctrl = ctrl.clone();
+	let value_id = provider_id.clone();
+	let change_ctrl = ctrl.clone();
+	let change_id = provider_id.clone();
+	let chevron_ctrl = ctrl.clone();
+	let chevron_id = provider_id;
+	let body: AnyElement = if provider.models.is_empty() {
+		if loading {
+			text("モデルを読み込み中…")
+				.text_size(px(12.0))
+				.text_color(move || theme().muted_foreground)
+				.into_element()
+		} else if let Some(error) = error {
+			text(format!("モデルを取得できません: {error}"))
+				.text_size(px(12.0))
+				.text_color(move || theme().destructive)
+				.into_element()
+		} else {
+			text("モデルがありません")
+				.text_size(px(12.0))
+				.text_color(move || theme().muted_foreground)
+				.into_element()
+		}
+	} else {
+		let mut rows = view().flex_col().gap_2();
+		for (model_index, model) in provider.models.iter().enumerate() {
+			let model_id = model.id.clone();
+			let press_id = model_id.clone();
+			let press_key = key.clone();
+			let press_ctrl = ctrl.clone();
+			let bg_ctrl = ctrl.clone();
+			let bg_key = key.clone();
+			let bg_id = model_id.clone();
+			let color_ctrl = ctrl.clone();
+			let color_key = key.clone();
+			let color_id = model_id.clone();
+			let context_line = custom_provider::format_context(model);
+			let pricing_line = custom_provider::format_pricing(&model.pricing);
+			rows = rows.child(
+				button()
+					.test_id(&format!("custom-model-{model_index}"))
+					.w_full()
+					.flex_col()
+					.items_start()
+					.gap_1()
+					.p_2()
+					.rounded_md()
+					.border_1()
+					.border_color(move || theme().border)
+					.bg(move || {
+						if bg_ctrl.selected_provider.get().as_deref() == Some(bg_key.as_str())
+							&& bg_ctrl.selected_model.get() == bg_id
+						{
+							theme().primary
+						} else {
+							theme().muted
+						}
+					})
+					.on_press(move || {
+						press_ctrl.select_provider_model(&press_key, press_id.clone())
+					})
+					.child(
+						view()
+							.flex_col()
+							.items_start()
+							.gap_1()
+							.text_color(move || {
+								if color_ctrl.selected_provider.get().as_deref()
+									== Some(color_key.as_str())
+									&& color_ctrl.selected_model.get() == color_id
+								{
+									theme().primary_foreground
+								} else {
+									theme().foreground
+								}
+							})
+							.child(
+								text(model_id)
+									.text_size(px(12.0))
+									.font_weight(FontWeight::SEMIBOLD),
+							)
+							.child(text(context_line).text_size(px(11.0)))
+							.child(text(pricing_line).text_size(px(11.0))),
+					),
+			);
+		}
+		rows.into_element()
+	};
+	accordion()
 		.test_id("custom-provider-models")
 		.flex_col()
-		.gap_2()
-		.child(label(
-			Tabler::Cpu,
-			&format!("モデル（{}）", provider.name),
-		));
-	if provider.models.is_empty() {
-		return column
-			.child(
-				text("モデルがありません")
-					.text_size(px(12.0))
-					.text_color(move || theme().muted_foreground),
-			)
-			.into_element();
-	}
-	for (index, model) in provider.models.iter().enumerate() {
-		let model_id = model.id.clone();
-		let press_id = model_id.clone();
-		let press_key = key.clone();
-		let press_ctrl = ctrl.clone();
-		let bg_ctrl = ctrl.clone();
-		let bg_key = key.clone();
-		let bg_id = model_id.clone();
-		let color_ctrl = ctrl.clone();
-		let color_key = key.clone();
-		let color_id = model_id.clone();
-		let context_line = custom_provider::format_context(model);
-		let pricing_line = custom_provider::format_pricing(&model.pricing);
-		column = column.child(
-			button()
-				.test_id(&format!("custom-model-{index}"))
-				.w_full()
-				.flex_col()
-				.items_start()
-				.gap_1()
-				.p_2()
-				.rounded_md()
-				.border_1()
-				.border_color(move || theme().border)
-				.bg(move || {
-					if bg_ctrl.selected_provider.get().as_deref() == Some(bg_key.as_str())
-						&& bg_ctrl.selected_model.get() == bg_id
-					{
-						theme().primary
+		.value(move || {
+			if value_ctrl
+				.custom_provider_models_expanded
+				.get()
+				.contains(&value_id)
+			{
+				vec![item_value_for_value.clone()]
+			} else {
+				Vec::new()
+			}
+		})
+		.on_change(move |next: &Vec<SharedString>| {
+			let expanded = next.iter().any(|item| item.as_str() == accordion_id);
+			change_ctrl
+				.custom_provider_models_expanded
+				.update(|keys| {
+					if expanded {
+						keys.insert(change_id.clone());
 					} else {
-						theme().muted
+						keys.remove(&change_id);
 					}
-				})
-				.on_press(move || press_ctrl.select_provider_model(&press_key, press_id.clone()))
+				});
+		})
+		.child(
+			accordion_item()
+				.value(item_value_for_item)
 				.child(
-					view()
-						.flex_col()
-						.items_start()
-						.gap_1()
-						.text_color(move || {
-							if color_ctrl.selected_provider.get().as_deref()
-								== Some(color_key.as_str())
-								&& color_ctrl.selected_model.get() == color_id
-							{
-								theme().primary_foreground
-							} else {
-								theme().foreground
-							}
-						})
-						.child(
-							text(model_id)
-								.text_size(px(12.0))
-								.font_weight(FontWeight::SEMIBOLD),
-						)
-						.child(text(context_line).text_size(px(11.0)))
-						.child(text(pricing_line).text_size(px(11.0))),
+					accordion_header().child(
+						accordion_trigger()
+							.test_id(&format!("toggle-custom-provider-models-{index}"))
+							.w_full()
+							.flex_row()
+							.items_center()
+							.justify_between()
+							.gap_2()
+							.px_3()
+							.py_2()
+							.rounded_md()
+							.border_1()
+							.border_color(move || theme().border)
+							.bg(move || theme().muted)
+							.child(
+								view()
+									.flex_row()
+									.items_center()
+									.gap_2()
+									.child(
+										icon(Tabler::Cpu)
+											.size(px(14.0))
+											.text_color(move || theme().muted_foreground),
+									)
+									.child(
+										text(format!("モデル（{provider_name}）"))
+											.text_size(px(12.0))
+											.font_weight(FontWeight::SEMIBOLD)
+											.text_color(move || theme().muted_foreground),
+									)
+									.child(
+										text(format!("{model_count} 件"))
+											.text_size(px(11.0))
+											.text_color(move || theme().muted_foreground),
+									),
+							)
+							.child(dynamic(move || {
+								let glyph = if chevron_ctrl
+									.custom_provider_models_expanded
+									.get()
+									.contains(&chevron_id)
+								{
+									Tabler::ChevronDown
+								} else {
+									Tabler::ChevronRight
+								};
+								icon(glyph)
+									.size(px(14.0))
+									.text_color(move || theme().muted_foreground)
+									.into_element()
+							})),
+					),
+				)
+				.child(
+					accordion_panel()
+						.accessibility_label("モデル一覧")
+						.child(view().flex_col().gap_2().pt_2().child(body)),
 				),
-		);
-	}
-	column.into_element()
+		)
+		.into_element()
 }
 
 /// The provider cards matching the providers-tab search query (provider

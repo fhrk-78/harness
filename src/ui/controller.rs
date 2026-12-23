@@ -290,6 +290,9 @@ pub(crate) struct Controller {
 	pub(super) custom_provider_loading: Signal<BTreeSet<String>>,
 	/// Transient custom-model fetch errors per custom provider id.
 	pub(super) custom_provider_errors: Signal<BTreeMap<String, String>>,
+	/// Expanded custom provider model-list accordions, keyed by provider id
+	/// (all collapsed by default and reset when settings reopens).
+	pub(super) custom_provider_models_expanded: Signal<BTreeSet<String>>,
 	/// Draft API keys per custom provider id (written to the provider and
 	/// settings on blur/Enter/refresh, so typing does not rebuild the list).
 	pub(super) custom_provider_key_drafts: Signal<BTreeMap<String, String>>,
@@ -491,6 +494,7 @@ impl Controller {
 			custom_providers: signal(custom_providers),
 			custom_provider_loading: signal(BTreeSet::new()),
 			custom_provider_errors: signal(BTreeMap::new()),
+			custom_provider_models_expanded: signal(BTreeSet::new()),
 			custom_provider_key_drafts: signal(custom_provider_key_drafts),
 			new_custom_provider_name: signal(String::new()),
 			new_custom_provider_url: signal(String::new()),
@@ -1196,6 +1200,9 @@ impl Controller {
 			});
 			self.custom_provider_errors.update(|errors| {
 				errors.remove(id);
+			});
+			self.custom_provider_models_expanded.update(|expanded| {
+				expanded.remove(id);
 			});
 			self.custom_provider_fetch_seqs.borrow_mut().remove(id);
 			if was_selected {
@@ -2369,6 +2376,7 @@ impl Controller {
 			self.show_settings.set(true);
 			self.provider_tab.set(ProviderTab::Genai);
 			self.provider_search.set(String::new());
+			self.custom_provider_models_expanded.set(BTreeSet::new());
 			self.mcp_search.set(String::new());
 			self.mcp_templates_expanded.set(BTreeSet::new());
 			self.reset_mcp_draft_fields();
