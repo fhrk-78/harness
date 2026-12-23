@@ -11,7 +11,6 @@ use nsh_core::geometry::Axis;
 use nsh_core::prelude::*;
 use nsh_icon_tabler::{Icon, Tabler, icon, labeled_icon};
 
-use crate::context;
 use crate::settings::{ModelChoice, SendKey, ThemeMode};
 use crate::skills::SkillScope;
 use crate::system_prompt;
@@ -549,63 +548,9 @@ fn general_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 			view()
 				.flex_col()
 				.gap_2()
-				.child(label(Tabler::Gauge, "コンテキスト上限"))
-				.child(
-					text("コンテキスト使用率と自動圧縮の判定に使う上限トークン数です。例: 128000、256k、1m。")
-						.text_size(px(12.0))
-						.text_color(move || theme().muted_foreground),
-				)
-				.child(
-					input()
-						.test_id("context-limit-input")
-						.w_full()
-						.placeholder("例: 128000（256k も可）")
-						.value({
-							let ctrl = ctrl.clone();
-							move || ctrl.context_limit_input.get()
-						})
-						.on_change({
-							let ctrl = ctrl.clone();
-							move |value: &str| ctrl.edit_context_limit(value)
-						})
-						.on_blur({
-							let ctrl = ctrl.clone();
-							move || ctrl.commit_context_limit()
-						})
-						.on_submit({
-							let ctrl = ctrl.clone();
-							move |_: &str| ctrl.commit_context_limit()
-						}),
-				)
-				.child(dynamic({
-					let ctrl = ctrl.clone();
-					move || {
-						let valid = context::parse_limit(&ctrl.context_limit_input.get()).is_some();
-						let limit = context::format_tokens(ctrl.context_limit_tokens.get());
-						let message = if valid {
-							format!("現在の上限: {limit} トークン")
-						} else {
-							"1以上の整数で入力してください（k / m 接尾辞も使えます）。".to_string()
-						};
-						text(message)
-							.text_size(px(11.0))
-							.text_color(move || {
-								if valid {
-									theme().muted_foreground
-								} else {
-									theme().destructive
-								}
-							})
-					}
-				})),
-		)
-		.child(
-			view()
-				.flex_col()
-				.gap_2()
 				.child(label(Tabler::Fold, "自動圧縮"))
 				.child(
-					text("コンテキスト使用量が80%以上になったとき、ターン終了後に古い会話を自動で要約します。")
+					text("モデルのコンテキスト上限が取得できるとき、コンテキスト使用量が80%以上になったらターン終了後に古い会話を自動で要約します。")
 						.text_size(px(12.0))
 						.text_color(move || theme().muted_foreground),
 				)

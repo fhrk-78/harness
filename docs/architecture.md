@@ -24,13 +24,13 @@ src/
     mcp.rs              # rmcp client による MCP 接続管理（stdio / Streamable HTTP）、ツール一覧・名前空間付き公開名・呼び出し結果整形（NSH 非依存）
     mock.rs             # 決定論的 MockProvider（ヘッドレス E2E 専用。実アプリの UI には表示しない）
   storage.rs            # 半永続保存ディレクトリ `~/.fhrk78-harness` の解決（main.rs 用、NSH 非依存）
-  settings.rs           # AppSettings / ModelChoice / SendKey / ThemeMode / auto_compact / context_limit_tokens / provider_api_keys / provider_enabled / disabled_skills / mcp_servers（McpServerConfig・McpTransport）/ custom_providers（独自プロバイダーとモデルメタデータ）と settings.json の保存・復元（NSH 非依存）
+  settings.rs           # AppSettings / ModelChoice / SendKey / ThemeMode / auto_compact / provider_api_keys / provider_enabled / disabled_skills / mcp_servers（McpServerConfig・McpTransport）/ custom_providers（独自プロバイダーとモデルメタデータ）と settings.json の保存・復元（NSH 非依存）
   custom_provider.rs    # 独自 OpenAI 互換プロバイダーの設定・正規化、テンプレート定義（クラウド/ゲートウェイ/ローカル）、/models からの最大コンテキストと料金メタデータ取得・解析・表示整形（CustomProviderConfig / ModelMetadata / NSH 非依存）
   compact.rs            # コンテキスト圧縮（古い会話の要約、直近メッセージの保持、要約プロンプト、NSH 非依存）
   export.rs             # 会話の Markdown エクスポート（時系列のトランスクリプト、添付・ツール呼び出しのフェンス、タイトルからの安全なファイル名と既定保存先、NSH 非依存）
   title.rs              # セッションタイトル生成用ミニモデルの呼び出し（Chat モード・ツールなし）とタイトルの整形（NSH 非依存）
   approval.rs           # 自動判断用のリスク判定プロンプト・リスクレベル解析・判定モデル呼び出し（Chat モード・ツールなし、NSH 非依存）
-  context.rs            # コンテキスト使用量の文字数ベース概算（トークン推定・設定可能な上限基準の割合・自動圧縮しきい値・上限入力の解析、NSH 非依存）
+  context.rs            # コンテキスト使用量の文字数ベース概算（トークン推定・モデルの最大コンテキスト基準の割合・自動圧縮しきい値、NSH 非依存）
   mentions.rs           # チャット入力欄の `@` メンション（`@/path` ワークスペースファイル・`@skill-name` スキルの解析、入力末尾の `@` トークン検出、添付コンテキストの 20,000 文字切り詰め、NSH 非依存）
   skills.rs             # ~/.agents/skills とワークスペースの .agents/skills の探索・frontmatter 解析・カタログ生成・read_skill 用の読み込み（NSH 非依存）
   subagent.rs           # `subagent` ツールの読み取り専用サブエージェント（バックグラウンド実行・状態/結果/キャンセル管理・SubagentManager、NSH 非依存）
@@ -73,8 +73,8 @@ UI とコアは `AgentProvider` trait と共通イベント（`TextDelta` / `Too
 - ワークスペース直下の `AGENTS.md` は `Controller::active_provider` が毎ターン読み込み（`Workspace::agents_md`、20,000 文字で切り詰め）、`ProviderConfig::agents_md` として渡す（[providers.md](providers.md) 参照）
 - スキルも `Controller::active_provider` が毎ターン探索する（`SkillCatalog::discover`）。`~/.agents/skills/<name>/SKILL.md` とワークスペースの `.agents/skills/<name>/SKILL.md` を読み、設定「スキル」タブでオフにしたスキル名（`Controller::disabled_skills`、`settings.json` の `disabled_skills`、既定は空）を `SkillCatalog::without` で除外し、`# Skills` セクションを `ProviderConfig::skills_catalog` として追記する。本文の読み込みは `read_skill` ツールが `SkillCatalog::read` で行い、ここでもオフのスキルは除外される（[tools-and-safety.md](tools-and-safety.md) 参照）
 - `@` メンションは `src/mentions.rs`（NSH 非依存）が解析する。`Controller::send` が送信前に `Controller::resolve_mentions` で `@/path` を `Workspace::read`、`@skill-name` を `SkillCatalog::doc_body`（frontmatter を除いた `SKILL.md` 本文、オフのスキルは除外）で解決し、`ProviderMessage::User::attachments` に添付する（20,000 文字上限）。解決できないメンションは無視して `エラー: ...` に表示する。添付は `agent::message_with_attachments` が user メッセージ本文に連結してプロバイダへ送り、`context::messages_tokens` の推定と `compact::transcript`（ラベルと文字数のみ）にも含まれる。入力中の候補は `Controller::mention_candidates` が返し、`@/...` は `Workspace::list` のファイル一覧、それ以外は `SkillCatalog` のスキル名を部分一致で絞り込む（最大 20 件）
-- コンテキスト使用量は `src/context.rs` が文字数から概算する（ASCII 約4文字/トークン、非 ASCII 約1文字/トークン、設定可能なコンテキスト上限（既定 128k トークン、`settings.json` の `context_limit_tokens`）基準）。`Controller::system_prompt_tokens` が有効なセグメント・`AGENTS.md`・スキルカタログ（オフのスキルを除く）・ツール定義のトークン数を計算し、右レビューペイン下部の `context_footer` が会話履歴のトークン数を足して割合とプログレスバーを表示し、使用量表示の下の `context_limit_editor`（`context-limit-main-input`）から設定の「全般」タブと同じアクションで上限を編集できる
-- コンテキスト圧縮は `src/compact.rs` が会話の古い接頭辞を現在のチャットモデル（Chat モード・ツールなし）で要約し、`ProviderMessage::Summary` 1件 + 直近 `KEEP_RECENT_MESSAGES`（4）件のメッセージに置き換える。分割位置はツール結果やツール呼び出しの途中にならない安全な境界に調整する。`Controller::compact_context` が手動、`maybe_auto_compact` がターン終了時の自動圧縮（`AppSettings::auto_compact` がオンで推定使用率が `AUTO_COMPACT_PERCENT`（80%）以上、基準は設定した `context_limit_tokens`）を担当する（[providers.md](providers.md) 参照）
+- コンテキスト使用量は `src/context.rs` が文字数から概算する（ASCII 約4文字/トークン、非 ASCII 約1文字/トークン）。`Controller::system_prompt_tokens` が有効なセグメント・`AGENTS.md`・スキルカタログ（オフのスキルを除く）・ツール定義のトークン数を計算し、右レビューペイン下部の `context_footer` が会話履歴のトークン数を足して割合とプログレスバーを表示する。上限は `Controller::context_limit_tokens`（`context_limit_for`）が選択中の独自プロバイダーモデルの `max_context_tokens` から解決し、genai プロバイダー・プロバイダー未選択・未取得のモデルでは `None`（フッターは `context-usage-disabled` の「無効」表示のみで、割合・バー・サマリーを出さない）。手動の上限設定・`context_limit_tokens` 設定は持たない
+- コンテキスト圧縮は `src/compact.rs` が会話の古い接頭辞を現在のチャットモデル（Chat モード・ツールなし）で要約し、`ProviderMessage::Summary` 1件 + 直近 `KEEP_RECENT_MESSAGES`（4）件のメッセージに置き換える。分割位置はツール結果やツール呼び出しの途中にならない安全な境界に調整する。`Controller::compact_context` が手動、`maybe_auto_compact` がターン終了時の自動圧縮（`AppSettings::auto_compact` がオンでコンテキスト上限が有効、かつ推定使用率が `AUTO_COMPACT_PERCENT`（80%）以上）を担当する（上限が無効なら自動圧縮しない、[providers.md](providers.md) 参照）
 - `AgentMode` はセッションごとの実行モード。`Action` はツールカタログ付き（現在のエージェント動作）、`Chat` はツール定義・ツール用プロンプトセグメント・スキルカタログを送らない通常チャット。Chat モードのシステムプロンプトは `CHAT_MODE_SEGMENT` + ユーザー追加セグメント + `AGENTS.md` になる。モードは `Controller::mode` に保持し、`SessionData::mode` として保存・復元する（旧セッションファイルは `Action`）
 
 ## 非同期・スレッドモデルと NSH の作法（`src/ui/`）
@@ -102,7 +102,7 @@ UI とコアは `AgentProvider` trait と共通イベント（`TextDelta` / `Too
 
 ```
 ~/.fhrk78-harness/
-  settings.json               # ミニモデル、テーマ、コンテキスト上限（context_limit_tokens）、送信キー、自動圧縮、プロバイダーのオン/オフと API キー上書き、オフにしたスキル（disabled_skills）、MCP サーバー設定（mcp_servers）
+  settings.json               # ミニモデル、テーマ、送信キー、自動圧縮、プロバイダーのオン/オフと API キー上書き、オフにしたスキル（disabled_skills）、MCP サーバー設定（mcp_servers）
   system_prompt.json          # デフォルトのオン/オフと、タイトル・内容付き追加セグメント（system_prompt.rs）
   sessions/
     index.json                # active なセッションIDと全セッションの対応表

@@ -1,16 +1,12 @@
 //! Best-effort context window usage estimation for the review pane footer.
 //!
-//! Exact token counts and context limits depend on the provider and model and
-//! are not available from every endpoint, so this module estimates tokens
-//! from character counts and compares them against the configured context
-//! limit (128k tokens by default).
+//! Exact token counts are not available from every endpoint, so this module
+//! estimates tokens from character counts and compares them against the
+//! selected model's context window (when the provider reports one).
 
 use crate::agent::{AgentMode, ProviderMessage};
 use crate::system_prompt::{self, PromptSettings};
 use serde_json::Value;
-
-/// The default context window used for the percentage (tokens).
-pub const DEFAULT_CONTEXT_LIMIT_TOKENS: usize = 128_000;
 
 /// Estimated usage percentage at which the next idle moment automatically
 /// compresses older conversation messages.
@@ -140,27 +136,6 @@ pub fn format_tokens(tokens: usize) -> String {
 			format!("{k:.1}k")
 		}
 	}
-}
-
-/// Parses a context limit written in tokens: a positive integer with an
-/// optional `k` (thousand) or `m` (million) suffix, ignoring commas,
-/// underscores and spaces. Returns `None` for empty, zero or malformed input.
-pub fn parse_limit(input: &str) -> Option<usize> {
-	let cleaned: String = input
-		.chars()
-		.filter(|ch| !matches!(ch, ',' | '_' | ' ' | '\t'))
-		.collect();
-	let lower = cleaned.to_ascii_lowercase();
-	let (number, multiplier) = if let Some(number) = lower.strip_suffix('k') {
-		(number, 1_000usize)
-	} else if let Some(number) = lower.strip_suffix('m') {
-		(number, 1_000_000usize)
-	} else {
-		(lower.as_str(), 1)
-	};
-	let value: usize = number.parse().ok()?;
-	let tokens = value.checked_mul(multiplier)?;
-	(tokens > 0).then_some(tokens)
 }
 
 #[cfg(test)]
@@ -311,22 +286,6 @@ mod tests {
 		assert_eq!(format_tokens(999), "999");
 		assert_eq!(format_tokens(1500), "1.5k");
 		assert_eq!(format_tokens(128_000), "128k");
-	}
-
-	#[test]
-	fn parses_context_limits_with_optional_suffixes() {
-		assert_eq!(parse_limit("128000"), Some(128_000));
-		assert_eq!(parse_limit(" 256k "), Some(256_000));
-		assert_eq!(parse_limit("256K"), Some(256_000));
-		assert_eq!(parse_limit("1m"), Some(1_000_000));
-		assert_eq!(parse_limit("262,144"), Some(262_144));
-		assert_eq!(parse_limit("1_000_000"), Some(1_000_000));
-		assert_eq!(parse_limit("0"), None);
-		assert_eq!(parse_limit(""), None);
-		assert_eq!(parse_limit("k"), None);
-		assert_eq!(parse_limit("-100"), None);
-		assert_eq!(parse_limit("1.5k"), None);
-		assert_eq!(parse_limit("abc"), None);
 	}
 
 	#[test]

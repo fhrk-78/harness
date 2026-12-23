@@ -386,10 +386,6 @@ pub(crate) struct Controller {
 	pub(super) auto_compact: Signal<bool>,
 	/// Whether an OS notification is shown when an agent response completes.
 	pub(super) notify_response: Signal<bool>,
-	/// Context window limit in tokens (percentage and auto-compression use).
-	pub(super) context_limit_tokens: Signal<usize>,
-	/// Draft text of the context limit input in the settings page.
-	pub(super) context_limit_input: Signal<String>,
 	/// Draft title of the new system prompt segment.
 	pub(super) new_prompt_segment_title: Signal<String>,
 	/// Draft content of the new system prompt segment.
@@ -449,7 +445,6 @@ impl Controller {
 			.unwrap_or_default();
 		let app_settings = data_dir.as_deref().map(settings::load).unwrap_or_default();
 		let auto_compact = app_settings.auto_compact;
-		let context_limit = app_settings.context_limit_tokens;
 		let send_key = app_settings.send_key;
 		let theme_mode = app_settings.theme_mode;
 		let loaded = data_dir
@@ -538,8 +533,6 @@ impl Controller {
 			judge_model: signal(app_settings.judge_model),
 			auto_compact: signal(auto_compact),
 			notify_response: signal(app_settings.notify_response),
-			context_limit_tokens: signal(context_limit),
-			context_limit_input: signal(context_limit.to_string()),
 			new_prompt_segment_title: signal(String::new()),
 			new_prompt_segment_content: signal(String::new()),
 			conversation: signal(Vec::new()),
@@ -1525,36 +1518,6 @@ impl Controller {
 		self.save_settings();
 	}
 
-	/// Updates the context limit input draft and applies/saves the limit as
-	/// soon as `value` parses (e.g. `128000`, `256k`, `1m`).
-	pub(super) fn edit_context_limit(&self, value: &str) {
-		self.context_limit_input.set(value.to_string());
-		let Some(limit) = context::parse_limit(value) else {
-			return;
-		};
-		if self.context_limit_tokens.get_untracked() == limit {
-			return;
-		}
-		self.context_limit_tokens.set(limit);
-		self.save_settings();
-	}
-
-	/// Commits the context limit input on Enter/blur: normalizes a valid
-	/// value to token digits, or restores the current limit when invalid.
-	pub(super) fn commit_context_limit(&self) {
-		let draft = self.context_limit_input.get_untracked();
-		let Some(limit) = context::parse_limit(&draft) else {
-			self.context_limit_input
-				.set(self.context_limit_tokens.get_untracked().to_string());
-			return;
-		};
-		if self.context_limit_tokens.get_untracked() != limit {
-			self.context_limit_tokens.set(limit);
-			self.save_settings();
-		}
-		self.context_limit_input.set(limit.to_string());
-	}
-
 	/// Whether the app runs in the terminal (TUI) idiom.
 	pub(super) fn is_terminal_idiom() -> bool {
 		nsh_core::element::idiom() == nsh_core::platform::Idiom::Terminal
@@ -1999,7 +1962,6 @@ impl Controller {
 			judge_model: self.judge_model.get_untracked(),
 			auto_compact: self.auto_compact.get_untracked(),
 			notify_response: self.notify_response.get_untracked(),
-			context_limit_tokens: self.context_limit_tokens.get_untracked(),
 			send_key: self.send_key.get_untracked(),
 			theme_mode: self.theme_mode.get_untracked(),
 			provider_api_keys: self.provider_api_keys.get_untracked(),
@@ -2639,6 +2601,17 @@ impl Controller {
 		)
 	}
 
+	/// The selected model's maximum context window in tokens. Only custom
+	/// providers expose this metadata; genai providers, missing models and
+	/// models without a fetched context length disable the context display.
+	pub(super) fn context_limit_tokens(&self) -> Option<usize> {
+		context_limit_for(
+			&self.custom_providers.get(),
+			self.selected_provider.get().as_deref(),
+			&self.selected_model.get(),
+		)
+	}
+
 	/// Estimated tokens of the system prompt and the active conversation.
 	fn context_used_tokens(&self) -> usize {
 		let workspace = self.workspace.get_untracked();
@@ -2673,8 +2646,10 @@ impl Controller {
 		{
 			return;
 		}
+		let Some(limit) = self.context_limit_tokens() else {
+			return;
+		};
 		let used = self.context_used_tokens();
-		let limit = self.context_limit_tokens.get_untracked();
 		if !context::should_auto_compact(used, limit) {
 			return;
 		}
@@ -3987,6 +3962,31 @@ fn message_copy_text(message: &ProviderMessage) -> Option<&str> {
 	}
 }
 
+/// Resolves the selected model's context window from cached custom-provider
+/// metadata. Returns `None` for genai/none providers, disabled providers,
+/// unknown models and models whose metadata has no positive max context.
+fn context_limit_for(
+	custom_providers: &[CustomProviderConfig],
+	selected_provider: Option<&str>,
+	selected_model: &str,
+) -> Option<usize> {
+	let provider_key = selected_provider?;
+	let id = custom_provider::provider_id_from_key(provider_key)?;
+	let model = selected_model.trim();
+	if model.is_empty() {
+		return None;
+	}
+	custom_providers
+		.iter()
+		.find(|provider| provider.id == id && provider.enabled)?
+		.models
+		.iter()
+		.find(|metadata| metadata.id == model)?
+		.max_context_tokens
+		.and_then(|tokens| usize::try_from(tokens).ok())
+		.filter(|tokens| *tokens > 0)
+}
+
 /// Deterministic model catalogs for headless E2E tests (no network calls).
 fn mock_provider_models(kind: AdapterKind) -> Vec<String> {
 	match kind {
@@ -4099,6 +4099,54 @@ mod tests {
 		}]);
 		assert_eq!(preview.chars().count(), 121);
 		assert!(preview.ends_with('…'));
+	}
+
+	#[test]
+	fn resolves_context_limit_only_for_enabled_custom_models_with_metadata() {
+		let provider = CustomProviderConfig {
+			id: "custom-1".into(),
+			name: "Custom".into(),
+			base_url: "https://custom.test/v1".into(),
+			api_key: String::new(),
+			enabled: true,
+			models: vec![
+				custom_provider::ModelMetadata {
+					id: "with-context".into(),
+					max_context_tokens: Some(128_000),
+					pricing: Default::default(),
+				},
+				custom_provider::ModelMetadata {
+					id: "without-context".into(),
+					max_context_tokens: None,
+					pricing: Default::default(),
+				},
+			],
+			models_fetched_at: None,
+		};
+		let providers = vec![provider.clone()];
+		assert_eq!(
+			context_limit_for(&providers, Some("custom:custom-1"), "with-context"),
+			Some(128_000)
+		);
+		assert_eq!(
+			context_limit_for(&providers, Some("custom:custom-1"), "without-context"),
+			None
+		);
+		assert_eq!(
+			context_limit_for(&providers, Some("custom:custom-1"), "missing"),
+			None
+		);
+		assert_eq!(context_limit_for(&providers, Some("custom:custom-1"), ""), None);
+		assert_eq!(context_limit_for(&providers, Some("openai"), "gpt-4o"), None);
+		assert_eq!(context_limit_for(&providers, None, "with-context"), None);
+		let disabled = vec![CustomProviderConfig {
+			enabled: false,
+			..provider
+		}];
+		assert_eq!(
+			context_limit_for(&disabled, Some("custom:custom-1"), "with-context"),
+			None
+		);
 	}
 
 	#[test]

@@ -125,6 +125,7 @@
   - キャッシュ書込: `pricing.input_cache_write` / `pricing.cache_write` / `input_cache_write` / `cache_write` / `input_cache_write_cost_per_token` / `cache_creation_input_token_cost` / `cache_write_cost_per_token`
   - `pricing.prompt` のようなドット付きフラットキー（`"pricing.prompt": "..."`）もフォールバックとして読む
 - カードには最大コンテキストを `最大コンテキスト: 128k トークン` の形で、料金を 1M トークンあたりに換算して `料金（1Mトークン）: 入力 $1 / 出力 $2 / キャッシュ読取 $0.1 / キャッシュ書込 $0.125` の形で表示する（未取得の項目は表示しない）
+- 選択中の独自プロバイダーモデルに `max_context_tokens` があれば、右レビューペインのコンテキスト使用量・自動圧縮しきい値の上限として使う。genai プロバイダーや未取得モデルでは無効
 
 ### 送信経路
 
@@ -183,7 +184,6 @@
   "judge_model": { "provider": "openai_resp", "model": "gpt-5-mini" },
   "auto_compact": true,
   "notify_response": false,
-  "context_limit_tokens": 128000,
   "send_key": "enter",
   "theme_mode": "system",
   "provider_api_keys": { "groq": "gsk_..." },
@@ -215,7 +215,7 @@
 
 - `title_model` / `judge_model` は未設定なら `null`。プロバイダーキーは `AdapterKind::as_lower_str()`、モデルは名前空間なしのモデル名
 - `notify_response` は設定「全般」タブのレスポンス通知のオン/オフ（既定 `false`、`settings.json` に保存）。オンのときだけエージェントの応答完了時に `nsh` の Notifications（`show_notification`、`nsh.json` の `capabilities.notifications: true`）で通知する。TUI では通知しない
-- `context_limit_tokens` はコンテキスト使用率と自動圧縮しきい値の基準になる上限トークン数（既定 `128000`、0 以下は保存・読み込み時に既定へ戻す）。設定の「全般」タブの `context-limit-input` または右レビューペインの使用量表示の下の `context-limit-main-input` から `128000` / `256k` / `1m` のような形式で入力できる
+- コンテキスト上限の手動設定は削除した。右レビューペインのコンテキスト使用量は、選択中の独自プロバイダーモデルの `max_context_tokens`（`/models` から取得）を上限にし、genai プロバイダー・プロバイダー未選択・最大コンテキスト未取得のモデルでは無効（「無効」表示）になる。自動圧縮のしきい値もこの上限が有効なときだけ使う。旧 `settings.json` の `context_limit_tokens` は読み込み時に無視される
 - `provider_api_keys` / `provider_enabled` は空でも `{}` として保存される。旧ファイルにこれらが無い場合は空として読み込む
 - `disabled_skills` は設定「スキル」タブのオフにしたスキル名、`mcp_servers` は設定「MCP」タブで登録した MCP サーバー（省略時は空配列、詳細は [mcp.md](mcp.md)）。検索テンプレートから追加したサーバーは内部タグ `"for": "search"` を持ち、一覧では「検索プロバイダー」と「MCP一覧」のカテゴリに分けて表示する
 - `custom_providers` は設定「プロバイダー」タブの独自プロバイダー（省略時は空配列）。取得済みモデルの料金・最大コンテキストもここにキャッシュとして保存する
