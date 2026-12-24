@@ -478,6 +478,9 @@ pub(crate) struct Controller {
 	/// an older in-flight response cannot overwrite a newer one (or report a
 	/// stale error after a successful refresh).
 	custom_provider_fetch_seqs: Rc<RefCell<BTreeMap<String, u64>>>,
+	/// Generation of the latest `/models` request per genai adapter key, for
+	/// the same stale-response protection.
+	provider_fetch_seqs: Rc<RefCell<BTreeMap<String, u64>>>,
 	/// Where the session and providers are kept (`None` in headless tests).
 	data_dir: Option<PathBuf>,
 }
@@ -608,6 +611,7 @@ impl Controller {
 			subagent_manager,
 			custom_provider_seq: Rc::new(Cell::new(custom_provider_seq)),
 			custom_provider_fetch_seqs: Rc::new(RefCell::new(BTreeMap::new())),
+			provider_fetch_seqs: Rc::new(RefCell::new(BTreeMap::new())),
 			data_dir: data_dir.clone(),
 		};
 		set_color_scheme(theme_appearance(theme_mode));
@@ -1063,6 +1067,12 @@ impl Controller {
 			state.loading = true;
 			state.error = None;
 		});
+		let generation = {
+			let mut seqs = self.provider_fetch_seqs.borrow_mut();
+			let entry = seqs.entry(key.clone()).or_insert(0);
+			*entry += 1;
+			*entry
+		};
 		let api_keys = self.provider_api_keys.get_untracked();
 		let (tx, rx) = tokio::sync::oneshot::channel();
 		std::thread::spawn(move || {
@@ -1076,12 +1086,31 @@ impl Controller {
 				let result = rx
 					.await
 					.unwrap_or_else(|_| Err("モデル一覧の取得結果を受け取れませんでした".into()));
-				ctrl.apply_provider_models(&key, result);
+				ctrl.apply_provider_models(&key, generation, result);
 			});
 		});
 	}
 
-	fn apply_provider_models(&self, key: &str, result: Result<Vec<String>, String>) {
+	fn apply_provider_models(
+		&self,
+		key: &str,
+		generation: u64,
+		result: Result<Vec<String>, String>,
+	) {
+		if self
+			.provider_fetch_seqs
+			.borrow()
+			.get(key)
+			.copied()
+			!= Some(generation)
+		{
+			return;
+		}
+		if genai_provider::parse_adapter_key(key)
+			.is_some_and(|kind| !self.provider_enabled_untracked(kind))
+		{
+			return;
+		}
 		self.provider_models.update(|states| {
 			let state = states.entry(key.to_string()).or_default();
 			state.loading = false;

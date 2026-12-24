@@ -57,7 +57,7 @@
 ### モデル一覧の取得
 
 - `genai_provider::list_models(kind, api_keys)` が `Client::all_model_names(kind, ProviderConfig::default())` を呼ぶ。クライアントは `build_client` と同じ上書きキー付きで作る
-- 取得結果は trim・空除去・ソート・重複除去して `Controller::provider_models`（`BTreeMap<String, ProviderModelState>`: `loading` / `models` / `error`）に保存する
+- 取得結果は trim・空除去・ソート・重複除去して `Controller::provider_models`（`BTreeMap<String, ProviderModelState>`: `loading` / `models` / `error`）に保存する。プロバイダーごとの世代番号（`provider_fetch_seqs`）で最新の取得要求だけを反映し、古い応答や無効化後に返った応答は無視する
 - 実アプリでは `refresh_enabled_provider_models` が起動時に有効なプロバイダーを順に取得する。ヘッドレステストではネットワークを使わず、プロバイダーごとの決定的なモデル一覧（`mock_provider_models`）を使う:
   - OpenAI: `gpt-4o-mini`, `gpt-4o`, `o3-mini`
   - OpenAIResp: `gpt-5-mini`, `gpt-5`
