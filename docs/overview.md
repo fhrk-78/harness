@@ -113,6 +113,17 @@ genai ベースのプロバイダー管理・モデル切替の詳細は [provid
 
 現時点のスコープ外: マルチエージェント並列、モバイル/Web パッケージ、クラウド同期。
 
+## リリース
+
+`*.alpha-*` / `*.beta-*` / `*.release-*`（例: `26.beta-2`）のタグを push すると、`.github/workflows/release.yml` が windows-latest と ubuntu-latest でパッケージをビルドし、GitHub Release を作成して以下の 4 ファイルを添付する。`alpha` / `beta` は prerelease として作成される。
+
+- Windows GUI: `fhrk78-harness-setup.exe`
+- Windows TUI: `fhrk78-harness-tui-windows.zip`
+- Linux GUI: `fhrk78-harness-linux.tar.gz`
+- Linux TUI: `fhrk78-harness-tui-linux.tar.gz`
+
+`nsh` は `native-shell/setup-nsh@v1` で `v0.10.1` に固定し、Windows は Inno Setup を使ってセットアップ exe を作る（未導入なら winget でインストール）。`nsh package --target tui` の前に、バンドルされる `nsh-icon` / `nsh-icon-tabler` の `nsh-core >= 0.7` 依存が新しい `nsh-core` を解決しないよう `=0.10.1` に固定する。
+
 ## NSH の参考情報
 
 このアプリは NSH の Rust アプリテンプレートから初期化されています。NSH の一般的なコマンド:

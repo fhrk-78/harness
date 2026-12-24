@@ -1,5 +1,6 @@
 # 26.beta-2
 
+- Enhance: `*.alpha-*` / `*.beta-*` / `*.release-*` タグの push で Windows / Linux の GUI・TUI をビルドして GitHub Release を作成する GitHub Actions ワークフローを追加
 - Fix: Windows で MCP サーバーを `npx` 経由で起動したときに空の `cmd.exe` コンソールウィンドウが表示される問題を修正（MCP stdio の子プロセスを process-wrap の `CreationFlags(CREATE_NO_WINDOW)` 付きで起動）
 - Enhance: Windows のコマンド実行と MCP stdio 起動を `pwsh.exe` → `powershell.exe` → `cmd.exe` の順に切り替え、シェルが起動できない場合だけ次へフォールバックするように（`npx` のような `.cmd` ラッパーも PowerShell / cmd 経由で起動可能に）
 - Enhance: チャット入力欄の添付ボタンから OS のファイルダイアログでテキストファイルを選んで送信できるように（入力欄の上に添付候補を表示・削除でき、送信時は `@` メンションと同じ添付コンテキストとしてモデルに渡す）
