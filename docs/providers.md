@@ -109,7 +109,7 @@
 
 ### `/models` の取得とメタデータ
 
-- `custom_provider::fetch_models(base_url, api_key)` が `GET {base_url}/models`（`Accept: application/json`、キーがあれば `Authorization: Bearer <key>`）を 30 秒タイムアウトで呼び、JSON を解析する。レスポンスは `{ "data": [ ... ] }` または配列を受け付ける
+- `custom_provider::fetch_models(base_url, api_key)` が共有 `reqwest::Client`（接続再利用・30 秒タイムアウト）で `GET {base_url}/models`（`Accept: application/json`、キーがあれば `Authorization: Bearer <key>`）を呼び、JSON を解析する。レスポンスは `{ "data": [ ... ] }` または配列を受け付ける。レスポンス本文は 8 MiB を上限とし、超えたらエラーにする。ベース URL は `reqwest::Url` で検証し、`http`/`https` とホストが必須、クエリ・フラグメント・URL 内のユーザー名/パスワードは拒否する
 - 各モデルは `id`（無ければ `name`）を取り込み、空 ID と重複 ID（先勝ち）を除く
 - 最大コンテキスト `max_context_tokens` は次の優先順で最初に見つかった正の整数（数値または数値文字列）を使う:
   1. `context_length`

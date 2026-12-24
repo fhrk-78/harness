@@ -15,6 +15,9 @@ use serde_json::Value;
 /// selections (`custom:<id>`), keeping them distinct from genai adapter keys.
 pub const KEY_PREFIX: &str = "custom:";
 
+/// Upper bound on a `/models` response body read into memory.
+const MAX_MODELS_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+
 /// The pricing fields kept for one model, in cost per token (as returned by
 /// `/models`). Missing fields stay `None`.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -245,16 +248,21 @@ pub fn normalize_base_url(raw: &str) -> String {
 /// Validates a base URL typed into the add-provider form.
 pub fn validate_base_url(raw: &str) -> Result<String, String> {
 	let base = normalize_base_url(raw);
-	if base.is_empty() {
-		return Err("独自プロバイダーのベース URL を入力してください。".into());
+	let invalid = || "ベース URL は http:// または https:// で始まる有効な URL を入力してください。".to_string();
+	if base.is_empty() || base.chars().any(char::is_whitespace) {
+		return Err(invalid());
 	}
-	let lower = base.to_ascii_lowercase();
-	if !(lower.starts_with("http://") || lower.starts_with("https://"))
-		|| base.chars().any(char::is_whitespace)
-	{
-		return Err("ベース URL は http:// または https:// で始まる URL を入力してください。".into());
+	let parsed = reqwest::Url::parse(&base).map_err(|_| invalid())?;
+	if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+		return Err(invalid());
 	}
-	Ok(base)
+	if parsed.query().is_some() || parsed.fragment().is_some() {
+		return Err("ベース URL にクエリやフラグメントは含められません。".into());
+	}
+	if !parsed.username().is_empty() || parsed.password().is_some() {
+		return Err("ベース URL にユーザー名やパスワードは含められません。".into());
+	}
+	Ok(normalize_base_url(parsed.as_str()))
 }
 
 /// The `/models` endpoint URL for a provider base URL.
@@ -348,22 +356,19 @@ fn runtime() -> &'static tokio::runtime::Runtime {
 
 /// Fetches `{base_url}/models` with an optional Bearer token and parses the
 /// model ids, maximum context and pricing. The request times out after 30
-/// seconds; parsing failures and non-2xx responses are returned as errors.
+/// seconds and the response body is capped; parsing failures and non-2xx
+/// responses are returned as errors.
 pub fn fetch_models(base_url: &str, api_key: &str) -> Result<Vec<ModelMetadata>, String> {
 	let url = models_url(base_url);
 	let token = api_key.trim().to_string();
 	runtime().block_on(async move {
-		let client = reqwest::Client::builder()
-			.timeout(Duration::from_secs(30))
-			.build()
-			.map_err(|error| format!("HTTP クライアントを初期化できません: {error}"))?;
-		let mut request = client
+		let mut request = shared_client()
 			.get(&url)
 			.header("Accept", "application/json");
 		if !token.is_empty() {
 			request = request.bearer_auth(token);
 		}
-		let response = request
+		let mut response = request
 			.send()
 			.await
 			.map_err(|error| format!("モデル一覧を取得できません: {error}"))?;
@@ -371,11 +376,30 @@ pub fn fetch_models(base_url: &str, api_key: &str) -> Result<Vec<ModelMetadata>,
 		if !status.is_success() {
 			return Err(format!("モデル一覧を取得できません: HTTP {status}"));
 		}
-		let body: Value = response
-			.json()
+		let mut bytes = Vec::new();
+		while let Some(chunk) = response
+			.chunk()
 			.await
+			.map_err(|error| format!("モデル一覧を読み込めません: {error}"))?
+		{
+			if bytes.len().saturating_add(chunk.len()) > MAX_MODELS_RESPONSE_BYTES {
+				return Err("モデル一覧のレスポンスが大きすぎます。".into());
+			}
+			bytes.extend_from_slice(&chunk);
+		}
+		let body: Value = serde_json::from_slice(&bytes)
 			.map_err(|error| format!("モデル一覧の JSON を解析できません: {error}"))?;
 		parse_models_response(&body)
+	})
+}
+
+fn shared_client() -> &'static reqwest::Client {
+	static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+	CLIENT.get_or_init(|| {
+		reqwest::Client::builder()
+			.timeout(Duration::from_secs(30))
+			.build()
+			.expect("HTTP client for custom provider model listing")
 	})
 }
 
@@ -735,6 +759,15 @@ mod tests {
 		assert!(validate_base_url(" ").is_err());
 		assert!(validate_base_url("ftp://example.test").is_err());
 		assert!(validate_base_url("https://exa mple.test").is_err());
+		assert!(validate_base_url("http://").is_err());
+		assert!(validate_base_url("not-a-url").unwrap_err().contains("http:// または https://"));
+		assert!(validate_base_url("https://example.test/v1?key=1").is_err());
+		assert!(validate_base_url("https://example.test/v1#frag").is_err());
+		assert!(validate_base_url("https://user:pass@example.test/v1").is_err());
+		assert_eq!(
+			validate_base_url(" https://example.test ").unwrap(),
+			"https://example.test"
+		);
 		assert_eq!(
 			validate_base_url(" http://localhost:11434/v1/ ").unwrap(),
 			"http://localhost:11434/v1"
