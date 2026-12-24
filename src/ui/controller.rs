@@ -3408,6 +3408,7 @@ impl Controller {
 		self.generation.set(generation);
 		let cancel = Arc::new(AtomicBool::new(false));
 		*self.cancel.borrow_mut() = Some(cancel.clone());
+		let cancel_watch = cancel.clone();
 		let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
 		std::thread::spawn(move || provider.stream_turn(&messages, cancel, tx));
 		self.busy.set(true);
@@ -3418,7 +3419,22 @@ impl Controller {
 		owner.run(move || {
 			spawn(async move {
 				let mut assistant_open = false;
-				while let Some(event) = rx.recv().await {
+				loop {
+					let event = tokio::select! {
+						event = rx.recv() => event,
+						_ = wait_until_cancelled(&cancel_watch) => return,
+						_ = tokio::time::sleep(Duration::from_secs(300)) => {
+							cancel_watch.store(true, Ordering::SeqCst);
+							ctrl.error.set(Some("応答がタイムアウトしました (300秒)".into()));
+							ctrl.busy.set(false);
+							ctrl.cancel.borrow_mut().take();
+							ctrl.save_session();
+							return;
+						}
+					};
+					let Some(event) = event else {
+						break;
+					};
 					if ctrl.generation.get() != generation {
 						return;
 					}
@@ -4112,6 +4128,13 @@ impl Controller {
 				});
 			}
 		}
+	}
+}
+
+/// Waits until `cancel` becomes true, polling every 100 ms.
+async fn wait_until_cancelled(cancel: &Arc<AtomicBool>) {
+	while !cancel.load(Ordering::SeqCst) {
+		tokio::time::sleep(Duration::from_millis(100)).await;
 	}
 }
 

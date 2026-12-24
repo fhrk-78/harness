@@ -147,7 +147,7 @@
   - `ProviderMessage::Summary` → `[Summary of the earlier conversation]\n...` を付けた user メッセージ
   - Action モードのみ `tools` に組み込み 9 ツール（`Tool::new(name).with_description(...).with_schema(...)`）に加えて接続済み MCP サーバーのツール（`ProviderConfig::mcp_tools`、`mcp__<server>__<tool>`）を設定する。Chat モードでは `tools` を付けず、システムプロンプトも Chat 用（スキルカタログ・ツール用デフォルトセグメント・MCP ツールなし）。`ProviderConfig::scope()` が `ToolScope::ReadOnly`（サブエージェント）のときは読み取り専用の組み込み 4 ツール（`list_files` / `search_files` / `read_file` / `read_skill`）だけを渡す
 - ストリーミングは `ChatOptions::default().with_capture_tool_calls(true)`。`ChatStreamEvent::Chunk` を `ProviderEvent::TextDelta` として送り、`ChatStreamEvent::End` の `captured_tool_calls()` から `ToolCall { id, name, arguments }` を取り出して `ProviderEvent::ToolCalls` を送る。ツール呼び出しが無ければ `ProviderEvent::Done`
-- 停止・キャンセルは `cancel` フラグを 100ms ごと（`tokio::select!` でストリーム読み取りとタイマーを競合）確認し、立っていればストリームを破棄して終了する。エラーは `ProviderEvent::Error` として UI に渡す
+- 停止・キャンセルは、ストリーム開始前の接続待ちも含めて `cancel` フラグを 100ms ごとに確認し、立っていればリクエスト/ストリームを破棄して終了する。ストリーム中も 100ms ごとのタイマーと競合させ、応答イベントが 300 秒届かない場合は UI 側の待機をタイムアウトにする。エラーは `ProviderEvent::Error` として UI に渡す
 - Chat モードでツール呼び出しが返った場合は従来どおり `Controller` が「Chat モードではツールを利用できません。」エラーでターンを止める
 
 ### 補助モデル（タイトル生成・承認判定・コンテキスト圧縮）

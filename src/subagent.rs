@@ -295,18 +295,29 @@ fn run_subagent(
 		let mut text = String::new();
 		let mut calls: Option<Vec<ToolCall>> = None;
 		let mut error: Option<String> = None;
-		while let Some(event) = rx.blocking_recv() {
-			match event {
-				ProviderEvent::TextDelta(delta) => text.push_str(&delta),
-				ProviderEvent::ToolCalls(list) => {
+		loop {
+			if cancel.load(Ordering::SeqCst) {
+				return SubagentStatus::Cancelled;
+			}
+			if Instant::now() >= deadline {
+				cancel.store(true, Ordering::SeqCst);
+				return SubagentStatus::Failed("サブエージェントがタイムアウトしました。".into());
+			}
+			match rx.try_recv() {
+				Ok(ProviderEvent::TextDelta(delta)) => text.push_str(&delta),
+				Ok(ProviderEvent::ToolCalls(list)) => {
 					calls = Some(list);
 					break;
 				}
-				ProviderEvent::Done => break,
-				ProviderEvent::Error(message) => {
+				Ok(ProviderEvent::Done) => break,
+				Ok(ProviderEvent::Error(message)) => {
 					error = Some(message);
 					break;
 				}
+				Err(tokio::sync::mpsc::error::TryRecvError::Empty) => {
+					std::thread::sleep(Duration::from_millis(10));
+				}
+				Err(tokio::sync::mpsc::error::TryRecvError::Disconnected) => break,
 			}
 		}
 		if cancel.load(Ordering::SeqCst) {

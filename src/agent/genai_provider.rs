@@ -432,10 +432,12 @@ fn stream_turn_with_client(
 		if cancel.load(Ordering::SeqCst) {
 			return Ok(());
 		}
-		let response = client
-			.exec_chat_stream(model, request, Some(&options))
-			.await
-			.map_err(|error| format!("API に接続できません: {error}"))?;
+		let response = tokio::select! {
+			response = client.exec_chat_stream(model, request, Some(&options)) => {
+				response.map_err(|error| format!("API に接続できません: {error}"))?
+			}
+			_ = wait_for_cancel(cancel) => return Ok(()),
+		};
 		let mut stream = response.stream;
 		let mut tool_calls: Vec<ToolCall> = Vec::new();
 		loop {
@@ -487,6 +489,12 @@ fn stream_turn_with_client(
 		Ok(())
 	};
 	block_on(stream_turn)
+}
+
+async fn wait_for_cancel(cancel: &Arc<AtomicBool>) {
+	while !cancel.load(Ordering::SeqCst) {
+		tokio::time::sleep(Duration::from_millis(100)).await;
+	}
 }
 
 #[cfg(test)]
