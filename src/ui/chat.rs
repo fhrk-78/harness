@@ -493,82 +493,125 @@ enum ToolEntry {
 	Result(String),
 }
 
+/// Number of `ToolEntry` items in one page of a tool group.
+const TOOL_GROUP_PAGE_SIZE: usize = 10;
+
+/// Splits `entries` into newest-first pages of [`TOOL_GROUP_PAGE_SIZE`]
+/// entries while keeping chronological order inside each page. `extra_pages`
+/// is the number of older pages already revealed by "もっと表示".
+fn tool_entry_pages<T>(entries: &[T], extra_pages: usize) -> (Vec<&[T]>, bool) {
+	let len = entries.len();
+	let page_count = len.div_ceil(TOOL_GROUP_PAGE_SIZE);
+	let visible = extra_pages.saturating_add(1).min(page_count);
+	let mut pages = Vec::with_capacity(visible);
+	for offset in 0..visible {
+		let end = len.saturating_sub(offset.saturating_mul(TOOL_GROUP_PAGE_SIZE));
+		let start = end.saturating_sub(TOOL_GROUP_PAGE_SIZE);
+		pages.push(&entries[start..end]);
+	}
+	(pages, page_count > visible)
+}
+
 /// One collapsed accordion grouping all consecutive tool calls and results
-/// in the thread (across multiple assistant tool-call steps).
+/// in the thread (across multiple assistant tool-call steps). The panel shows
+/// the newest 10 entries first; older pages are revealed by "もっと表示".
 fn render_tool_group(ctrl: &Controller, index: usize, entries: Vec<ToolEntry>) -> AnyElement {
 	let key = format!("tool-group-{index}");
 	let total = entries.len();
+	let extra_pages = ctrl.tool_group_extra_pages(&key);
+	let (pages, has_more) = tool_entry_pages(&entries, extra_pages);
 	let first_glyph = match entries.first() {
 		Some(ToolEntry::Call(call)) => tool_icon(&call.name),
 		Some(ToolEntry::Result(content)) if tool_result_ok(content) => Tabler::CircleCheck,
 		Some(ToolEntry::Result(_)) | None => Tabler::CircleX,
 	};
 	let mut panel = view().w_full().flex_col().gap_2().pt_2();
-	for entry in &entries {
-		match entry {
-			ToolEntry::Call(call) => {
-				let summary =
-					format!("ツール: {} {}", call.name, truncate(&call.arguments, 300));
-				let glyph = tool_icon(&call.name);
-				panel = panel.child(
-					view()
-						.w_full()
-						.flex_row()
-						.items_center()
-						.gap_2()
-						.rounded_md()
-						.p_3()
-						.bg(move || theme().muted)
-						.text_color(move || theme().muted_foreground)
-						.child(icon(glyph).size(px(14.0)))
-						.child(text(summary).text_size(px(12.0))),
-				);
-			}
-			ToolEntry::Result(content) => {
-				let ok = tool_result_ok(content);
-				let glyph = if ok {
-					Tabler::CircleCheck
-				} else {
-					Tabler::CircleX
-				};
-				let label = if ok {
-					"ツール結果（成功）"
-				} else {
-					"ツール結果（失敗）"
-				};
-				panel = panel.child(
-					view()
-						.w_full()
-						.flex_col()
-						.gap_1()
-						.rounded_md()
-						.p_3()
-						.bg(move || theme().muted)
-						.child(
-							view()
-								.w_full()
-								.flex_row()
-								.items_center()
-								.gap_2()
-								.child(
-									icon(glyph)
-										.size(px(14.0))
-										.text_color(move || theme().muted_foreground),
-								)
-								.child(
-									text(label.to_string())
-										.text_size(px(12.0))
-										.text_color(move || theme().muted_foreground),
-								),
-						)
-						.child(
-							text(truncate(content, 4_000))
-								.text_size(px(12.0))
-								.text_color(move || theme().muted_foreground),
-						),
-				);
+	for page in pages {
+		for entry in page {
+			match entry {
+				ToolEntry::Call(call) => {
+					let summary =
+						format!("ツール: {} {}", call.name, truncate(&call.arguments, 300));
+					let glyph = tool_icon(&call.name);
+					panel = panel.child(
+						view()
+							.w_full()
+							.flex_row()
+							.items_center()
+							.gap_2()
+							.rounded_md()
+							.p_3()
+							.bg(move || theme().muted)
+							.text_color(move || theme().muted_foreground)
+							.child(icon(glyph).size(px(14.0)))
+							.child(text(summary).text_size(px(12.0))),
+					);
+				}
+				ToolEntry::Result(content) => {
+					let ok = tool_result_ok(content);
+					let glyph = if ok {
+						Tabler::CircleCheck
+					} else {
+						Tabler::CircleX
+					};
+					let label = if ok {
+						"ツール結果（成功）"
+					} else {
+						"ツール結果（失敗）"
+					};
+					panel = panel.child(
+						view()
+							.w_full()
+							.flex_col()
+							.gap_1()
+							.rounded_md()
+							.p_3()
+							.bg(move || theme().muted)
+							.child(
+								view()
+									.w_full()
+									.flex_row()
+									.items_center()
+									.gap_2()
+									.child(
+										icon(glyph)
+											.size(px(14.0))
+											.text_color(move || theme().muted_foreground),
+									)
+									.child(
+										text(label.to_string())
+											.text_size(px(12.0))
+											.text_color(move || theme().muted_foreground),
+									),
+							)
+							.child(
+								text(truncate(content, 4_000))
+									.text_size(px(12.0))
+									.text_color(move || theme().muted_foreground),
+							),
+					);
+				}
 			}
 		}
+	}
+	if has_more {
+		let more_ctrl = ctrl.clone();
+		let more_key = key.clone();
+		panel = panel.child(
+			button()
+				.test_id(&format!("show-more-tool-calls-{index}"))
+				.w_full()
+				.px_3()
+				.py_2()
+				.rounded_md()
+				.border_1()
+				.border_color(move || theme().border)
+				.bg(move || theme().card)
+				.on_press(move || more_ctrl.show_more_tool_group(&more_key))
+				.child(icon_label(Tabler::ChevronDown, "もっと表示", move || {
+					theme().foreground
+				})),
+		);
 	}
 	view()
 		.w_full()
@@ -689,5 +732,41 @@ fn render_message(ctrl: &Controller, index: usize, message: ProviderMessage) -> 
 				),
 			)
 			.into_element(),
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn tool_entry_pages_show_latest_page_first_and_reveal_older_pages() {
+		let entries: Vec<usize> = (0..25).collect();
+		let (pages, has_more) = tool_entry_pages(&entries, 0);
+		assert_eq!(pages, vec![&entries[15..25]]);
+		assert!(has_more);
+
+		let (pages, has_more) = tool_entry_pages(&entries, 1);
+		assert_eq!(pages, vec![&entries[15..25], &entries[5..15]]);
+		assert!(has_more);
+
+		let (pages, has_more) = tool_entry_pages(&entries, 2);
+		assert_eq!(
+			pages,
+			vec![&entries[15..25], &entries[5..15], &entries[0..5]]
+		);
+		assert!(!has_more);
+
+		let (pages, has_more) = tool_entry_pages(&entries, 99);
+		assert_eq!(pages.len(), 3);
+		assert!(!has_more);
+
+		let (pages, has_more) = tool_entry_pages::<usize>(&entries[..10], 0);
+		assert_eq!(pages, vec![&entries[..10]]);
+		assert!(!has_more);
+
+		let (pages, has_more) = tool_entry_pages::<usize>(&[], 0);
+		assert!(pages.is_empty());
+		assert!(!has_more);
 	}
 }

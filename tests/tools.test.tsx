@@ -70,6 +70,47 @@ test("groups consecutive tool calls and results into one accordion", async () =>
   }
 });
 
+test("shows the newest 10 tool entries first and reveals older entries with もっと表示", async () => {
+  const dir = makeWorkspace("tool-pages");
+  await mkdir(dir, { recursive: true });
+  await writeFile(
+    `${dir}/notes.txt`,
+    "Search Target 1\nSearch Target 2\nSearch Target 3\nSearch Target 4\nSearch Target 5\nSearch Target 6\n",
+  );
+  try {
+    const app = await open("..", WINDOW);
+    await app.type("id:workspace-input", dir);
+    await app.submit("id:workspace-input");
+    await app.type("id:message-input", "大量検索して");
+    await app.press("id:send");
+    await app.waitFor("text:大量検索が完了しました。");
+
+    const showsCall = (number: number) =>
+      app
+        .texts()
+        .some(
+          (t) => t.includes("ツール: search_files") && t.includes(`Search Target ${number}`),
+        );
+
+    expect(app.texts()).toContain("ツール呼び出し・結果（12 件）");
+    await app.press("id:toggle-tool-calls-1");
+    await app.waitUntil(() => showsCall(6));
+    // The newest page holds ToolEntry 3–12 (calls 3–6 and all six results).
+    expect(showsCall(3)).toBe(true);
+    expect(showsCall(1)).toBe(false);
+    expect(showsCall(2)).toBe(false);
+    expect(app.shows("id:show-more-tool-calls-1")).toBe(true);
+
+    await app.press("id:show-more-tool-calls-1");
+    await app.waitUntil(() => showsCall(1));
+    expect(showsCall(2)).toBe(true);
+    expect(showsCall(6)).toBe(true);
+    await app.waitUntil(() => !app.shows("id:show-more-tool-calls-1"));
+  } finally {
+    await removeWorkspace(dir);
+  }
+});
+
 test("asks clarifying questions with the ask_user tool", async () => {
   const dir = makeWorkspace("ask-user");
   await mkdir(dir, { recursive: true });

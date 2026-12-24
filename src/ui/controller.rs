@@ -243,6 +243,9 @@ pub(crate) struct Controller {
 	/// Tool-group accordion keys currently expanded in the chat thread (all
 	/// collapsed by default).
 	pub(super) expanded_tool_groups: Signal<BTreeSet<String>>,
+	/// Extra "もっと表示" pages revealed per tool-group key (0 = latest 10
+	/// entries; each additional page reveals the next 10 older entries).
+	pub(super) tool_group_pages: Signal<BTreeMap<String, usize>>,
 	/// Text of the short-lived notice shown at the top of the screen after
 	/// copying a chat message (`None`: hidden).
 	pub(super) copy_notice: Signal<Option<String>>,
@@ -400,6 +403,7 @@ impl Controller {
 			new_prompt_segment_content: signal(String::new()),
 			conversation: signal(Vec::new()),
 			expanded_tool_groups: signal(BTreeSet::new()),
+			tool_group_pages: signal(BTreeMap::new()),
 			copy_notice: signal(None),
 			export_open: signal(false),
 			export_path: signal(String::new()),
@@ -510,6 +514,7 @@ impl Controller {
 			self.workspace.set(session.workspace.clone());
 			self.conversation.set(session.conversation.clone());
 			self.expanded_tool_groups.set(BTreeSet::new());
+			self.tool_group_pages.set(BTreeMap::new());
 			self.pending_attachments.set(Vec::new());
 			self.proposals.set(session.proposals.clone());
 			self.pending_question.set(pending_question);
@@ -1891,6 +1896,19 @@ impl Controller {
 		self.expanded_tool_groups.get().contains(key)
 	}
 
+	/// How many extra "もっと表示" pages are revealed for the tool group `key`.
+	pub(super) fn tool_group_extra_pages(&self, key: &str) -> usize {
+		self.tool_group_pages.get().get(key).copied().unwrap_or(0)
+	}
+
+	/// Reveals the next older page (up to 10 tool entries) in tool group `key`.
+	pub(super) fn show_more_tool_group(&self, key: &str) {
+		self.tool_group_pages.update(|pages| {
+			let entry = pages.entry(key.to_string()).or_insert(0);
+			*entry += 1;
+		});
+	}
+
 	/// The configured model when its provider is enabled.
 	fn effective_model_choice(&self, signal: Signal<Option<ModelChoice>>) -> Option<ModelChoice> {
 		let selection = self.valid_model_choice(signal.get_untracked())?;
@@ -2747,6 +2765,7 @@ impl Controller {
 						batch(|| {
 							ctrl.conversation.set(compacted);
 							ctrl.expanded_tool_groups.set(BTreeSet::new());
+							ctrl.tool_group_pages.set(BTreeMap::new());
 							ctrl.compacting.set(false);
 							ctrl.busy.set(false);
 							ctrl.error.set(None);
@@ -2922,6 +2941,7 @@ impl Controller {
 				self.workspace_input.set(String::new());
 				self.conversation.set(Vec::new());
 				self.expanded_tool_groups.set(BTreeSet::new());
+				self.tool_group_pages.set(BTreeMap::new());
 				self.pending_attachments.set(Vec::new());
 				self.proposals.set(Vec::new());
 				self.pending_question.set(None);

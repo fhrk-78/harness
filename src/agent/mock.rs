@@ -155,6 +155,24 @@ impl AgentProvider for MockProvider {
 						arguments,
 					}]));
 				}
+				Some(ProviderMessage::User { content, .. }) if content.contains("大量検索") => {
+					for chunk in ["了解しました。", " まとめて検索します。"] {
+						if !sleep(&cancel) || !send(ProviderEvent::TextDelta(chunk.into())) {
+							return;
+						}
+					}
+					let calls = (1..=6)
+						.map(|number| ToolCall {
+							id: format!("mock-many-{number}"),
+							name: "search_files".into(),
+							arguments: serde_json::json!({
+								"pattern": format!("Search Target {number}")
+							})
+							.to_string(),
+						})
+						.collect();
+					let _ = send(ProviderEvent::ToolCalls(calls));
+				}
 				Some(ProviderMessage::User { content, .. }) if content.contains("連続検索") => {
 					for chunk in ["了解しました。", " 順番に検索します。"] {
 						if !sleep(&cancel) || !send(ProviderEvent::TextDelta(chunk.into())) {
@@ -228,6 +246,11 @@ impl AgentProvider for MockProvider {
 				}
 				Some(ProviderMessage::Tool { call_id, .. }) if call_id == "mock-search-1" => {
 					if send(ProviderEvent::TextDelta("検索しました。完了です。".into())) {
+						let _ = send(ProviderEvent::Done);
+					}
+				}
+				Some(ProviderMessage::Tool { call_id, .. }) if call_id.starts_with("mock-many-") => {
+					if send(ProviderEvent::TextDelta("大量検索が完了しました。".into())) {
 						let _ = send(ProviderEvent::Done);
 					}
 				}
