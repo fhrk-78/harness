@@ -21,6 +21,8 @@ const LEGACY_FILE: &str = "session.json";
 /// The directory under `data_dir` holding the index and session files.
 pub const SESSIONS_DIR: &str = "sessions";
 const INDEX_FILE: &str = "index.json";
+/// Version of the session/index JSON schema written by this build.
+pub(crate) const SCHEMA_VERSION: u32 = 1;
 /// The title of a session that has no user message yet.
 pub const DEFAULT_TITLE: &str = "新しい会話";
 const TITLE_MAX_CHARS: usize = 28;
@@ -56,6 +58,9 @@ pub struct PendingQuestion {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SessionData {
+	/// Schema version of this session file.
+	#[serde(default)]
+	pub schema_version: u32,
 	/// The session id.
 	pub id: String,
 	/// The canonical root of the session's workspace folder.
@@ -84,6 +89,7 @@ pub struct SessionData {
 impl Default for SessionData {
 	fn default() -> Self {
 		Self {
+			schema_version: SCHEMA_VERSION,
 			id: String::new(),
 			workspace: None,
 			title: default_title(),
@@ -119,6 +125,9 @@ impl SessionData {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SessionIndex {
+	/// Schema version of this index file.
+	#[serde(default)]
+	pub schema_version: u32,
 	/// The session that was active when the app last saved.
 	pub active: Option<String>,
 	/// Every session's metadata, in display order.
@@ -222,18 +231,22 @@ pub fn session_path(data_dir: &Path, id: &str) -> PathBuf {
 /// does not exist yet, a legacy `session.json` is migrated into the new
 /// layout and written to disk.
 pub fn load_all(data_dir: &Path) -> LoadedSessions {
-	if let Ok(text) = std::fs::read_to_string(index_path(data_dir)) {
-		if let Ok(index) = serde_json::from_str::<SessionIndex>(&text) {
-			let mut sessions = Vec::new();
-			for meta in index.sessions {
-				if let Some(data) = load_one(data_dir, &meta.id) {
-					sessions.push(data);
+	let index_file = index_path(data_dir);
+	if let Ok(text) = std::fs::read_to_string(&index_file) {
+		match serde_json::from_str::<SessionIndex>(&text) {
+			Ok(index) => {
+				let mut sessions = Vec::new();
+				for meta in index.sessions {
+					if let Some(data) = load_one(data_dir, &meta.id) {
+						sessions.push(data);
+					}
 				}
+				return LoadedSessions {
+					sessions,
+					active: index.active,
+				};
 			}
-			return LoadedSessions {
-				sessions,
-				active: index.active,
-			};
+			Err(_) => crate::storage::backup_corrupt(&index_file),
 		}
 	}
 	migrate_legacy(data_dir)
@@ -244,8 +257,16 @@ pub fn load_one(data_dir: &Path, id: &str) -> Option<SessionData> {
 	if !valid_id(id) {
 		return None;
 	}
-	let text = std::fs::read_to_string(session_path(data_dir, id)).ok()?;
-	let mut data: SessionData = serde_json::from_str(&text).ok()?;
+	let file = session_path(data_dir, id);
+	let text = std::fs::read_to_string(&file).ok()?;
+	let mut data: SessionData = match serde_json::from_str(&text) {
+		Ok(data) => data,
+		Err(_) => {
+			crate::storage::backup_corrupt(&file);
+			return None;
+		}
+	};
+	data.schema_version = SCHEMA_VERSION;
 	if data.id.is_empty() {
 		data.id = id.to_string();
 	}
@@ -268,6 +289,7 @@ fn migrate_legacy(data_dir: &Path) -> LoadedSessions {
 		legacy.title = title_from_messages(&legacy.conversation);
 	}
 	legacy.updated_at = now_millis();
+	legacy.schema_version = SCHEMA_VERSION;
 	let loaded = LoadedSessions {
 		active: Some(legacy.id.clone()),
 		sessions: vec![legacy],
@@ -286,7 +308,7 @@ pub fn save_one(data_dir: &Path, session: &SessionData) -> Result<(), String> {
 		.map_err(|error| format!("セッションのフォルダを作れません: {error}"))?;
 	let json = serde_json::to_string_pretty(session)
 		.map_err(|error| format!("セッションを保存できません: {error}"))?;
-	std::fs::write(session_path(data_dir, &session.id), json)
+	crate::storage::write_atomic(&session_path(data_dir, &session.id), &json)
 		.map_err(|error| format!("セッションを保存できません: {error}"))
 }
 
@@ -314,12 +336,13 @@ pub fn save_index(
 	std::fs::create_dir_all(&dir)
 		.map_err(|error| format!("セッションのフォルダを作れません: {error}"))?;
 	let index = SessionIndex {
+		schema_version: SCHEMA_VERSION,
 		active: active.map(str::to_owned),
 		sessions: sessions.iter().map(SessionData::meta).collect(),
 	};
 	let json = serde_json::to_string_pretty(&index)
 		.map_err(|error| format!("セッションの索引を保存できません: {error}"))?;
-	std::fs::write(index_path(data_dir), json)
+	crate::storage::write_atomic(&index_path(data_dir), &json)
 		.map_err(|error| format!("セッションの索引を保存できません: {error}"))
 }
 
@@ -365,6 +388,7 @@ mod tests {
 			},
 		];
 		SessionData {
+			schema_version: SCHEMA_VERSION,
 			id: new_id(),
 			workspace: Some(workspace.into()),
 			title: title_from_messages(&conversation),
@@ -468,6 +492,7 @@ mod tests {
 		std::fs::create_dir_all(sessions_dir(&dir)).unwrap();
 		std::fs::write(index_path(&dir), "not json").unwrap();
 		assert_eq!(load_all(&dir), LoadedSessions::default());
+		assert!(sessions_dir(&dir).join("index.json.corrupt").is_file());
 		std::fs::write(
 			index_path(&dir),
 			r#"{"active":null,"sessions":[{"id":"s-1","workspace":"C:\\w","title":"t"}]}"#,
@@ -475,6 +500,7 @@ mod tests {
 		.unwrap();
 		std::fs::write(session_path(&dir, "s-1"), "not json").unwrap();
 		assert_eq!(load_all(&dir), LoadedSessions::default());
+		assert!(sessions_dir(&dir).join("s-1.json.corrupt").is_file());
 		let _ = std::fs::remove_dir_all(&dir);
 	}
 

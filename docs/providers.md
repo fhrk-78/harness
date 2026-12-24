@@ -181,6 +181,7 @@
 
 ```json
 {
+  "schema_version": 1,
   "title_model": { "provider": "openai", "model": "gpt-4o-mini" },
   "judge_model": { "provider": "openai_resp", "model": "gpt-5-mini" },
   "auto_compact": true,

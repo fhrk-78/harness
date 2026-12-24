@@ -89,6 +89,7 @@ cargo run     # Win32 バックエンドで直接起動
 - 旧バージョンの `session.json` が残っている場合は、初回起動時に `sessions/` 配下の新形式へ自動移行されます
 - 旧 `providers.json` は genai 移行に伴い使わなくなった（残っていても読み込まない）
 - 会話内容、API キーの上書き、アプリ設定は平文 JSON で保存されます（ローカル PC 前提）
+- `settings.json` / `system_prompt.json` / セッション JSON は一時ファイルに書いてからリネームするアトミック保存で、各ファイルに `schema_version` を持ちます。保存に失敗した場合はサイドバーにエラーを表示し、既存の壊れた JSON を読み込んだ場合は元ファイルを `<name>.corrupt` に退避してからデフォルト値へフォールバックします
 
 genai ベースのプロバイダー管理・モデル切替・独自プロバイダーの `/models` メタデータ（最大コンテキスト・料金）の詳細は [providers.md](providers.md) を、MCP クライアント・設定・承認フローの詳細は [mcp.md](mcp.md) を参照してください。
 

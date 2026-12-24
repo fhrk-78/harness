@@ -742,15 +742,23 @@ impl Controller {
 			}
 		}
 		let metas: Vec<SessionMeta> = store.iter().map(SessionData::meta).collect();
+		let mut save_error = None;
 		if let Some(dir) = &self.data_dir {
 			if let Some(id) = &active {
 				if let Some(data) = store.iter().find(|session| &session.id == id) {
-					let _ = session::save_one(dir, data);
+					if let Err(error) = session::save_one(dir, data) {
+						save_error = Some(error);
+					}
 				}
 			}
-			let _ = session::save_index(dir, active.as_deref(), &store);
+			if let Err(error) = session::save_index(dir, active.as_deref(), &store) {
+				save_error.get_or_insert(error);
+			}
 		}
 		drop(store);
+		if let Some(error) = save_error {
+			self.error.set(Some(error));
+		}
 		self.sessions.set(metas);
 	}
 
@@ -758,6 +766,7 @@ impl Controller {
 	/// provider and model selected.
 	fn new_session_data(&self, workspace: Option<String>) -> SessionData {
 		SessionData {
+			schema_version: session::SCHEMA_VERSION,
 			id: session::new_id(),
 			workspace,
 			title: session::DEFAULT_TITLE.to_string(),
@@ -2076,6 +2085,7 @@ impl Controller {
 			return;
 		};
 		let settings = AppSettings {
+			schema_version: settings::SCHEMA_VERSION,
 			title_model: self.title_model.get_untracked(),
 			judge_model: self.judge_model.get_untracked(),
 			auto_compact: self.auto_compact.get_untracked(),
@@ -3094,10 +3104,20 @@ impl Controller {
 			content: content.to_string(),
 		});
 		session.updated_at = session::now_millis();
+		let mut save_error = None;
 		if let Some(dir) = &self.data_dir {
-			let _ = session::save_one(dir, session);
-			let _ =
-				session::save_index(dir, self.active_session.get_untracked().as_deref(), &store);
+			if let Err(error) = session::save_one(dir, session) {
+				save_error = Some(error);
+			}
+			if let Err(error) =
+				session::save_index(dir, self.active_session.get_untracked().as_deref(), &store)
+			{
+				save_error.get_or_insert(error);
+			}
+		}
+		drop(store);
+		if let Some(error) = save_error {
+			self.error.set(Some(error));
 		}
 	}
 
@@ -3248,11 +3268,19 @@ impl Controller {
 		}
 		let metas: Vec<SessionMeta> = store.iter().map(SessionData::meta).collect();
 		let active = self.active_session.get_untracked();
+		let mut save_error = None;
 		if let Some(dir) = &self.data_dir {
-			let _ = session::save_one(dir, &store[index]);
-			let _ = session::save_index(dir, active.as_deref(), &store);
+			if let Err(error) = session::save_one(dir, &store[index]) {
+				save_error = Some(error);
+			}
+			if let Err(error) = session::save_index(dir, active.as_deref(), &store) {
+				save_error.get_or_insert(error);
+			}
 		}
 		drop(store);
+		if let Some(error) = save_error {
+			self.error.set(Some(error));
+		}
 		self.sessions.set(metas);
 	}
 

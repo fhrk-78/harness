@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 use crate::custom_provider::{self, CustomProviderConfig};
 
 const FILE_NAME: &str = "settings.json";
+/// Version of the settings file schema written by this build.
+pub(crate) const SCHEMA_VERSION: u32 = 1;
 
 /// The provider/model pair for a configured helper model (title generation
 /// or approval risk judgement).
@@ -192,6 +194,9 @@ impl McpServerConfig {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
+	/// Schema version of the saved settings file.
+	#[serde(default)]
+	pub schema_version: u32,
 	/// `None`: titles are derived from the first user message (no model).
 	pub title_model: Option<ModelChoice>,
 	/// `None`: the Auto approval policy falls back to manual approval.
@@ -228,6 +233,7 @@ pub struct AppSettings {
 impl Default for AppSettings {
 	fn default() -> Self {
 		Self {
+			schema_version: SCHEMA_VERSION,
 			title_model: None,
 			judge_model: None,
 			auto_compact: true,
@@ -374,12 +380,21 @@ pub fn path(data_dir: &Path) -> PathBuf {
 }
 
 /// Loads the settings saved in `data_dir`; defaults when there is none or
-/// the file is unreadable/invalid.
+/// the file is unreadable/invalid. A corrupt file is preserved as
+/// `settings.json.corrupt` before falling back.
 pub fn load(data_dir: &Path) -> AppSettings {
-	let mut settings = std::fs::read_to_string(path(data_dir))
-		.ok()
-		.and_then(|text| serde_json::from_str::<AppSettings>(&text).ok())
-		.unwrap_or_default();
+	let file = path(data_dir);
+	let mut settings = match std::fs::read_to_string(&file) {
+		Ok(text) => match serde_json::from_str::<AppSettings>(&text) {
+			Ok(settings) => settings,
+			Err(_) => {
+				crate::storage::backup_corrupt(&file);
+				AppSettings::default()
+			}
+		},
+		Err(_) => AppSettings::default(),
+	};
+	settings.schema_version = SCHEMA_VERSION;
 	settings.title_model = normalize(settings.title_model);
 	settings.judge_model = normalize(settings.judge_model);
 	settings.provider_api_keys = normalize_api_keys(&settings.provider_api_keys);
@@ -395,6 +410,7 @@ pub fn save(data_dir: &Path, settings: &AppSettings) -> Result<(), String> {
 	std::fs::create_dir_all(data_dir)
 		.map_err(|error| format!("設定のフォルダを作れません: {error}"))?;
 	let settings = AppSettings {
+		schema_version: SCHEMA_VERSION,
 		title_model: normalize(settings.title_model.clone()),
 		judge_model: normalize(settings.judge_model.clone()),
 		auto_compact: settings.auto_compact,
@@ -409,7 +425,8 @@ pub fn save(data_dir: &Path, settings: &AppSettings) -> Result<(), String> {
 	};
 	let json = serde_json::to_string_pretty(&settings)
 		.map_err(|error| format!("設定を保存できません: {error}"))?;
-	std::fs::write(path(data_dir), json).map_err(|error| format!("設定を保存できません: {error}"))
+	crate::storage::write_atomic(&path(data_dir), &json)
+		.map_err(|error| format!("設定を保存できません: {error}"))
 }
 
 #[cfg(test)]
@@ -438,6 +455,7 @@ mod tests {
 		let mut provider_enabled = BTreeMap::new();
 		provider_enabled.insert("Groq".into(), false);
 		let settings = AppSettings {
+			schema_version: SCHEMA_VERSION,
 			title_model: Some(ModelChoice {
 				provider: " Local ".into(),
 				model: " mini-title ".into(),
@@ -541,6 +559,7 @@ mod tests {
 		assert_eq!(
 			load(&dir),
 			AppSettings {
+				schema_version: SCHEMA_VERSION,
 				title_model: Some(ModelChoice {
 					provider: "Local".into(),
 					model: "mini-title".into(),
@@ -663,6 +682,7 @@ mod tests {
 
 		std::fs::write(path(&dir), "not json").unwrap();
 		assert_eq!(load(&dir), AppSettings::default());
+		assert!(dir.join("settings.json.corrupt").is_file());
 		std::fs::write(
 			path(&dir),
 			r#"{"title_model":{"provider":" ","model":"m"},"judge_model":{"provider":"p","model":""}}"#,

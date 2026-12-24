@@ -9,14 +9,56 @@
 //! - `sessions/index.json`: sessions and their workspace folder mapping
 //! - `sessions/<id>.json`: each session's conversation and proposals
 
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The directory name under the user's home used for `nsh.json` `"dataDir"`.
 pub const DATA_DIR_NAME: &str = ".fhrk78-harness";
 
 /// Upper bound for text files read into memory by tools and mentions.
 pub(crate) const MAX_READ_BYTES: u64 = 1_048_576;
+
+/// Writes `content` to a temporary file in the same directory and renames it
+/// over `path`, so a crash or full disk cannot leave a half-written JSON file
+/// in place. Parent folders are created as needed.
+pub(crate) fn write_atomic(path: &Path, content: &str) -> Result<(), String> {
+	static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+	let parent = path
+		.parent()
+		.ok_or_else(|| "保存先のフォルダを特定できません".to_string())?;
+	std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+	let file_name = path
+		.file_name()
+		.and_then(|name| name.to_str())
+		.unwrap_or("file");
+	let sequence = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
+	let temp = parent.join(format!(
+		".{file_name}.{}.{}.tmp",
+		std::process::id(),
+		sequence
+	));
+	let result = (|| -> std::io::Result<()> {
+		let mut file = std::fs::File::create(&temp)?;
+		file.write_all(content.as_bytes())?;
+		file.sync_all()?;
+		std::fs::rename(&temp, path)
+	})();
+	if result.is_err() {
+		let _ = std::fs::remove_file(&temp);
+	}
+	result.map_err(|error| error.to_string())
+}
+
+/// Preserves a corrupt JSON file next to the original (`<name>.corrupt`) so
+/// the user can recover it instead of silently overwriting it with defaults.
+pub(crate) fn backup_corrupt(path: &Path) {
+	let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
+		return;
+	};
+	let backup = path.with_file_name(format!("{file_name}.corrupt"));
+	let _ = std::fs::copy(path, backup);
+}
 
 /// Reads at most `max_bytes` from `path`; larger files are refused instead of
 /// being loaded into memory. Used by workspace/skill reads so a huge file
@@ -54,6 +96,34 @@ pub fn default_data_dir() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn write_atomic_replaces_files_and_backs_up_corrupt_ones() {
+		let dir = std::env::temp_dir().join(format!(
+			"harness-storage-atomic-{}-{}",
+			std::process::id(),
+			std::time::SystemTime::now()
+				.duration_since(std::time::UNIX_EPOCH)
+				.unwrap()
+				.as_nanos()
+		));
+		let path = dir.join("settings.json");
+		write_atomic(&path, "first").unwrap();
+		write_atomic(&path, "second").unwrap();
+		assert_eq!(std::fs::read_to_string(&path).unwrap(), "second");
+		backup_corrupt(&path);
+		assert_eq!(
+			std::fs::read_to_string(dir.join("settings.json.corrupt")).unwrap(),
+			"second"
+		);
+		let leftovers: Vec<_> = std::fs::read_dir(&dir)
+			.unwrap()
+			.filter_map(|entry| entry.ok().map(|entry| entry.file_name()))
+			.filter(|name| name.to_string_lossy().ends_with(".tmp"))
+			.collect();
+		assert!(leftovers.is_empty(), "{leftovers:?}");
+		let _ = std::fs::remove_dir_all(&dir);
+	}
 
 	#[test]
 	fn read_bytes_limited_refuses_files_over_the_limit() {

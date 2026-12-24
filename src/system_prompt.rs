@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 use crate::agent::AgentMode;
 
 const FILE_NAME: &str = "system_prompt.json";
+/// Version of the system prompt settings file schema written by this build.
+const SCHEMA_VERSION: u32 = 1;
 
 /// The system prompt segment used instead of the built-in tool segments in
 /// Chat mode.
@@ -129,6 +131,8 @@ impl PromptSettings {
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct PromptFile {
+	#[serde(default)]
+	schema_version: u32,
 	#[serde(default)]
 	segments: Vec<StoredSegment>,
 	#[serde(default, alias = "disabled_defaults")]
@@ -261,13 +265,19 @@ pub fn path(data_dir: &Path) -> PathBuf {
 }
 
 /// Loads the settings saved in `data_dir`; default settings when there is
-/// none or the file is unreadable/invalid.
+/// none or the file is unreadable/invalid. A corrupt file is preserved as
+/// `system_prompt.json.corrupt` before falling back.
 pub fn load(data_dir: &Path) -> PromptSettings {
-	let Some(file) = std::fs::read_to_string(path(data_dir))
-		.ok()
-		.and_then(|text| serde_json::from_str::<PromptFile>(&text).ok())
-	else {
-		return PromptSettings::default();
+	let file_path = path(data_dir);
+	let file = match std::fs::read_to_string(&file_path) {
+		Ok(text) => match serde_json::from_str::<PromptFile>(&text) {
+			Ok(file) => file,
+			Err(_) => {
+				crate::storage::backup_corrupt(&file_path);
+				return PromptSettings::default();
+			}
+		},
+		Err(_) => return PromptSettings::default(),
 	};
 	let segments = file
 		.segments
@@ -292,6 +302,7 @@ pub fn save(data_dir: &Path, settings: &PromptSettings) -> Result<(), String> {
 	std::fs::create_dir_all(data_dir)
 		.map_err(|error| format!("システムプロンプト設定のフォルダを作れません: {error}"))?;
 	let file = PromptFile {
+		schema_version: SCHEMA_VERSION,
 		segments: settings
 			.segments
 			.iter()
@@ -303,7 +314,7 @@ pub fn save(data_dir: &Path, settings: &PromptSettings) -> Result<(), String> {
 	};
 	let json = serde_json::to_string_pretty(&file)
 		.map_err(|error| format!("システムプロンプト設定を保存できません: {error}"))?;
-	std::fs::write(path(data_dir), json)
+	crate::storage::write_atomic(&path(data_dir), &json)
 		.map_err(|error| format!("システムプロンプト設定を保存できません: {error}"))
 }
 
@@ -482,6 +493,7 @@ mod tests {
 		// Invalid files fall back to defaults.
 		std::fs::write(path(&dir), "not json").unwrap();
 		assert_eq!(load(&dir), PromptSettings::default());
+		assert!(dir.join("system_prompt.json.corrupt").is_file());
 		let _ = std::fs::remove_dir_all(&dir);
 	}
 
