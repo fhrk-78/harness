@@ -1,5 +1,6 @@
 # 26.beta-2
 
+- Fix: 読み取り専用ツールのファイル検索・読み込みをバックグラウンド化し、1 MiB 超のファイル読み込みで UI が固まったりメモリを大量消費したりしないように（`Workspace::read` / スキル読み込みにサイズ上限を追加）
 - Fix: `list_files` がシンボリックリンクやジャンクションを追跡してワークスペース外や循環フォルダへ辿る可能性がある問題を修正
 - Enhance: `*.alpha-*` / `*.beta-*` / `*.release-*` タグの push で Windows / Linux の GUI・TUI をビルドして GitHub Release を作成する GitHub Actions ワークフローを追加
 - Fix: Windows で MCP サーバーを `npx` 経由で起動したときに空の `cmd.exe` コンソールウィンドウが表示される問題を修正（MCP stdio の子プロセスを process-wrap の `CreationFlags(CREATE_NO_WINDOW)` 付きで起動）

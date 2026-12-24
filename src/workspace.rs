@@ -193,8 +193,11 @@ impl Workspace {
 		if !path.exists() {
 			return Ok(None);
 		}
-		let bytes = std::fs::read(&path)
-			.map_err(|error| format!("ファイルを読めません ({relative}): {error}"))?;
+		let bytes = crate::storage::read_bytes_limited(
+			&path,
+			crate::storage::MAX_READ_BYTES,
+		)
+		.map_err(|error| format!("ファイルを読めません ({relative}): {error}"))?;
 		Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
 	}
 
@@ -476,8 +479,10 @@ impl Workspace {
 		if metadata.len() > SEARCH_FILE_BYTES_LIMIT {
 			return Ok(());
 		}
-		let bytes = std::fs::read(path)
-			.map_err(|error| format!("ファイルを読めません ({relative}): {error}"))?;
+		let bytes = match crate::storage::read_bytes_limited(path, SEARCH_FILE_BYTES_LIMIT) {
+			Ok(bytes) => bytes,
+			Err(_) => return Ok(()),
+		};
 		// Skip binary files (NUL bytes).
 		if bytes.contains(&0) {
 			return Ok(());

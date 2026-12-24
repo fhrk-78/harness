@@ -3400,7 +3400,7 @@ impl Controller {
 									tool_calls.extend(calls.clone());
 								}
 							});
-							ctrl.handle_tool_calls(calls);
+							ctrl.handle_tool_calls(calls).await;
 							ctrl.save_session();
 							return;
 						}
@@ -3533,9 +3533,9 @@ impl Controller {
 			.join("\n")
 	}
 
-	/// Runs the tools a model turn asked for: read-only ones immediately,
-	/// mutating ones as proposals awaiting approval.
-	fn handle_tool_calls(&self, calls: Vec<ToolCall>) {
+	/// Runs the tools a model turn asked for: read-only ones in background
+	/// threads, mutating ones as proposals awaiting approval.
+	async fn handle_tool_calls(&self, calls: Vec<ToolCall>) {
 		let Some(root) = self.workspace.get_untracked() else {
 			self.error
 				.set(Some("ワークスペースが開かれていません。".into()));
@@ -3574,11 +3574,31 @@ impl Controller {
 			};
 			match call.name.as_str() {
 				other if agent::is_read_only_tool(other) => {
-					let home = storage::home_dir();
-					let skills = SkillCatalog::discover(home.as_deref(), Some(workspace.root()))
-						.without(&self.disabled_skills.get_untracked());
-					let output = agent::run_read_only_tool(&workspace, &skills, other, &arguments)
-						.unwrap_or_else(|| format!("Error: 未知のツールです: {other}"));
+					let root = root.clone();
+					let name = other.to_string();
+					let disabled = self.disabled_skills.get_untracked();
+					let (tx, rx) = tokio::sync::oneshot::channel();
+					std::thread::spawn(move || {
+						let output = match Workspace::open(&root) {
+							Ok(workspace) => {
+								let home = storage::home_dir();
+								let skills = SkillCatalog::discover(
+									home.as_deref(),
+									Some(workspace.root()),
+								)
+								.without(&disabled);
+								agent::run_read_only_tool(&workspace, &skills, &name, &arguments)
+									.unwrap_or_else(|| {
+										format!("Error: 未知のツールです: {name}")
+									})
+							}
+							Err(error) => format!("Error: {error}"),
+						};
+						let _ = tx.send(output);
+					});
+					let output = rx.await.unwrap_or_else(|_| {
+						"Error: ツールの実行結果を受け取れませんでした".into()
+					});
 					results.push((call.id, output));
 				}
 				"subagent" => match self.run_subagent_tool(&call.id, &arg) {

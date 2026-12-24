@@ -185,7 +185,7 @@ fn read_path(dir: &Path, relative: &str) -> Result<String, String> {
 	if !canonical.is_file() {
 		return Err(format!("スキルのファイルではありません: {relative}"));
 	}
-	let bytes = std::fs::read(&canonical)
+	let bytes = crate::storage::read_bytes_limited(&canonical, crate::storage::MAX_READ_BYTES)
 		.map_err(|error| format!("スキルのファイルを読めません ({relative}): {error}"))?;
 	let content = String::from_utf8_lossy(&bytes);
 	Ok(truncate_chars(&content, MAX_SKILL_FILE_CHARS))
@@ -247,7 +247,12 @@ fn scan_scope(root: &Path, scope: SkillScope) -> Vec<Skill> {
 		if !skill_path.starts_with(&skill_dir) || !skill_path.is_file() {
 			continue;
 		}
-		let Ok(text) = std::fs::read_to_string(&skill_path) else {
+		let Ok(bytes) =
+			crate::storage::read_bytes_limited(&skill_path, crate::storage::MAX_READ_BYTES)
+		else {
+			continue;
+		};
+		let Ok(text) = String::from_utf8(bytes) else {
 			continue;
 		};
 		let Some(metadata) = parse_metadata(&text) else {

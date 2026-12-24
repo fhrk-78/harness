@@ -59,6 +59,7 @@
 - ハーネスが `ChangeProposal` を作って UI で承認を求め、**承認されたときだけ** `Workspace::apply` / `Workspace::run_command` を実行する
 - MCP ツール呼び出しも例外にしない。全 MCP ツールを `ProposalKind::McpCall` の提案にし、承認されたときだけ `McpManager::call_tool` を実行する（`readOnlyHint` などで自動実行しない）
 - 「拒否」された場合は何も書き込まず/実行せず、結果をモデルに返す
+- `read_file` / `list_files` / `search_files` / `read_skill` の読み取り専用ツールは自動実行し、ファイル I/O で UI を止めないようバックグラウンドスレッドで実行する。`Workspace::read` は 1 MiB を超えるファイルを拒否し、`search_files` も従来どおり 1 MiB 超のファイルをスキップする
 - `read_file` / `list_files` / `search_files` の読み取り専用ツールは自動実行してよい
 - 詳細な遵守事項は必ず `docs/tools-and-safety.md` を読むこと
 

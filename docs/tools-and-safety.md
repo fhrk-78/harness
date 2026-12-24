@@ -14,7 +14,7 @@
    - コマンド: `Workspace::run_command` がバックグラウンドスレッドで実行する（Windows は `src/shell.rs` が `pwsh.exe` → `powershell.exe` → `cmd.exe` の順に起動を試し、spawn に失敗した候補だけスキップ。非 Windows は `sh -c`。タイムアウト 120 秒、出力は上限付きでモデルに返す）。実行中は `ProposalStatus::Running`
    - MCP: `McpManager::call_tool` が接続済み rmcp クライアントの `call_tool` を実行する（タイムアウト 120 秒、結果は 20,000 文字上限）。実行中は `ProposalStatus::Running`、成功で `Applied`、失敗で `Failed`（[mcp.md](mcp.md)）
 4. 「拒否」した場合は何も書き込まず/実行せず、その結果をツール結果としてモデルに返す
-5. `read_file` / `list_files` / `search_files` のような読み取り専用ツールは自動実行してよい
+5. `read_file` / `list_files` / `search_files` / `read_skill` のような読み取り専用ツールは自動実行してよい（UI を止めないようバックグラウンドスレッドで実行し、1 MiB を超えるファイルの読み込みは拒否する）
 6. すべての提案が決着し、実行中のコマンドがなくなったら次のターンを自動で開始する。`停止` は保留中の提案を拒否扱いにしてツール結果を返す（実行中のコマンドは完了を待つ）
 
 この不変条件を崩す変更をしないこと。新しい変更系ツールを追加する場合も同じパイプラインを通す。
@@ -33,7 +33,7 @@
 |---|---|---|
 | `list_files` | `path?` | 自動実行。`.git` / `target` / `.nsh` / `node_modules` は除外、シンボリックリンク・ジャンクションは追跡せず、最大 200 件 |
 | `search_files` | `pattern`, `path?`, `include?` | 自動実行。`pattern` は行に対する正規表現（Rust regex）。`path` がファイルならその1ファイル、フォルダなら再帰的に複数ファイル、省略時はワークスペース全体を検索する。`.git` / `target` / `.nsh` / `node_modules`・シンボリックリンク・バイナリ（NUL を含む）・1MiB 超のファイルは除外し、`include` はワークスペース相対パス（`/` 区切り）への正規表現フィルタ。結果は `path:line: text` 形式（1行 300 文字上限）で最大 200 件、打ち切り時は末尾に注記、一致なしは `(一致する行はありません)`、パスは `Workspace::resolve` で検証 |
-| `read_file` | `path` | 自動実行（20,000 文字で切り詰め） |
+| `read_file` | `path` | 自動実行（バックグラウンドの読み取り。20,000 文字で切り詰め、1 MiB 超のファイルは拒否） |
 | `read_skill` | `name`, `path?` | 自動実行。スキルカタログの `name` の `SKILL.md`（既定）または同梱ファイル（`path` はスキルフォルダ相対）を読む。フォルダ外への `..`・絶対パス・シンボリックリンク逸脱は拒否、20,000 文字で切り詰め |
 | `ask_user` | `questions`（文字列配列。互換のため単数 `question` も可） | 自動実行（質問待ち）。依頼の不明瞭な点を確認する質問を右レビューペインの質問パネルに表示し、ユーザーの回答を待つ。空の質問は除外し、空配列・重複待ちはエラー文字列を返す。回答すると `ProviderMessage::Tool`（`User answered:\n<回答>`）としてモデルへ返し、ターンを再開する。`stop` / キャンセル時は `Cancelled by the user. The question was not answered.` を返す。Action モードの通常ターンのみ公開（読み取り専用サブエージェントには渡さない）。`notify_response` がオンなら質問表示時に OS 通知も出す（「質問確認（`ask_user` ツール）」参照） |
 | `subagent` | `action` (`run` / `status` / `wait` / `cancel` / `list`), `prompt?`, `name?`, `id?` | 自動実行（読み取り専用のサブエージェント管理）。`run` は現在のモデル・API キー・プロンプト設定でバックグラウンドのサブエージェントを開始し、`sub-1`, `sub-2`, ... の id を返す。サブエージェントは**読み取り専用ツール（`list_files` / `search_files` / `read_file` / `read_skill`）だけ**を使える（`ToolScope::ReadOnly`、変更系ツール・MCP ツールは渡さない）。`status` は id 指定で詳細、省略で一覧、`wait` は実行中なら完了を待って結果を返し（`pending_subagent_waits` に登録してサブエージェント完了時に `Tool` メッセージで答え、ターンを続ける）、`cancel` は停止要求、`list` は一覧。1サブエージェントは最大 12 ステップ・300 秒・結果 20,000 文字上限で、結果は `Sub-agent <id> completed:\n...` / `failed: ...` / `was cancelled.` の形式で返る |

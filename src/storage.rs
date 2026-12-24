@@ -9,10 +9,32 @@
 //! - `sessions/index.json`: sessions and their workspace folder mapping
 //! - `sessions/<id>.json`: each session's conversation and proposals
 
-use std::path::PathBuf;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 
 /// The directory name under the user's home used for `nsh.json` `"dataDir"`.
 pub const DATA_DIR_NAME: &str = ".fhrk78-harness";
+
+/// Upper bound for text files read into memory by tools and mentions.
+pub(crate) const MAX_READ_BYTES: u64 = 1_048_576;
+
+/// Reads at most `max_bytes` from `path`; larger files are refused instead of
+/// being loaded into memory. Used by workspace/skill reads so a huge file
+/// cannot freeze or exhaust the app.
+pub(crate) fn read_bytes_limited(path: &Path, max_bytes: u64) -> Result<Vec<u8>, String> {
+	let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
+	let mut bytes = Vec::new();
+	file.take(max_bytes.saturating_add(1))
+		.read_to_end(&mut bytes)
+		.map_err(|error| error.to_string())?;
+	if bytes.len() as u64 > max_bytes {
+		return Err(format!(
+			"ファイルが大きすぎます ({} KiB 上限)",
+			max_bytes.div_ceil(1024)
+		));
+	}
+	Ok(bytes)
+}
 
 /// The user's home directory (`USERPROFILE` on Windows, else `HOME`).
 pub fn home_dir() -> Option<PathBuf> {
@@ -32,6 +54,25 @@ pub fn default_data_dir() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn read_bytes_limited_refuses_files_over_the_limit() {
+		let dir = std::env::temp_dir().join(format!(
+			"harness-storage-limit-{}-{}",
+			std::process::id(),
+			std::time::SystemTime::now()
+				.duration_since(std::time::UNIX_EPOCH)
+				.unwrap()
+				.as_nanos()
+		));
+		std::fs::create_dir_all(&dir).unwrap();
+		let file = dir.join("data.txt");
+		std::fs::write(&file, b"0123456789").unwrap();
+		assert_eq!(read_bytes_limited(&file, 10).unwrap(), b"0123456789");
+		let error = read_bytes_limited(&file, 9).unwrap_err();
+		assert!(error.contains("大きすぎます"), "{error}");
+		let _ = std::fs::remove_dir_all(&dir);
+	}
 
 	#[test]
 	fn default_data_dir_is_under_the_home_directory() {
