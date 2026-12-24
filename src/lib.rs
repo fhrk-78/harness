@@ -15,6 +15,8 @@ mod export;
 mod mentions;
 mod session;
 mod settings;
+#[cfg(target_os = "windows")]
+mod shell;
 mod skills;
 pub mod storage;
 mod subagent;

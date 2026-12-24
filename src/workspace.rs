@@ -3,6 +3,7 @@
 
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
+#[cfg(not(target_os = "windows"))]
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
@@ -63,7 +64,9 @@ pub enum ProposalKind {
 		/// The content after the change.
 		after: String,
 	},
-	/// Run a shell command in the workspace root (`cmd /C` on Windows).
+	/// Run a shell command in the workspace root (PowerShell on Windows,
+	/// preferring `pwsh.exe` then `powershell.exe` with `cmd.exe` fallback;
+	/// `sh -c` elsewhere).
 	Command {
 		/// The command line as the agent wrote it.
 		command: String,
@@ -236,20 +239,7 @@ impl Workspace {
 			return Err("コマンドが空です".into());
 		}
 		#[cfg(target_os = "windows")]
-		let mut child = {
-			use std::os::windows::process::CommandExt;
-			const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-			std::process::Command::new("cmd")
-				.arg("/C")
-				.arg(command)
-				.current_dir(&self.root)
-				.stdin(Stdio::null())
-				.stdout(Stdio::piped())
-				.stderr(Stdio::piped())
-				.creation_flags(CREATE_NO_WINDOW)
-				.spawn()
-				.map_err(|error| format!("コマンドを開始できません: {error}"))?
-		};
+		let mut child = crate::shell::spawn_command_line(command, &self.root)?;
 		#[cfg(not(target_os = "windows"))]
 		let mut child = std::process::Command::new("sh")
 			.arg("-c")
@@ -594,6 +584,17 @@ mod tests {
 			.unwrap();
 		assert!(!failed.success);
 		assert_eq!(failed.exit_code, Some(3));
+	}
+
+	#[cfg(target_os = "windows")]
+	#[test]
+	fn run_command_uses_powershell_syntax() {
+		let (workspace, _base) = temp_workspace("powershell-command");
+		let output = workspace
+			.run_command("Write-Output ('ps-' + (2 * 3))", std::time::Duration::from_secs(10))
+			.unwrap();
+		assert!(output.success, "{output:?}");
+		assert!(output.stdout.contains("ps-6"), "{output:?}");
 	}
 
 	#[cfg(target_os = "windows")]

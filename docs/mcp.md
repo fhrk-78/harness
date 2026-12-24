@@ -15,7 +15,7 @@ rmcp = { version = "3.16", default-features = false, features = [
 ] }
 ```
 
-- **stdio**: `transport-child-process` の `TokioChildProcess` でローカルコマンドを子プロセスとして起動し、stdin/stdout で JSON-RPC を話す
+- **stdio**: `transport-child-process` の `TokioChildProcess` でローカルコマンドを子プロセスとして起動し、stdin/stdout で JSON-RPC を話す。Windows では `src/shell.rs` 経由で `pwsh.exe` → `powershell.exe` → `cmd.exe` の順にシェルを試し（spawn 失敗時のみ次へフォールバック）、`npx` などの `.cmd` ラッパーも解決できる。非 Windows はコマンドを直接起動する
 - **Streamable HTTP**: `transport-streamable-http-client-reqwest` + `reqwest`（rustls）の `StreamableHttpClientTransport::from_uri` で HTTP エンドポイントへ接続する
 - `server` / `macros` は使わない（クライアント専用）
 - 接続は `rmcp::ServiceExt::serve`（クライアントハンドラは `()`）で初期化し、`Peer::list_all_tools` でツール一覧を取得、`Peer::call_tool` で実行する
@@ -168,7 +168,7 @@ NSH に依存しない。専用の tokio マルチスレッドランタイム（
   - 無効・削除・設定変更（フィンガープリント不一致）の接続は取り除き、`cancellation_token().cancel()` して `waiting()` をランタイムに任せる。状態は `Disconnected` にしてイベント送信
   - 新たに有効になったサーバーは `Connecting` 状態をイベント送信し、ランタイムで接続を開始する
   - 接続処理: トランスポート作成 → `().serve(transport).await` → `peer().list_all_tools().await` → `Connected` とツール一覧を保存してイベント送信。失敗・起動エラー・30 秒タイムアウトは `Error(message)` を保存してイベント送信
-  - stdio は `CommandWrap::with_new` のコマンドに `env` の各項目を `cmd.env(key, value)` で渡す（親プロセスの環境は継承）
+  - stdio は非 Windows では `CommandWrap::with_new` のコマンドに `env` の各項目を `cmd.env(key, value)` で渡す（親プロセスの環境は継承）。Windows では `src/shell.rs` の `program_invocations` が `pwsh.exe` → `powershell.exe` → `cmd.exe` の順に起動コマンドを組み立て（PowerShell は `& 'program' 'arg' ...`、cmd は `/D /S /C` + 引用済みコマンドライン）、`TokioChildProcess::new` の spawn に失敗した候補だけスキップして次のシェルを試す。`env` は各シェルプロセスに設定され子へ継承される
   - HTTP は `StreamableHttpClientTransport::from_config` に `StreamableHttpClientTransportConfig::custom_headers` を渡し、`headers` をすべてのリクエストへ付与する。ヘッダー名/値は `http::HeaderName` / `HeaderValue` で検証し、不正なら接続エラーにする
   - 接続完了時に設定が変わっていたら（フィンガープリント不一致・削除済み）その接続を破棄する
 - `call_tool(server, tool, arguments)` は同期 API（呼び出し側ワーカースレッドから使う）:

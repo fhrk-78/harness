@@ -874,15 +874,7 @@ async fn connect_server(
 			let command = command.to_string();
 			let args = args.clone();
 			let env = env.clone();
-			let child = TokioChildProcess::new(CommandWrap::with_new(command, |cmd| {
-				for arg in &args {
-					cmd.arg(arg);
-				}
-				for (key, value) in &env {
-					cmd.env(key, value);
-				}
-			}))
-			.map_err(|error| format!("MCP サーバーを起動できません: {error}"))?;
+			let child = spawn_stdio_child(&command, &args, &env)?;
 			()
 				.serve(child)
 				.await
@@ -913,6 +905,48 @@ async fn connect_server(
 		.await
 		.map_err(|error| format!("MCP ツール一覧を取得できません: {error}"))?;
 	Ok((service, tools.into_iter().map(convert_tool).collect()))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn spawn_stdio_child(
+	command: &str,
+	args: &[String],
+	env: &BTreeMap<String, String>,
+) -> Result<TokioChildProcess, String> {
+	TokioChildProcess::new(CommandWrap::with_new(command, |cmd| {
+		for arg in args {
+			cmd.arg(arg);
+		}
+		for (key, value) in env {
+			cmd.env(key, value);
+		}
+	}))
+	.map_err(|error| format!("MCP サーバーを起動できません: {error}"))
+}
+
+#[cfg(target_os = "windows")]
+fn spawn_stdio_child(
+	command: &str,
+	args: &[String],
+	env: &BTreeMap<String, String>,
+) -> Result<TokioChildProcess, String> {
+	let mut errors = Vec::new();
+	for invocation in crate::shell::program_invocations(command, args) {
+		let mut cmd = invocation.tokio_command();
+		for (key, value) in env {
+			cmd.env(key, value);
+		}
+		match TokioChildProcess::new(CommandWrap::from(cmd)) {
+			Ok(child) => return Ok(child),
+			Err(error) => {
+				errors.push(format!("{}: {error}", invocation.shell.executable()));
+			}
+		}
+	}
+	Err(format!(
+		"MCP サーバーを起動できません: {}",
+		errors.join(" / ")
+	))
 }
 
 fn convert_tool(tool: RmcpTool) -> McpTool {
@@ -1493,5 +1527,16 @@ mod tests {
 			"value".to_string()
 		)]))
 		.is_err());
+	}
+
+	#[cfg(target_os = "windows")]
+	#[test]
+	fn spawns_stdio_children_through_the_windows_shell() {
+		let env = BTreeMap::from([("HARNESS_MCP_TEST".to_string(), "1".to_string())]);
+		runtime().block_on(async {
+			let child = spawn_stdio_child("cmd.exe", &["/C".into(), "exit".into()], &env)
+				.expect("stdio child through Windows shell");
+			drop(child);
+		});
 	}
 }

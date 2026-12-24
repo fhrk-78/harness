@@ -151,7 +151,7 @@ pub(crate) fn tool_specs() -> Value {
 		},
 		{
 			"name": "run_command",
-			"description": "Proposes running a shell command in the workspace root (cmd /C on Windows, sh -c elsewhere). The user must approve it before it runs; its exit code, stdout and stderr are returned.",
+			"description": "Proposes running a shell command in the workspace root (PowerShell on Windows, preferring pwsh.exe then powershell.exe with cmd.exe fallback; sh -c elsewhere). The user must approve it before it runs; its exit code, stdout and stderr are returned.",
 			"parameters": {
 				"type": "object",
 				"properties": {
