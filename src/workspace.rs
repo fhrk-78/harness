@@ -82,6 +82,10 @@ pub enum ProposalKind {
 		tool: String,
 		/// JSON arguments passed to the tool.
 		arguments: serde_json::Value,
+		/// Hash of the MCP server configuration when the proposal was made;
+		/// approval is refused if the server has changed since.
+		#[serde(default)]
+		server_fingerprint: String,
 	},
 }
 

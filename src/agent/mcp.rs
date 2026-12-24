@@ -596,8 +596,17 @@ fn typed_headers(
 	Ok(typed)
 }
 
-fn fingerprint(server: &McpServerConfig) -> String {
-	serde_json::to_string(server).unwrap_or_default()
+/// Stable hash of a server's configuration, used to detect changes between a
+/// tool-call proposal and its approval without storing secret headers in the
+/// session file.
+pub(crate) fn fingerprint(server: &McpServerConfig) -> String {
+	let bytes = serde_json::to_vec(server).unwrap_or_default();
+	let mut hash: u64 = 0xcbf29ce484222325;
+	for byte in bytes {
+		hash ^= u64::from(byte);
+		hash = hash.wrapping_mul(0x100000001b3);
+	}
+	format!("{hash:016x}")
 }
 
 fn runtime() -> &'static tokio::runtime::Runtime {
@@ -1061,6 +1070,25 @@ mod tests {
 				env: BTreeMap::new(),
 			},
 		}
+	}
+
+	#[test]
+	fn fingerprints_hash_configs_without_leaking_headers() {
+		let server = server("remote", true);
+		let baseline = fingerprint(&server);
+		assert_eq!(baseline.len(), 16);
+		assert_eq!(baseline, fingerprint(&server.clone()));
+		let mut changed = server;
+		changed.transport = McpTransport::Http {
+			url: "https://example.test/mcp".into(),
+			headers: BTreeMap::from([(
+				"Authorization".into(),
+				"Bearer super-secret".into(),
+			)]),
+		};
+		let changed_fingerprint = fingerprint(&changed);
+		assert_ne!(baseline, changed_fingerprint);
+		assert!(!changed_fingerprint.contains("secret"));
 	}
 
 	fn state(tools: Vec<McpTool>) -> McpServerState {

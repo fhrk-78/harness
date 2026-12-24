@@ -212,13 +212,13 @@ NSH に依存しない。専用の tokio マルチスレッドランタイム（
 
 MCP ツールは外部サーバーが任意の副作用を持つ可能性があるため、**ToolAnnotations の `readOnlyHint` を含め、すべての MCP ツール呼び出しを `ChangeProposal` として承認フローに通す**。読み取り専用扱いで自動実行する MCP ツールは無い。
 
-1. `Controller::handle_tool_calls` は `mcp__` で始まるツール呼び出しについて、現在の `mcp_tool_specs_untracked()` から一致するスペックを探す。見つからなければ（切断・オフ・削除済みなど）`Error: 利用できない MCP ツールです: <name>` をツール結果としてモデルに返す
-2. 見つかった場合 `ChangeProposal { kind: ProposalKind::McpCall { server, tool, arguments }, status: Pending }` を作る
+1. `Controller::handle_tool_calls` は `mcp__` で始まるツール呼び出しについて、現在の `mcp_tool_specs_untracked()` から一致するスペックを探す。見つからなければ（切断・オフ・削除済みなど）`Error: 利用できない MCP ツールです: <name>` をツール結果としてモデルに返す。提案には作成時のサーバー設定の fingerprint を保存し、承認時にサーバー設定が変わっていたら別サーバーへ送らず失敗させる
+2. 見つかった場合 `ChangeProposal { kind: ProposalKind::McpCall { server, tool, arguments, server_fingerprint }, status: Pending }` を作る。`server_fingerprint` は提案作成時点の MCP サーバー設定（URL・コマンド・引数・環境変数・ヘッダーを含む）の FNV-1a ハッシュ（16 桁の hex）で、秘密情報そのものは保存しない
 3. レビューペインは提案タイトル `MCP: <server>/<tool>`、注記「外部ツール実行の承認」、サーバー名・ツール名・整形済み引数 JSON（4,000 文字で切り詰め）を表示し、承認ボタンは「承認して実行」、拒否ボタンは「拒否」
 4. 承認ポリシー（`Manual` / `Auto` / `FullAccess`）はファイル・コマンド提案と同じように適用される。`Auto` の判定プロンプト（`approval::judge_prompt`）には `Tool: MCP tool call`、サーバー名、ツール名、引数 JSON（3,000 文字で切り詰め）を含める
 5. `resolve_proposal` の `McpCall` 分岐:
    - 拒否: 実行せず `ProposalStatus::Rejected`、ツール結果 `Rejected by the user. The MCP tool was not run.`
-   - 承認: `ProposalStatus::Running` にして保存し、`std::thread` で `McpManager::call_tool` を実行、`oneshot` で結果を受ける
+   - 承認: 現在の MCP サーバー設定の fingerprint を再計算し、提案作成時の `server_fingerprint` と一致しなければ実行せず `ProposalStatus::Failed("MCP サーバーの設定が提案の作成後に変更されました。再度依頼してください。")` と `MCP tool failed: ...` を返す。一致すれば `ProposalStatus::Running` にして保存し、`std::thread` で `McpManager::call_tool` を実行、`oneshot` で結果を受ける
    - 成功: `ProposalStatus::Applied`、ツール結果 `MCP tool finished (<tool>):\n<結果>`
    - 失敗（接続エラー・プロトコルエラー・タイムアウト・ツール自身が返した `is_error`）: `ProposalStatus::Failed(error)`、ツール結果 `MCP tool failed: <error>`
    - 結果はアクティブなセッションなら `conversation` に `ProviderMessage::Tool` として追加して `maybe_continue_turn()`、別セッションへ切り替わっていたら `apply_stored_command_result` で保存先のセッションに反映する（コマンド実行と同じ扱い）

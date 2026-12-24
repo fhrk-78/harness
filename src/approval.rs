@@ -56,6 +56,7 @@ pub fn judge_prompt(proposal: &ChangeProposal) -> String {
 			server,
 			tool,
 			arguments,
+			..
 		} => {
 			format!(
 				"Tool: MCP tool call\nServer: {server}\nTool: {tool}\nArguments:\n{}",
@@ -138,6 +139,7 @@ mod tests {
 				server: "filesystem".into(),
 				tool: "write_file".into(),
 				arguments: serde_json::json!({ "path": "notes.txt", "content": "hi" }),
+				server_fingerprint: String::new(),
 			},
 			status: ProposalStatus::Pending,
 		}

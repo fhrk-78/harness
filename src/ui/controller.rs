@@ -3800,6 +3800,13 @@ impl Controller {
 						));
 						continue;
 					};
+					let server_fingerprint = self
+						.mcp_servers
+						.get_untracked()
+						.iter()
+						.find(|server| server.name == spec.server)
+						.map(mcp::fingerprint)
+						.unwrap_or_default();
 					added.push(ChangeProposal {
 						id: next_id,
 						call_id: call.id,
@@ -3807,6 +3814,7 @@ impl Controller {
 							server: spec.server,
 							tool: spec.tool,
 							arguments: arguments.clone(),
+							server_fingerprint,
 						},
 						status: ProposalStatus::Pending,
 					});
@@ -4070,6 +4078,7 @@ impl Controller {
 				server,
 				tool,
 				arguments,
+				server_fingerprint,
 			} => {
 				if !approve {
 					self.finish_decision(
@@ -4077,6 +4086,23 @@ impl Controller {
 						proposal.call_id,
 						ProposalStatus::Rejected,
 						"Rejected by the user. The MCP tool was not run.".to_string(),
+					);
+					return;
+				}
+				let current_fingerprint = self
+					.mcp_servers
+					.get_untracked()
+					.iter()
+					.find(|config| config.name == server)
+					.map(mcp::fingerprint)
+					.unwrap_or_default();
+				if server_fingerprint.is_empty() || current_fingerprint != server_fingerprint {
+					let error = "MCP サーバーの設定が提案の作成後に変更されました。再度依頼してください。";
+					self.finish_decision(
+						id,
+						proposal.call_id,
+						ProposalStatus::Failed(error.to_string()),
+						format!("MCP tool failed: {error}"),
 					);
 					return;
 				}

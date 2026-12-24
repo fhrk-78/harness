@@ -138,6 +138,7 @@ pub(super) fn review_pane(ctrl: &Controller) -> impl IntoElement {
 						server,
 						tool,
 						arguments,
+						..
 					} => {
 						let details = format!(
 							"MCP サーバー: {server}\nツール: {tool}\n引数:\n{}",
