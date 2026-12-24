@@ -320,15 +320,30 @@ impl Workspace {
 				.collect();
 			names.sort();
 			for path in names.into_iter().rev() {
+				let Ok(metadata) = path.symlink_metadata() else {
+					continue;
+				};
+				let file_type = metadata.file_type();
+				// Never follow symlinks or junctions: they could point outside
+				// the workspace or form a directory loop.
+				if file_type.is_symlink() {
+					continue;
+				}
 				let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
 					continue;
 				};
-				if matches!(name, ".git" | "target" | ".nsh" | "node_modules") {
-					continue;
-				}
-				if path.is_dir() {
-					stack.push(path);
-				} else {
+				if file_type.is_dir() {
+					if matches!(name, ".git" | "target" | ".nsh" | "node_modules") {
+						continue;
+					}
+					let Ok(canonical) = std::fs::canonicalize(&path) else {
+						continue;
+					};
+					if !canonical.starts_with(&self.root) {
+						continue;
+					}
+					stack.push(canonical);
+				} else if file_type.is_file() {
 					let relative = path
 						.strip_prefix(&self.root)
 						.unwrap_or(&path)
@@ -519,6 +534,30 @@ mod tests {
 		assert!(workspace.resolve("C:\\Windows\\win.ini").is_err());
 		assert!(workspace.resolve("").is_err());
 		assert!(workspace.resolve("src/main.rs").is_ok());
+	}
+
+	#[test]
+	fn list_skips_symlinked_directories() {
+		let (workspace, base) = temp_workspace("list-symlink");
+		let outside = base.with_extension("outside");
+		std::fs::create_dir_all(&outside).unwrap();
+		std::fs::write(outside.join("secret.txt"), "secret").unwrap();
+		workspace.write("inside.txt", "inside").unwrap();
+		let link = base.join("link");
+		#[cfg(unix)]
+		let linked = std::os::unix::fs::symlink(&outside, &link).is_ok();
+		#[cfg(windows)]
+		let linked = std::os::windows::fs::symlink_dir(&outside, &link).is_ok();
+		#[cfg(not(any(unix, windows)))]
+		let linked = false;
+		let files = workspace.list(None).unwrap();
+		assert!(files.contains(&"inside.txt".to_string()));
+		if linked {
+			assert!(!files.iter().any(|path| path.starts_with("link/")), "{files:?}");
+		}
+		let _ = std::fs::remove_file(&link);
+		let _ = std::fs::remove_dir_all(&outside);
+		let _ = std::fs::remove_dir_all(&base);
 	}
 
 	#[test]
