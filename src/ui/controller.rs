@@ -19,12 +19,13 @@ use crate::agent::mcp::{
 	self, McpEvent, McpManager, McpServerState, McpToolSpec,
 };
 use crate::agent::{
-	self, AgentMode, AgentProvider, ApprovalPolicy, ProviderConfig, ProviderEvent, ProviderMessage,
-	ToolCall, ToolScope,
+	self, AgentMode, AgentProvider, ApprovalPolicy, CompletionTarget, CustomEndpoint,
+	ProviderConfig, ProviderEvent, ProviderMessage, ToolCall, ToolScope,
 };
 use crate::approval::{self, RiskLevel};
 use crate::compact;
 use crate::context;
+use crate::custom_provider::{self, CustomProviderConfig};
 use crate::export;
 use crate::mentions;
 use crate::session::{self, PendingQuestion, SessionData, SessionMeta};
@@ -92,6 +93,17 @@ pub(super) enum SettingsTab {
 	Skills,
 	/// App version, author and source repository information.
 	About,
+}
+
+/// The provider settings tab's inner tabs: genai adapters or custom
+/// OpenAI-compatible providers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum ProviderTab {
+	/// Built-in genai adapters (default).
+	#[default]
+	Genai,
+	/// User-defined OpenAI-compatible providers.
+	Custom,
 }
 
 /// The transport selected in the MCP tab's add-server form.
@@ -269,6 +281,15 @@ pub(super) struct ProviderModelState {
 	pub error: Option<String>,
 }
 
+/// The enabled models of one provider (genai or custom) for the model
+/// selectors: `key` is the stored provider key, `label` its group name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct ProviderModels {
+	pub key: String,
+	pub label: String,
+	pub models: Vec<String>,
+}
+
 /// One `subagent` tool call (`action=wait`) waiting for a sub-agent to finish.
 struct SubagentWait {
 	call_id: String,
@@ -297,6 +318,26 @@ pub(crate) struct Controller {
 	pub(super) provider_enabled: Signal<BTreeMap<String, bool>>,
 	/// Fetched models (and loading/error state) per genai provider key.
 	pub(super) provider_models: Signal<BTreeMap<String, ProviderModelState>>,
+	/// User-defined OpenAI-compatible providers and their cached models
+	/// (with pricing and maximum context from `/models`).
+	pub(super) custom_providers: Signal<Vec<CustomProviderConfig>>,
+	/// Custom provider ids whose model refresh is in flight.
+	pub(super) custom_provider_loading: Signal<BTreeSet<String>>,
+	/// Transient custom-model fetch errors per custom provider id.
+	pub(super) custom_provider_errors: Signal<BTreeMap<String, String>>,
+	/// Expanded custom provider model-list accordions, keyed by provider id
+	/// (all collapsed by default and reset when settings reopens).
+	pub(super) custom_provider_models_expanded: Signal<BTreeSet<String>>,
+	/// Draft API keys per custom provider id (written to the provider and
+	/// settings on blur/Enter/refresh, so typing does not rebuild the list).
+	pub(super) custom_provider_key_drafts: Signal<BTreeMap<String, String>>,
+	/// Draft fields of the custom provider add form and its error.
+	pub(super) new_custom_provider_name: Signal<String>,
+	pub(super) new_custom_provider_url: Signal<String>,
+	pub(super) new_custom_provider_key: Signal<String>,
+	pub(super) custom_provider_error: Signal<Option<String>>,
+	/// The inner tab selected in the provider settings tab.
+	pub(super) provider_tab: Signal<ProviderTab>,
 	/// The text typed in the providers tab's provider search field.
 	pub(super) provider_search: Signal<String>,
 	/// The selected genai provider key (`None`: built-in Mock in headless
@@ -386,10 +427,6 @@ pub(crate) struct Controller {
 	pub(super) auto_compact: Signal<bool>,
 	/// Whether an OS notification is shown when an agent response completes.
 	pub(super) notify_response: Signal<bool>,
-	/// Context window limit in tokens (percentage and auto-compression use).
-	pub(super) context_limit_tokens: Signal<usize>,
-	/// Draft text of the context limit input in the settings page.
-	pub(super) context_limit_input: Signal<String>,
 	/// Draft title of the new system prompt segment.
 	pub(super) new_prompt_segment_title: Signal<String>,
 	/// Draft content of the new system prompt segment.
@@ -433,6 +470,12 @@ pub(crate) struct Controller {
 	mcp: McpManager,
 	/// Background sub-agents started by the `subagent` tool.
 	subagent_manager: SubagentManager,
+	/// Monotonic counter for new custom provider ids (`custom-1`, ...).
+	custom_provider_seq: Rc<Cell<u64>>,
+	/// Generation of the latest `/models` request per custom provider id, so
+	/// an older in-flight response cannot overwrite a newer one (or report a
+	/// stale error after a successful refresh).
+	custom_provider_fetch_seqs: Rc<RefCell<BTreeMap<String, u64>>>,
 	/// Where the session and providers are kept (`None` in headless tests).
 	data_dir: Option<PathBuf>,
 }
@@ -447,7 +490,6 @@ impl Controller {
 			.unwrap_or_default();
 		let app_settings = data_dir.as_deref().map(settings::load).unwrap_or_default();
 		let auto_compact = app_settings.auto_compact;
-		let context_limit = app_settings.context_limit_tokens;
 		let send_key = app_settings.send_key;
 		let theme_mode = app_settings.theme_mode;
 		let loaded = data_dir
@@ -461,6 +503,21 @@ impl Controller {
 		let mcp = McpManager::new(mcp_events_tx, mock_available);
 		let (subagent_events_tx, subagent_events_rx) = tokio::sync::mpsc::unbounded_channel();
 		let subagent_manager = SubagentManager::new(subagent_events_tx);
+		let custom_providers = app_settings.custom_providers;
+		let custom_provider_key_drafts = custom_providers
+			.iter()
+			.map(|provider| (provider.id.clone(), provider.api_key.clone()))
+			.collect();
+		let custom_provider_seq = custom_providers
+			.iter()
+			.filter_map(|provider| {
+				provider
+					.id
+					.strip_prefix("custom-")
+					.and_then(|number| number.parse::<u64>().ok())
+			})
+			.max()
+			.unwrap_or(0);
 		let ctrl = Self {
 			workspace: signal(None),
 			workspace_input: signal(String::new()),
@@ -472,6 +529,16 @@ impl Controller {
 			provider_api_keys: signal(app_settings.provider_api_keys),
 			provider_enabled: signal(app_settings.provider_enabled),
 			provider_models: signal(BTreeMap::new()),
+			custom_providers: signal(custom_providers),
+			custom_provider_loading: signal(BTreeSet::new()),
+			custom_provider_errors: signal(BTreeMap::new()),
+			custom_provider_models_expanded: signal(BTreeSet::new()),
+			custom_provider_key_drafts: signal(custom_provider_key_drafts),
+			new_custom_provider_name: signal(String::new()),
+			new_custom_provider_url: signal(String::new()),
+			new_custom_provider_key: signal(String::new()),
+			custom_provider_error: signal(None),
+			provider_tab: signal(ProviderTab::Genai),
 			provider_search: signal(String::new()),
 			selected_provider: signal(None),
 			selected_model: signal(String::new()),
@@ -513,8 +580,6 @@ impl Controller {
 			judge_model: signal(app_settings.judge_model),
 			auto_compact: signal(auto_compact),
 			notify_response: signal(app_settings.notify_response),
-			context_limit_tokens: signal(context_limit),
-			context_limit_input: signal(context_limit.to_string()),
 			new_prompt_segment_title: signal(String::new()),
 			new_prompt_segment_content: signal(String::new()),
 			conversation: signal(Vec::new()),
@@ -538,6 +603,8 @@ impl Controller {
 			owner: Owner::current(),
 			mcp,
 			subagent_manager,
+			custom_provider_seq: Rc::new(Cell::new(custom_provider_seq)),
+			custom_provider_fetch_seqs: Rc::new(RefCell::new(BTreeMap::new())),
 			data_dir: data_dir.clone(),
 		};
 		set_color_scheme(theme_appearance(theme_mode));
@@ -565,24 +632,36 @@ impl Controller {
 			}
 		}
 		ctrl.refresh_enabled_provider_models();
+		ctrl.refresh_enabled_custom_provider_models();
 		ctrl
 	}
 
 	/// Resolves the provider key and model saved in a session against the
-	/// genai providers; an unknown or disabled provider falls back to none.
+	/// genai and custom providers; an unknown or disabled provider falls
+	/// back to none.
 	fn resolve_provider_selection(
 		&self,
 		provider: Option<&str>,
 		model: &str,
 	) -> (Option<String>, String) {
 		match provider {
-			Some(key) => match genai_provider::parse_adapter_key(key) {
-				Some(kind) if self.provider_enabled_untracked(kind) => (
-					Some(genai_provider::adapter_key(kind)),
-					model.to_string(),
-				),
-				_ => (None, String::new()),
-			},
+			Some(key) => {
+				if let Some(kind) = genai_provider::parse_adapter_key(key) {
+					if self.provider_enabled_untracked(kind) {
+						(Some(genai_provider::adapter_key(kind)), model.to_string())
+					} else {
+						(None, String::new())
+					}
+				} else if let Some(id) = custom_provider::provider_id_from_key(key) {
+					if self.custom_provider_enabled_untracked(id) {
+						(Some(custom_provider::provider_key(id)), model.to_string())
+					} else {
+						(None, String::new())
+					}
+				} else {
+					(None, String::new())
+				}
+			}
 			None => (None, model.to_string()),
 		}
 	}
@@ -729,6 +808,47 @@ impl Controller {
 		Self::provider_enabled_from(&overrides, &keys, self.mock_available, kind)
 	}
 
+	fn custom_provider_untracked(&self, id: &str) -> Option<CustomProviderConfig> {
+		self.custom_providers
+			.get_untracked()
+			.iter()
+			.find(|provider| provider.id == id)
+			.cloned()
+	}
+
+	fn custom_provider_enabled_untracked(&self, id: &str) -> bool {
+		self.custom_providers
+			.get_untracked()
+			.iter()
+			.any(|provider| provider.id == id && provider.enabled)
+	}
+
+	fn provider_key_enabled_untracked(&self, key: &str) -> bool {
+		if let Some(kind) = genai_provider::parse_adapter_key(key) {
+			return self.provider_enabled_untracked(kind);
+		}
+		custom_provider::provider_id_from_key(key)
+			.is_some_and(|id| self.custom_provider_enabled_untracked(id))
+	}
+
+	/// The display label for a stored provider key: the genai adapter label
+	/// or the custom provider's name. Reactive for UI labels.
+	pub(super) fn provider_label(&self, key: &str) -> String {
+		if genai_provider::parse_adapter_key(key).is_some() {
+			return genai_provider::adapter_label_from_key(key);
+		}
+		if let Some(id) = custom_provider::provider_id_from_key(key) {
+			return self
+				.custom_providers
+				.get()
+				.iter()
+				.find(|provider| provider.id == id)
+				.map(|provider| provider.name.clone())
+				.unwrap_or_else(|| key.to_string());
+		}
+		key.to_string()
+	}
+
 	/// The stored API-key override for `kind` (empty when unset).
 	pub(super) fn provider_api_key(&self, kind: AdapterKind) -> String {
 		self.provider_api_keys
@@ -747,8 +867,9 @@ impl Controller {
 			.unwrap_or_default()
 	}
 
-	/// Enabled providers with their loaded models, for the model selectors.
-	pub(super) fn enabled_provider_models(&self) -> Vec<(AdapterKind, Vec<String>)> {
+	/// Enabled providers (genai and custom) with their loaded models, for the
+	/// model selectors.
+	pub(super) fn enabled_provider_models(&self) -> Vec<ProviderModels> {
 		let states = self.provider_models.get();
 		let overrides = self.provider_enabled.get();
 		let keys = self.provider_api_keys.get();
@@ -762,7 +883,28 @@ impl Controller {
 				.map(|state| state.models.clone())
 				.unwrap_or_default();
 			if !models.is_empty() {
-				providers.push((kind, models));
+				providers.push(ProviderModels {
+					key: kind.as_lower_str().to_string(),
+					label: kind.as_str().to_string(),
+					models,
+				});
+			}
+		}
+		for provider in self.custom_providers.get() {
+			if !provider.enabled {
+				continue;
+			}
+			let models: Vec<String> = provider
+				.models
+				.iter()
+				.map(|model| model.id.clone())
+				.collect();
+			if !models.is_empty() {
+				providers.push(ProviderModels {
+					key: custom_provider::provider_key(&provider.id),
+					label: provider.name.clone(),
+					models,
+				});
 			}
 		}
 		providers
@@ -847,22 +989,28 @@ impl Controller {
 	}
 
 	/// Selects a provider key and one of its models in one step (used by the
-	/// chat composer's grouped model selector). Disabled or unknown providers
-	/// are ignored.
+	/// chat composer's grouped model selector and custom model rows).
+	/// Disabled or unknown providers are ignored.
 	pub(super) fn select_provider_model(&self, provider: &str, model: String) {
-		let Some(kind) = genai_provider::parse_adapter_key(provider) else {
+		let key = if let Some(kind) = genai_provider::parse_adapter_key(provider) {
+			if !self.provider_enabled_untracked(kind) {
+				return;
+			}
+			genai_provider::adapter_key(kind)
+		} else if let Some(id) = custom_provider::provider_id_from_key(provider) {
+			if !self.custom_provider_enabled_untracked(id) {
+				return;
+			}
+			custom_provider::provider_key(id)
+		} else {
 			return;
 		};
-		if !self.provider_enabled_untracked(kind) {
-			return;
-		}
 		let model = model.trim().to_string();
 		if model.is_empty() {
 			return;
 		}
 		batch(|| {
-			self.selected_provider
-				.set(Some(genai_provider::adapter_key(kind)));
+			self.selected_provider.set(Some(key));
 			self.selected_model.set(model);
 		});
 		self.save_session();
@@ -951,6 +1099,407 @@ impl Controller {
 		}
 	}
 
+	/// Fetches models for every enabled custom provider on startup.
+	fn refresh_enabled_custom_provider_models(&self) {
+		let ids: Vec<String> = self
+			.custom_providers
+			.get_untracked()
+			.iter()
+			.filter(|provider| provider.enabled)
+			.map(|provider| provider.id.clone())
+			.collect();
+		for id in ids {
+			self.refresh_custom_provider_models(&id);
+		}
+	}
+
+	/// Updates the draft name of the add-custom-provider form.
+	pub(super) fn set_custom_provider_name(&self, value: &str) {
+		batch(|| {
+			self.new_custom_provider_name.set(value.to_string());
+			self.custom_provider_error.set(None);
+		});
+	}
+
+	/// Updates the draft base URL of the add-custom-provider form.
+	pub(super) fn set_custom_provider_url(&self, value: &str) {
+		batch(|| {
+			self.new_custom_provider_url.set(value.to_string());
+			self.custom_provider_error.set(None);
+		});
+	}
+
+	/// Updates the draft API key of the add-custom-provider form.
+	pub(super) fn set_custom_provider_key(&self, value: &str) {
+		batch(|| {
+			self.new_custom_provider_key.set(value.to_string());
+			self.custom_provider_error.set(None);
+		});
+	}
+
+	/// Clears the add-custom-provider form and its error.
+	pub(super) fn clear_custom_provider_draft(&self) {
+		batch(|| {
+			self.new_custom_provider_name.set(String::new());
+			self.new_custom_provider_url.set(String::new());
+			self.new_custom_provider_key.set(String::new());
+			self.custom_provider_error.set(None);
+		});
+	}
+
+	/// Fills the custom provider add form from a template (name and base
+	/// URL; the API key draft is left untouched).
+	pub(super) fn apply_custom_provider_template(&self, name: &str, base_url: &str) {
+		batch(|| {
+			self.new_custom_provider_name.set(name.to_string());
+			self.new_custom_provider_url.set(base_url.to_string());
+			self.custom_provider_error.set(None);
+		});
+	}
+
+	/// Registers a new custom provider from the add form and fetches its
+	/// `/models` metadata when it is enabled.
+	pub(super) fn add_custom_provider(&self) {
+		let name = self.new_custom_provider_name.get_untracked().trim().to_string();
+		if name.is_empty() {
+			self.custom_provider_error
+				.set(Some("独自プロバイダーの名前を入力してください。".into()));
+			return;
+		}
+		let base_url = match custom_provider::validate_base_url(
+			&self.new_custom_provider_url.get_untracked(),
+		) {
+			Ok(base_url) => base_url,
+			Err(error) => {
+				self.custom_provider_error.set(Some(error));
+				return;
+			}
+		};
+		if self
+			.custom_providers
+			.get_untracked()
+			.iter()
+			.any(|provider| provider.name.eq_ignore_ascii_case(&name))
+		{
+			self.custom_provider_error
+				.set(Some("同じ名前の独自プロバイダーがすでにあります。".into()));
+			return;
+		}
+		let id = {
+			let mut next = self.custom_provider_seq.get() + 1;
+			loop {
+				let candidate = format!("custom-{next}");
+				if !self
+					.custom_providers
+					.get_untracked()
+					.iter()
+					.any(|provider| provider.id == candidate)
+				{
+					self.custom_provider_seq.set(next);
+					break candidate;
+				}
+				next += 1;
+			}
+		};
+		let api_key = self.new_custom_provider_key.get_untracked().trim().to_string();
+		let provider = CustomProviderConfig {
+			id: id.clone(),
+			name,
+			base_url,
+			api_key: api_key.clone(),
+			enabled: true,
+			models: Vec::new(),
+			models_fetched_at: None,
+		};
+		batch(|| {
+			self.custom_providers.update(|providers| providers.push(provider));
+			self.custom_provider_key_drafts.update(|drafts| {
+				drafts.insert(id.clone(), api_key);
+			});
+			self.new_custom_provider_name.set(String::new());
+			self.new_custom_provider_url.set(String::new());
+			self.new_custom_provider_key.set(String::new());
+			self.custom_provider_error.set(None);
+		});
+		self.save_settings();
+		self.refresh_custom_provider_models(&id);
+	}
+
+	/// Removes a custom provider, its cached metadata and any selection.
+	pub(super) fn remove_custom_provider(&self, id: &str) {
+		let key = custom_provider::provider_key(id);
+		let was_selected = self.selected_provider.get_untracked().as_deref() == Some(key.as_str());
+		batch(|| {
+			self.custom_providers
+				.update(|providers| providers.retain(|provider| provider.id != id));
+			self.custom_provider_key_drafts.update(|drafts| {
+				drafts.remove(id);
+			});
+			self.custom_provider_loading.update(|loading| {
+				loading.remove(id);
+			});
+			self.custom_provider_errors.update(|errors| {
+				errors.remove(id);
+			});
+			self.custom_provider_models_expanded.update(|expanded| {
+				expanded.remove(id);
+			});
+			self.custom_provider_fetch_seqs.borrow_mut().remove(id);
+			if was_selected {
+				self.selected_provider.set(None);
+				self.selected_model.set(String::new());
+			}
+		});
+		self.save_settings();
+		if was_selected {
+			self.save_session();
+		}
+	}
+
+	/// Updates the draft API key for an existing custom provider. The value is
+	/// committed to the provider and settings on blur/Enter/refresh.
+	pub(super) fn set_custom_provider_key_draft(&self, id: &str, value: &str) {
+		self.custom_provider_key_drafts.update(|drafts| {
+			drafts.insert(id.to_string(), value.to_string());
+		});
+	}
+
+	/// The draft API key shown for a custom provider card.
+	pub(super) fn custom_provider_key_draft(&self, id: &str) -> String {
+		self.custom_provider_key_drafts
+			.get()
+			.get(id)
+			.cloned()
+			.unwrap_or_default()
+	}
+
+	/// Writes the draft API key into the provider config; returns whether it
+	/// changed.
+	fn sync_custom_provider_key_draft(&self, id: &str) -> bool {
+		let draft = self
+			.custom_provider_key_drafts
+			.get_untracked()
+			.get(id)
+			.cloned()
+			.unwrap_or_default()
+			.trim()
+			.to_string();
+		let mut changed = false;
+		self.custom_providers.update(|providers| {
+			if let Some(provider) = providers.iter_mut().find(|provider| provider.id == id)
+				&& provider.api_key != draft
+			{
+				provider.api_key = draft;
+				changed = true;
+			}
+		});
+		changed
+	}
+
+	/// Commits a custom provider's draft API key and refreshes its models when
+	/// the key changed.
+	pub(super) fn commit_custom_provider_api_key(&self, id: &str) {
+		if !self.sync_custom_provider_key_draft(id) {
+			return;
+		}
+		self.save_settings();
+		if self.custom_provider_enabled_untracked(id) {
+			self.refresh_custom_provider_models(id);
+		}
+	}
+
+	/// Turns a custom provider on/off. Disabling the selected provider clears
+	/// the selection; enabling it fetches its models.
+	pub(super) fn toggle_custom_provider(&self, id: &str) {
+		let _ = self.sync_custom_provider_key_draft(id);
+		let Some(provider) = self.custom_provider_untracked(id) else {
+			return;
+		};
+		let next = !provider.enabled;
+		let key = provider.key();
+		let was_selected = self.selected_provider.get_untracked().as_deref() == Some(key.as_str());
+		batch(|| {
+			self.custom_providers.update(|providers| {
+				if let Some(provider) = providers.iter_mut().find(|provider| provider.id == id) {
+					provider.enabled = next;
+				}
+			});
+			if !next && was_selected {
+				self.selected_provider.set(None);
+				self.selected_model.set(String::new());
+			}
+		});
+		self.save_settings();
+		if !next && was_selected {
+			self.save_session();
+		}
+		if next {
+			self.refresh_custom_provider_models(id);
+		}
+	}
+
+	/// Selects an enabled custom provider and its first model if needed.
+	pub(super) fn select_custom_provider(&self, id: &str) {
+		let Some(provider) = self.custom_provider_untracked(id) else {
+			return;
+		};
+		if !provider.enabled {
+			return;
+		}
+		let key = provider.key();
+		let current_model = self.selected_model.get_untracked();
+		let keep_model = self.selected_provider.get_untracked().as_deref() == Some(key.as_str())
+			&& !current_model.trim().is_empty();
+		let model = if keep_model {
+			current_model
+		} else {
+			provider
+				.models
+				.first()
+				.map(|model| model.id.clone())
+				.unwrap_or_default()
+		};
+		batch(|| {
+			self.selected_provider.set(Some(key));
+			self.selected_model.set(model);
+		});
+		self.save_session();
+		if provider.models.is_empty() {
+			self.refresh_custom_provider_models(id);
+		}
+	}
+
+	/// Fetches `/models` for `id` when it is enabled. Headless tests use a
+	/// deterministic sample with pricing and context length.
+	pub(super) fn refresh_custom_provider_models(&self, id: &str) {
+		let Some(provider) = self.custom_provider_untracked(id) else {
+			return;
+		};
+		if !provider.enabled {
+			return;
+		}
+		if self.mock_available {
+			let models = custom_provider::mock_models();
+			batch(|| {
+				self.custom_provider_loading.update(|loading| {
+					loading.remove(id);
+				});
+				self.custom_provider_errors.update(|errors| {
+					errors.remove(id);
+				});
+				self.custom_providers.update(|providers| {
+					if let Some(provider) =
+						providers.iter_mut().find(|provider| provider.id == id)
+					{
+						provider.models = models.clone();
+						provider.models_fetched_at = Some(session::now_millis());
+					}
+				});
+			});
+			self.save_settings();
+			self.ensure_custom_provider_model(id);
+			return;
+		}
+		batch(|| {
+			self.custom_provider_loading.update(|loading| {
+				loading.insert(id.to_string());
+			});
+			self.custom_provider_errors.update(|errors| {
+				errors.remove(id);
+			});
+		});
+		let base_url = provider.base_url;
+		let api_key = provider.api_key;
+		let id_owned = id.to_string();
+		let generation = {
+			let mut seqs = self.custom_provider_fetch_seqs.borrow_mut();
+			let entry = seqs.entry(id_owned.clone()).or_insert(0);
+			*entry += 1;
+			*entry
+		};
+		let (tx, rx) = tokio::sync::oneshot::channel();
+		std::thread::spawn(move || {
+			let result = custom_provider::fetch_models(&base_url, &api_key);
+			let _ = tx.send(result);
+		});
+		let ctrl = self.clone();
+		let owner = self.owner;
+		owner.run(move || {
+			spawn(async move {
+				let result = rx
+					.await
+					.unwrap_or_else(|_| Err("モデル一覧の取得結果を受け取れませんでした".into()));
+				ctrl.apply_custom_provider_models(&id_owned, generation, result);
+			});
+		});
+	}
+
+	fn apply_custom_provider_models(
+		&self,
+		id: &str,
+		generation: u64,
+		result: Result<Vec<custom_provider::ModelMetadata>, String>,
+	) {
+		if self
+			.custom_provider_fetch_seqs
+			.borrow()
+			.get(id)
+			.copied()
+			!= Some(generation)
+		{
+			return;
+		}
+		let mut saved = false;
+		batch(|| {
+			self.custom_provider_loading.update(|loading| {
+				loading.remove(id);
+			});
+			match result {
+				Ok(models) => {
+					saved = true;
+					self.custom_provider_errors.update(|errors| {
+						errors.remove(id);
+					});
+					self.custom_providers.update(|providers| {
+						if let Some(provider) =
+							providers.iter_mut().find(|provider| provider.id == id)
+						{
+							provider.models = models;
+							provider.models_fetched_at = Some(session::now_millis());
+						}
+					});
+				}
+				Err(error) => {
+					self.custom_provider_errors.update(|errors| {
+						errors.insert(id.to_string(), error);
+					});
+				}
+			}
+		});
+		if saved {
+			self.save_settings();
+			self.ensure_custom_provider_model(id);
+		}
+	}
+
+	/// Picks the first fetched model when this custom provider is selected
+	/// without a model yet.
+	fn ensure_custom_provider_model(&self, id: &str) {
+		let key = custom_provider::provider_key(id);
+		if self.selected_provider.get_untracked().as_deref() != Some(key.as_str())
+			|| !self.selected_model.get_untracked().trim().is_empty()
+		{
+			return;
+		}
+		if let Some(first) = self
+			.custom_provider_untracked(id)
+			.and_then(|provider| provider.models.first().map(|model| model.id.clone()))
+		{
+			self.selected_model.set(first);
+			self.save_session();
+		}
+	}
+
 	/// Switches between Action mode (tools offered) and Chat mode (no tools).
 	pub(super) fn select_mode(&self, mode: AgentMode) {
 		if self.mode.get_untracked() == mode {
@@ -969,17 +1518,32 @@ impl Controller {
 		self.save_session();
 	}
 
-	/// Normalizes a helper model selection to a known genai provider key and
-	/// trimmed model name.
+	/// Normalizes a helper model selection to a known provider key and
+	/// trimmed model name (genai adapter or registered custom provider).
 	fn valid_model_choice(&self, selection: Option<ModelChoice>) -> Option<ModelChoice> {
 		let selection = selection?;
-		let kind = genai_provider::parse_adapter_key(&selection.provider)?;
+		let provider = if let Some(kind) = genai_provider::parse_adapter_key(&selection.provider) {
+			genai_provider::adapter_key(kind)
+		} else if let Some(id) = custom_provider::provider_id_from_key(&selection.provider) {
+			if self
+				.custom_providers
+				.get_untracked()
+				.iter()
+				.any(|provider| provider.id == id)
+			{
+				custom_provider::provider_key(id)
+			} else {
+				return None;
+			}
+		} else {
+			return None;
+		};
 		let model = selection.model.trim();
 		if model.is_empty() {
 			None
 		} else {
 			Some(ModelChoice {
-				provider: genai_provider::adapter_key(kind),
+				provider,
 				model: model.to_string(),
 			})
 		}
@@ -989,8 +1553,8 @@ impl Controller {
 	/// must exist and be enabled.
 	fn selectable_model_choice(&self, selection: Option<ModelChoice>) -> Option<ModelChoice> {
 		let choice = self.valid_model_choice(selection)?;
-		let kind = genai_provider::parse_adapter_key(&choice.provider)?;
-		self.provider_enabled_untracked(kind).then_some(choice)
+		self.provider_key_enabled_untracked(&choice.provider)
+			.then_some(choice)
 	}
 
 	/// Selects the mini model used for session titles (`None`: derive from
@@ -1025,36 +1589,6 @@ impl Controller {
 		}
 		self.notify_response.set(enabled);
 		self.save_settings();
-	}
-
-	/// Updates the context limit input draft and applies/saves the limit as
-	/// soon as `value` parses (e.g. `128000`, `256k`, `1m`).
-	pub(super) fn edit_context_limit(&self, value: &str) {
-		self.context_limit_input.set(value.to_string());
-		let Some(limit) = context::parse_limit(value) else {
-			return;
-		};
-		if self.context_limit_tokens.get_untracked() == limit {
-			return;
-		}
-		self.context_limit_tokens.set(limit);
-		self.save_settings();
-	}
-
-	/// Commits the context limit input on Enter/blur: normalizes a valid
-	/// value to token digits, or restores the current limit when invalid.
-	pub(super) fn commit_context_limit(&self) {
-		let draft = self.context_limit_input.get_untracked();
-		let Some(limit) = context::parse_limit(&draft) else {
-			self.context_limit_input
-				.set(self.context_limit_tokens.get_untracked().to_string());
-			return;
-		};
-		if self.context_limit_tokens.get_untracked() != limit {
-			self.context_limit_tokens.set(limit);
-			self.save_settings();
-		}
-		self.context_limit_input.set(limit.to_string());
 	}
 
 	/// Whether the app runs in the terminal (TUI) idiom.
@@ -1507,8 +2041,8 @@ impl Controller {
 	/// The configured model when its provider is enabled.
 	fn effective_model_choice(&self, signal: Signal<Option<ModelChoice>>) -> Option<ModelChoice> {
 		let selection = self.valid_model_choice(signal.get_untracked())?;
-		let kind = genai_provider::parse_adapter_key(&selection.provider)?;
-		self.provider_enabled_untracked(kind).then_some(selection)
+		self.provider_key_enabled_untracked(&selection.provider)
+			.then_some(selection)
 	}
 
 	fn effective_title_model(&self) -> Option<ModelChoice> {
@@ -1543,13 +2077,13 @@ impl Controller {
 			judge_model: self.judge_model.get_untracked(),
 			auto_compact: self.auto_compact.get_untracked(),
 			notify_response: self.notify_response.get_untracked(),
-			context_limit_tokens: self.context_limit_tokens.get_untracked(),
 			send_key: self.send_key.get_untracked(),
 			theme_mode: self.theme_mode.get_untracked(),
 			provider_api_keys: self.provider_api_keys.get_untracked(),
 			provider_enabled: self.provider_enabled.get_untracked(),
 			disabled_skills: self.disabled_skills.get_untracked(),
 			mcp_servers: self.mcp_servers.get_untracked(),
+			custom_providers: self.custom_providers.get_untracked(),
 		};
 		if let Err(error) = settings::save(dir, &settings) {
 			self.error.set(Some(error));
@@ -1922,7 +2456,9 @@ impl Controller {
 		batch(|| {
 			self.settings_tab.set(SettingsTab::General);
 			self.show_settings.set(true);
+			self.provider_tab.set(ProviderTab::Genai);
 			self.provider_search.set(String::new());
+			self.custom_provider_models_expanded.set(BTreeSet::new());
 			self.mcp_search.set(String::new());
 			self.mcp_templates_expanded.set(BTreeSet::new());
 			self.reset_mcp_draft_fields();
@@ -1996,11 +2532,54 @@ impl Controller {
 		}
 	}
 
-	/// The selected provider/model and stored API-key overrides for a one-shot
-	/// helper request (`None`: the headless-test Mock).
-	fn active_helper_target(
+	/// Resolves a provider key (genai or `custom:<id>`) and model into a
+	/// one-shot completion target, checking that the provider is enabled.
+	fn make_completion_target(
 		&self,
-	) -> Result<Option<(String, String, BTreeMap<String, String>)>, String> {
+		provider_key: &str,
+		model: &str,
+	) -> Result<CompletionTarget, String> {
+		if let Some(id) = custom_provider::provider_id_from_key(provider_key) {
+			let provider = self
+				.custom_provider_untracked(id)
+				.ok_or_else(|| format!("プロバイダが見つかりません: {provider_key}"))?;
+			if !provider.enabled {
+				return Err(format!("プロバイダはオフになっています: {}", provider.name));
+			}
+			let model = model.trim();
+			if model.is_empty() {
+				return Err("モデルが選択されていません。".into());
+			}
+			return Ok(CompletionTarget {
+				provider_key: custom_provider::provider_key(id),
+				model: model.to_string(),
+				api_keys: self.provider_api_keys.get_untracked(),
+				custom_endpoint: Some(CustomEndpoint {
+					base_url: provider.base_url,
+					api_key: provider.api_key,
+				}),
+			});
+		}
+		let kind = genai_provider::parse_adapter_key(provider_key)
+			.ok_or_else(|| format!("プロバイダが見つかりません: {provider_key}"))?;
+		if !self.provider_enabled_untracked(kind) {
+			return Err(format!("プロバイダはオフになっています: {}", kind.as_str()));
+		}
+		let model = model.trim();
+		if model.is_empty() {
+			return Err("モデルが選択されていません。".into());
+		}
+		Ok(CompletionTarget {
+			provider_key: genai_provider::adapter_key(kind),
+			model: model.to_string(),
+			api_keys: self.provider_api_keys.get_untracked(),
+			custom_endpoint: None,
+		})
+	}
+
+	/// The selected provider/model as a one-shot helper target (`None`: the
+	/// headless-test Mock).
+	fn active_helper_target(&self) -> Result<Option<CompletionTarget>, String> {
 		match self.selected_provider.get_untracked() {
 			None if self.mock_available => Ok(None),
 			None => Err(
@@ -2008,20 +2587,8 @@ impl Controller {
 					.into(),
 			),
 			Some(key) => {
-				let kind = genai_provider::parse_adapter_key(&key)
-					.ok_or_else(|| format!("プロバイダが見つかりません: {key}"))?;
-				if !self.provider_enabled_untracked(kind) {
-					return Err(format!("プロバイダはオフになっています: {}", kind.as_str()));
-				}
-				let model = self.selected_model.get_untracked().trim().to_string();
-				if model.is_empty() {
-					return Err("モデルが選択されていません。".into());
-				}
-				Ok(Some((
-					genai_provider::adapter_key(kind),
-					model,
-					self.provider_api_keys.get_untracked(),
-				)))
+				let model = self.selected_model.get_untracked();
+				self.make_completion_target(&key, &model).map(Some)
 			}
 		}
 	}
@@ -2052,11 +2619,6 @@ impl Controller {
 					.into(),
 			),
 			Some(key) => {
-				let kind = genai_provider::parse_adapter_key(&key)
-					.ok_or_else(|| format!("プロバイダが見つかりません: {key}"))?;
-				if !self.provider_enabled_untracked(kind) {
-					return Err(format!("プロバイダはオフになっています: {}", kind.as_str()));
-				}
 				let model = self.selected_model.get_untracked().trim().to_string();
 				if model.is_empty() {
 					return Err("モデルが選択されていません。".into());
@@ -2077,6 +2639,35 @@ impl Controller {
 				)
 				.without(&disabled_skills);
 				let skills_catalog = skills.prompt_section();
+				let (kind, custom_endpoint) =
+					if let Some(id) = custom_provider::provider_id_from_key(&key) {
+						let provider = self
+							.custom_provider_untracked(id)
+							.ok_or_else(|| format!("プロバイダが見つかりません: {key}"))?;
+						if !provider.enabled {
+							return Err(format!(
+								"プロバイダはオフになっています: {}",
+								provider.name
+							));
+						}
+						(
+							AdapterKind::OpenAI,
+							Some(CustomEndpoint {
+								base_url: provider.base_url,
+								api_key: provider.api_key,
+							}),
+						)
+					} else {
+						let kind = genai_provider::parse_adapter_key(&key)
+							.ok_or_else(|| format!("プロバイダが見つかりません: {key}"))?;
+						if !self.provider_enabled_untracked(kind) {
+							return Err(format!(
+								"プロバイダはオフになっています: {}",
+								kind.as_str()
+							));
+						}
+						(kind, None)
+					};
 				let config = ProviderConfig {
 					kind,
 					model,
@@ -2087,6 +2678,7 @@ impl Controller {
 					mode,
 					mcp_tools: self.mcp_tool_specs_untracked(),
 					tool_scope,
+					custom_endpoint,
 				};
 				Ok(Box::new(agent::genai_provider::GenaiProvider::new(config)))
 			}
@@ -2125,6 +2717,17 @@ impl Controller {
 		)
 	}
 
+	/// The selected model's maximum context window in tokens. Only custom
+	/// providers expose this metadata; genai providers, missing models and
+	/// models without a fetched context length disable the context display.
+	pub(super) fn context_limit_tokens(&self) -> Option<usize> {
+		context_limit_for(
+			&self.custom_providers.get(),
+			self.selected_provider.get().as_deref(),
+			&self.selected_model.get(),
+		)
+	}
+
 	/// Estimated tokens of the system prompt and the active conversation.
 	fn context_used_tokens(&self) -> usize {
 		let workspace = self.workspace.get_untracked();
@@ -2159,8 +2762,10 @@ impl Controller {
 		{
 			return;
 		}
+		let Some(limit) = self.context_limit_tokens() else {
+			return;
+		};
 		let used = self.context_used_tokens();
-		let limit = self.context_limit_tokens.get_untracked();
 		if !context::should_auto_compact(used, limit) {
 			return;
 		}
@@ -2251,9 +2856,7 @@ impl Controller {
 		std::thread::spawn(move || {
 			let result = match target {
 				None => Ok(compact::MOCK_SUMMARY.to_string()),
-				Some((provider, model, api_keys)) => {
-					compact::summarize(&provider, &model, &api_keys, &messages)
-				}
+				Some(target) => compact::summarize(&target, &messages),
 			};
 			let _ = tx.send(result);
 		});
@@ -2602,15 +3205,15 @@ impl Controller {
 		let Some(selection) = self.effective_title_model() else {
 			return;
 		};
+		let Ok(target) = self.make_completion_target(&selection.provider, &selection.model) else {
+			return;
+		};
 		let Some(session_id) = self.active_session.get_untracked() else {
 			return;
 		};
-		let provider = selection.provider;
-		let model = selection.model;
-		let api_keys = self.provider_api_keys.get_untracked();
 		let (tx, rx) = tokio::sync::oneshot::channel();
 		std::thread::spawn(move || {
-			let result = title::generate_title(&provider, &model, &api_keys, &user_text);
+			let result = title::generate_title(&target, &user_text);
 			let _ = tx.send(result);
 		});
 		let ctrl = self.clone();
@@ -3165,22 +3768,17 @@ impl Controller {
 		let Some(selection) = self.effective_judge_model() else {
 			return;
 		};
+		let Ok(target) = self.make_completion_target(&selection.provider, &selection.model) else {
+			return;
+		};
 		let Some(session_id) = self.active_session.get_untracked() else {
 			return;
 		};
-		let provider = selection.provider;
-		let model = selection.model;
-		let api_keys = self.provider_api_keys.get_untracked();
 		let proposal_id = proposal.id;
 		let proposal_for_judge = proposal.clone();
 		let (tx, rx) = tokio::sync::oneshot::channel();
 		std::thread::spawn(move || {
-			let result = approval::judge_action(
-				&provider,
-				&model,
-				&api_keys,
-				&proposal_for_judge,
-			);
+			let result = approval::judge_action(&target, &proposal_for_judge);
 			let _ = tx.send(result);
 		});
 		let ctrl = self.clone();
@@ -3497,6 +4095,31 @@ fn message_copy_text(message: &ProviderMessage) -> Option<&str> {
 	}
 }
 
+/// Resolves the selected model's context window from cached custom-provider
+/// metadata. Returns `None` for genai/none providers, disabled providers,
+/// unknown models and models whose metadata has no positive max context.
+fn context_limit_for(
+	custom_providers: &[CustomProviderConfig],
+	selected_provider: Option<&str>,
+	selected_model: &str,
+) -> Option<usize> {
+	let provider_key = selected_provider?;
+	let id = custom_provider::provider_id_from_key(provider_key)?;
+	let model = selected_model.trim();
+	if model.is_empty() {
+		return None;
+	}
+	custom_providers
+		.iter()
+		.find(|provider| provider.id == id && provider.enabled)?
+		.models
+		.iter()
+		.find(|metadata| metadata.id == model)?
+		.max_context_tokens
+		.and_then(|tokens| usize::try_from(tokens).ok())
+		.filter(|tokens| *tokens > 0)
+}
+
 /// Deterministic model catalogs for headless E2E tests (no network calls).
 fn mock_provider_models(kind: AdapterKind) -> Vec<String> {
 	match kind {
@@ -3609,6 +4232,54 @@ mod tests {
 		}]);
 		assert_eq!(preview.chars().count(), 121);
 		assert!(preview.ends_with('…'));
+	}
+
+	#[test]
+	fn resolves_context_limit_only_for_enabled_custom_models_with_metadata() {
+		let provider = CustomProviderConfig {
+			id: "custom-1".into(),
+			name: "Custom".into(),
+			base_url: "https://custom.test/v1".into(),
+			api_key: String::new(),
+			enabled: true,
+			models: vec![
+				custom_provider::ModelMetadata {
+					id: "with-context".into(),
+					max_context_tokens: Some(128_000),
+					pricing: Default::default(),
+				},
+				custom_provider::ModelMetadata {
+					id: "without-context".into(),
+					max_context_tokens: None,
+					pricing: Default::default(),
+				},
+			],
+			models_fetched_at: None,
+		};
+		let providers = vec![provider.clone()];
+		assert_eq!(
+			context_limit_for(&providers, Some("custom:custom-1"), "with-context"),
+			Some(128_000)
+		);
+		assert_eq!(
+			context_limit_for(&providers, Some("custom:custom-1"), "without-context"),
+			None
+		);
+		assert_eq!(
+			context_limit_for(&providers, Some("custom:custom-1"), "missing"),
+			None
+		);
+		assert_eq!(context_limit_for(&providers, Some("custom:custom-1"), ""), None);
+		assert_eq!(context_limit_for(&providers, Some("openai"), "gpt-4o"), None);
+		assert_eq!(context_limit_for(&providers, None, "with-context"), None);
+		let disabled = vec![CustomProviderConfig {
+			enabled: false,
+			..provider
+		}];
+		assert_eq!(
+			context_limit_for(&disabled, Some("custom:custom-1"), "with-context"),
+			None
+		);
 	}
 
 	#[test]

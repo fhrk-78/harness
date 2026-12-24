@@ -3,12 +3,13 @@
 //!
 //! Nothing here depends on NSH.
 
+#[cfg(test)]
 use std::collections::BTreeMap;
 
 #[cfg(test)]
 use genai::adapter::AdapterKind;
 
-use crate::agent::{ProviderMessage, complete_text};
+use crate::agent::{CompletionTarget, ProviderMessage, complete_text};
 
 /// How many messages at the end of the conversation are kept verbatim.
 pub const KEEP_RECENT_MESSAGES: usize = 4;
@@ -153,24 +154,17 @@ Conversation:\n{transcript}"
 	)
 }
 
-/// Summarizes the messages before [`split_point`] with `model` in Chat mode
-/// (no tools), returning only the trimmed summary text.
+/// Summarizes the messages before [`split_point`] with the target model in
+/// Chat mode (no tools), returning only the trimmed summary text.
 pub fn summarize(
-	provider_key: &str,
-	model: &str,
-	api_keys: &BTreeMap<String, String>,
+	target: &CompletionTarget,
 	messages: &[ProviderMessage],
 ) -> Result<String, String> {
 	let Some(split) = split_point(messages) else {
 		return Err("圧縮できる会話がありません。".into());
 	};
 	let transcript = transcript(&messages[..split]);
-	let raw = complete_text(
-		provider_key,
-		model,
-		api_keys,
-		&summary_prompt(&transcript),
-	)?;
+	let raw = complete_text(target, &summary_prompt(&transcript))?;
 	let summary = raw.trim();
 	if summary.is_empty() {
 		return Err("要約を生成できませんでした。".into());
@@ -419,7 +413,10 @@ mod tests {
 
 		let short = vec![user("only"), assistant("two")];
 		assert_eq!(
-			summarize("openai", "m", &BTreeMap::new(), &short),
+			summarize(
+				&CompletionTarget::genai("openai", "m", &BTreeMap::new()),
+				&short
+			),
 			Err("圧縮できる会話がありません。".into())
 		);
 	}

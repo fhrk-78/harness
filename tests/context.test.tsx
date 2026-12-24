@@ -3,34 +3,81 @@ import { expect, open, test } from "nsh/test";
 import { mkdir } from "fs/promises";
 import { makeWorkspace, removeWorkspace, WINDOW } from "./helpers";
 
-test("shows estimated context usage at the bottom of the review pane", async () => {
+test("disables context usage without a custom model context", async () => {
   const app = await open("..", WINDOW);
   await app.waitFor("id:context-usage");
+  await app.waitFor("id:context-usage-disabled");
   expect(app.texts()).toContain("コンテキスト");
-  expect(app.texts().some((t) => /^\d+%$/.test(t))).toBe(true);
-  expect(app.texts().some((t) => t.includes("推定") && t.includes("128k"))).toBe(true);
+  expect(app.texts()).toContain("無効");
+  expect(app.shows("id:context-usage-summary")).toBe(false);
+  expect(app.texts().some((t) => t.includes("推定"))).toBe(false);
+  expect(app.shows("id:compact-context")).toBe(true);
 
+  // The manual context limit setting is gone from settings and the footer.
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  expect(app.shows("id:context-limit-input")).toBe(false);
+  expect(app.texts()).not.toContain("コンテキスト上限");
+
+  // Selecting a genai provider keeps the context display disabled.
+  await app.press("id:settings-tab-providers");
+  await app.waitFor("id:toggle-provider-openai");
+  await app.press("id:toggle-provider-openai");
+  await app.press("id:provider-openai");
+  await app.waitFor("id:provider-model-trigger");
+  await app.press("id:close-settings-dialog");
+  await app.waitUntil(() => !app.shows("id:settings-dialog"));
+  await app.waitUntil(() => app.texts().some((t) => t.includes("OpenAI / gpt-4o-mini")));
+  await app.waitFor("id:context-usage-disabled");
+  expect(app.shows("id:context-usage-summary")).toBe(false);
+  expect(app.shows("id:context-limit-main-input")).toBe(false);
+});
+
+test("uses the selected custom model context in the review pane footer", async () => {
+  const app = await open("..", WINDOW);
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-providers");
+  await app.waitFor("id:provider-tab-custom");
+  await app.press("id:provider-tab-custom");
+  await app.waitFor("id:custom-provider-template-openai");
+  await app.press("id:custom-provider-template-openai");
+  await app.press("id:add-custom-provider");
+  await app.waitFor("id:custom-provider-0");
+  await app.press("id:custom-provider-0");
+  await app.waitFor("id:custom-provider-models");
+  await app.press("id:close-settings-dialog");
+  await app.waitUntil(() => !app.shows("id:settings-dialog"));
+
+  // Model a has a 128k context length in the headless /models metadata.
+  await app.waitFor("id:context-usage-summary");
+  expect(app.shows("id:context-usage-disabled")).toBe(false);
+  expect(app.texts().some((t) => t.includes("推定") && t.includes("128k"))).toBe(true);
+  expect(app.texts().some((t) => /^\d+%$/.test(t))).toBe(true);
+  expect(app.shows("id:context-limit-main-input")).toBe(false);
   const usage = app.layout("id:context-usage");
   expect(usage !== null).toBe(true);
   if (usage) {
     expect(usage.y + usage.height).toBeGreaterThan(WINDOW.height - 8);
   }
 
-  // The footer stays pinned to the bottom when the workspace changes.
-  const dir = makeWorkspace("context");
-  await mkdir(dir, { recursive: true });
-  try {
-    await app.type("id:workspace-input", dir);
-    await app.submit("id:workspace-input");
-    await app.waitFor("id:context-usage");
-    const after = app.layout("id:context-usage");
-    expect(after !== null).toBe(true);
-    if (after) {
-      expect(after.y + after.height).toBeGreaterThan(WINDOW.height - 8);
-    }
-  } finally {
-    await removeWorkspace(dir);
-  }
+  // Switching to model b updates the limit to its 32k context length.
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-providers");
+  await app.waitFor("id:provider-tab-custom");
+  await app.press("id:provider-tab-custom");
+  await app.waitFor("id:toggle-custom-provider-models-0");
+  await app.press("id:toggle-custom-provider-models-0");
+  await app.waitFor("id:custom-model-1");
+  await app.press("id:custom-model-1");
+  await app.press("id:close-settings-dialog");
+  await app.waitUntil(() => !app.shows("id:settings-dialog"));
+  await app.waitUntil(() =>
+    app.texts().some((t) => t.includes("推定") && t.includes("32k")),
+  );
+  expect(app.shows("id:context-usage-disabled")).toBe(false);
+  expect(app.texts().some((t) => t.includes("128k"))).toBe(false);
 });
 
 test("compresses older messages into a summary and keeps recent ones", async () => {
@@ -73,57 +120,6 @@ test("compresses older messages into a summary and keeps recent ones", async () 
   } finally {
     await removeWorkspace(dir);
   }
-});
-
-test("configures the context limit from settings and the review pane footer", async () => {
-  const app = await open("..", WINDOW);
-  await app.press("id:open-settings-dialog");
-  await app.waitFor("id:settings-dialog");
-  await app.waitFor("id:context-limit-input");
-  expect(app.texts()).toContain("コンテキスト上限");
-  expect(app.value("id:context-limit-input")).toBe("128000");
-  expect(app.texts()).toContain("現在の上限: 128k トークン");
-
-  // Accepts a k suffix and normalizes to token digits on submit.
-  await app.clear("id:context-limit-input");
-  await app.type("id:context-limit-input", "256k");
-  await app.submit("id:context-limit-input");
-  expect(app.value("id:context-limit-input")).toBe("256000");
-  expect(app.texts()).toContain("現在の上限: 256k トークン");
-
-  // The footer shows the configured limit.
-  await app.press("id:close-settings-dialog");
-  await app.waitUntil(() => !app.shows("id:settings-dialog"));
-  await app.waitFor("id:context-usage");
-  expect(app.texts().some((t) => t.includes("推定") && t.includes("256k"))).toBe(true);
-
-  // The review pane also has the numeric setting below the usage summary.
-  await app.waitFor("id:context-limit-main-input");
-  expect(app.value("id:context-limit-main-input")).toBe("256000");
-  const summary = app.layout("id:context-usage-summary");
-  const inputBox = app.layout("id:context-limit-main-input");
-  expect(summary !== null && inputBox !== null).toBe(true);
-  if (summary && inputBox) {
-    expect(inputBox.y).toBeGreaterThanOrEqual(summary.y + summary.height);
-  }
-  await app.clear("id:context-limit-main-input");
-  await app.type("id:context-limit-main-input", "512k");
-  await app.submit("id:context-limit-main-input");
-  expect(app.value("id:context-limit-main-input")).toBe("512000");
-  await app.waitUntil(() =>
-    app.texts().some((t) => t.includes("推定") && t.includes("512k")),
-  );
-
-  // The setting survives reopening; invalid input reverts to the saved value.
-  await app.press("id:open-settings-dialog");
-  await app.waitFor("id:settings-dialog");
-  await app.waitFor("id:context-limit-input");
-  expect(app.value("id:context-limit-input")).toBe("512000");
-  await app.clear("id:context-limit-input");
-  await app.type("id:context-limit-input", "0");
-  await app.submit("id:context-limit-input");
-  expect(app.value("id:context-limit-input")).toBe("512000");
-  expect(app.texts()).toContain("現在の上限: 512k トークン");
 });
 
 test("reports when there is nothing to compress", async () => {

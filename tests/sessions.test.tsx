@@ -145,6 +145,58 @@ test("lists sessions in the sidebar and switches folders and sessions", async ()
   }
 });
 
+test("groups sessions under their workspace folder headers", async () => {
+  const dirA = makeWorkspace("groups-a");
+  const dirB = makeWorkspace("groups-b");
+  await mkdir(dirA, { recursive: true });
+  await mkdir(dirB, { recursive: true });
+  const folderA = dirA.split("/").pop()!;
+  const folderB = dirB.split("/").pop()!;
+  try {
+    const app = await open("..", WINDOW);
+    await app.type("id:workspace-input", dirA);
+    await app.submit("id:workspace-input");
+    await app.waitFor("id:session-0");
+    await app.type("id:message-input", "dirA の1件目");
+    await app.press("id:send");
+    await app.waitFor("id:approve");
+    await app.press("id:reject");
+    await app.waitFor("text:変更は適用しませんでした。");
+    await app.waitFor("id:send");
+    await app.press("id:new-conversation");
+    await app.waitFor("id:session-1");
+    await app.clear("id:workspace-input");
+    await app.type("id:workspace-input", dirB);
+    await app.submit("id:workspace-input");
+    await app.waitFor("id:session-group-0");
+    await app.waitFor("id:session-group-1");
+    await app.waitFor("id:session-group-header-0");
+    await app.waitFor("id:session-group-header-1");
+    await app.waitFor("id:session-2");
+
+    // Two workspace groups: the newest folder (B) first, then folder A with
+    // both of its sessions.
+    expect(app.texts()).toContain(folderB);
+    expect(app.texts()).toContain(folderA);
+    const headerB = app.layout("id:session-group-header-0");
+    const sessionB = app.layout("id:session-0");
+    const headerA = app.layout("id:session-group-header-1");
+    const sessionA1 = app.layout("id:session-1");
+    const sessionA2 = app.layout("id:session-2");
+    expect(headerB !== null && sessionB !== null && headerA !== null).toBe(true);
+    expect(sessionA1 !== null && sessionA2 !== null).toBe(true);
+    if (headerB && sessionB && headerA && sessionA1 && sessionA2) {
+      expect(headerB.y).toBeLessThan(sessionB.y);
+      expect(sessionB.y).toBeLessThan(headerA.y);
+      expect(headerA.y).toBeLessThan(sessionA1.y);
+      expect(sessionA1.y).toBeLessThan(sessionA2.y);
+    }
+  } finally {
+    await removeWorkspace(dirA);
+    await removeWorkspace(dirB);
+  }
+});
+
 test("new conversation clears the thread and proposals", async () => {
   const dir = makeWorkspace("new");
   await mkdir(dir, { recursive: true });

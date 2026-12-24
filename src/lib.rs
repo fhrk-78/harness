@@ -11,6 +11,7 @@ mod agent;
 mod approval;
 mod compact;
 mod context;
+mod custom_provider;
 mod export;
 mod mentions;
 mod session;

@@ -1,11 +1,10 @@
 //! Generates a concise session title with a configured mini model through
 //! the provider in Chat mode (no tools). Nothing here depends on NSH.
 
-use std::collections::BTreeMap;
-
 #[cfg(test)]
 use genai::adapter::AdapterKind;
 
+use crate::agent::CompletionTarget;
 use crate::session;
 
 fn title_prompt(user_message: &str) -> String {
@@ -40,20 +39,13 @@ pub fn clean_title(raw: &str) -> Option<String> {
 	}
 }
 
-/// Calls `model` in Chat mode to generate a title for `user_message`.
-/// The returned title is cleaned and capped to 28 characters.
+/// Calls the target model in Chat mode to generate a title for
+/// `user_message`. The returned title is cleaned and capped to 28 characters.
 pub fn generate_title(
-	provider_key: &str,
-	model: &str,
-	api_keys: &BTreeMap<String, String>,
+	target: &CompletionTarget,
 	user_message: &str,
 ) -> Result<String, String> {
-	let raw = crate::agent::complete_text(
-		provider_key,
-		model,
-		api_keys,
-		&title_prompt(user_message),
-	)?;
+	let raw = crate::agent::complete_text(target, &title_prompt(user_message))?;
 	clean_title(&raw).ok_or_else(|| "タイトルを生成できませんでした".into())
 }
 

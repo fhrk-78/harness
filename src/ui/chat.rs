@@ -8,7 +8,6 @@ use nsh_base::{
 use nsh_core::prelude::*;
 use nsh_icon_tabler::{Icon, Tabler, icon, labeled_icon};
 
-use crate::agent::genai_provider;
 use crate::agent::{AgentMode, ApprovalPolicy, ProviderMessage, ToolCall};
 use crate::settings::SendKey;
 use crate::workspace::ProposalStatus;
@@ -1050,29 +1049,29 @@ fn selector_label(ctrl: &Controller) -> String {
 	let model = ctrl.selected_model.get();
 	match ctrl.selected_provider.get() {
 		Some(provider) if !model.is_empty() => {
-			format!("{} / {model}", genai_provider::adapter_label_from_key(&provider))
+			format!("{} / {model}", ctrl.provider_label(&provider))
 		}
 		_ => "モデルを選択".to_string(),
 	}
 }
 
 /// The composer's model selector: a grouped dropdown over every enabled
-/// genai provider's loaded models (provider name as the group header), shown
-/// next to the message input. Empty (not rendered) when no provider has
-/// models.
+/// provider's loaded models (genai adapters and custom providers, with the
+/// provider name as the group header), shown next to the message input.
+/// Empty (not rendered) when no provider has models.
 fn model_selector(ctrl: &Controller) -> AnyElement {
 	let ctrl = ctrl.clone();
 	let providers = ctrl.enabled_provider_models();
 	let mut items = Vec::new();
 	let mut options_width: f32 = 0.0;
-	for (kind, models) in &providers {
-		let label = kind.as_str();
-		let key = kind.as_lower_str();
+	for provider in &providers {
+		let label = &provider.label;
+		let key = &provider.key;
 		options_width = options_width.max(text_width(label, 11.0) + 32.0);
-		for model in models {
+		for model in &provider.models {
 			options_width = options_width.max(text_width(model, 12.0) + 40.0);
 			items.push(
-				SelectItem::new(model_key(key, model), model.clone()).group(label.to_string()),
+				SelectItem::new(model_key(key, model), model.clone()).group(label.clone()),
 			);
 		}
 	}

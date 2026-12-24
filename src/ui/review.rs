@@ -430,10 +430,36 @@ fn context_footer(ctrl: &Controller) -> impl IntoElement + use<> {
 				let mode = ctrl.mode.get();
 				let system_tokens =
 					ctrl.system_prompt_tokens(workspace.as_deref(), &settings, mode);
-				let limit = ctrl.context_limit_tokens.get();
+				let limit = ctrl.context_limit_tokens();
 				view().flex_col().gap_1().child(dynamic({
 					let ctrl = ctrl.clone();
 					move || {
+						let Some(limit) = limit else {
+							return view()
+								.flex_row()
+								.items_center()
+								.justify_between()
+								.child(icon_label(
+									Tabler::Gauge,
+									"コンテキスト",
+									move || theme().muted_foreground,
+								))
+								.child(
+									view()
+										.flex_row()
+										.items_center()
+										.gap_2()
+										.child(
+											text("無効")
+												.test_id("context-usage-disabled")
+												.text_size(px(12.0))
+												.font_weight(FontWeight::SEMIBOLD)
+												.text_color(move || theme().muted_foreground),
+										)
+										.child(compact_context_button(&ctrl)),
+								)
+								.into_element();
+						};
 						let used = system_tokens
 							.saturating_add(context::messages_tokens(&ctrl.conversation.get()));
 						let percent = context::percent(used, limit);
@@ -469,48 +495,7 @@ fn context_footer(ctrl: &Controller) -> impl IntoElement + use<> {
 														}
 													}),
 											)
-											.child(dynamic({
-												let ctrl = ctrl.clone();
-												move || {
-													let label_ctrl = ctrl.clone();
-													let press_ctrl = ctrl.clone();
-													button()
-														.test_id("compact-context")
-														.px_2()
-														.py_1()
-														.rounded_md()
-														.border_1()
-														.border_color(move || theme().border)
-														.bg(move || theme().card)
-														.on_press(move || press_ctrl.compact_context())
-														.child(
-															view()
-																.flex_row()
-																.items_center()
-																.gap_2()
-																.text_color(move || {
-																	if label_ctrl.compacting.get() {
-																		theme().muted_foreground
-																	} else {
-																		theme().card_foreground
-																	}
-																})
-																.child(
-																	icon(Tabler::Fold).size(px(14.0)),
-																)
-																.child(
-																	text(move || {
-																		if label_ctrl.compacting.get() {
-																			"圧縮中…".to_string()
-																		} else {
-																			"圧縮".to_string()
-																		}
-																	})
-																	.text_size(px(12.0)),
-																),
-														)
-												}
-											})),
+											.child(compact_context_button(&ctrl)),
 									),
 							)
 							.child(
@@ -544,53 +529,49 @@ fn context_footer(ctrl: &Controller) -> impl IntoElement + use<> {
 									.text_color(move || theme().muted_foreground),
 								),
 							)
+							.into_element()
 					}
-				}))
+				})).into_element()
 			}
 		}))
-		.child(context_limit_editor(&ctrl))
 }
 
-/// The inline context limit editor below the usage summary in the review
-/// pane footer. It shares the draft/commit actions with the settings tab.
-fn context_limit_editor(ctrl: &Controller) -> impl IntoElement + use<> {
-	let ctrl = ctrl.clone();
-	view()
-		.flex_row()
-		.items_center()
-		.gap_2()
-		.pt_1()
+/// The manual context compression button shown in the context footer (also
+/// available as `/compact` when context display is disabled).
+fn compact_context_button(ctrl: &Controller) -> impl IntoElement + use<> {
+	let label_ctrl = ctrl.clone();
+	let press_ctrl = ctrl.clone();
+	button()
+		.test_id("compact-context")
+		.px_2()
+		.py_1()
+		.rounded_md()
+		.border_1()
+		.border_color(move || theme().border)
+		.bg(move || theme().card)
+		.on_press(move || press_ctrl.compact_context())
 		.child(
-			text("上限")
-				.text_size(px(11.0))
-				.text_color(move || theme().muted_foreground),
-		)
-		.child(
-			input()
-				.test_id("context-limit-main-input")
-				.flex_1()
-				.min_w_0()
-				.placeholder("例: 128000")
-				.value({
-					let ctrl = ctrl.clone();
-					move || ctrl.context_limit_input.get()
+			view()
+				.flex_row()
+				.items_center()
+				.gap_2()
+				.text_color(move || {
+					if label_ctrl.compacting.get() {
+						theme().muted_foreground
+					} else {
+						theme().card_foreground
+					}
 				})
-				.on_change({
-					let ctrl = ctrl.clone();
-					move |value: &str| ctrl.edit_context_limit(value)
-				})
-				.on_blur({
-					let ctrl = ctrl.clone();
-					move || ctrl.commit_context_limit()
-				})
-				.on_submit({
-					let ctrl = ctrl.clone();
-					move |_: &str| ctrl.commit_context_limit()
-				}),
-		)
-		.child(
-			text("トークン")
-				.text_size(px(11.0))
-				.text_color(move || theme().muted_foreground),
+				.child(icon(Tabler::Fold).size(px(14.0)))
+				.child(
+					text(move || {
+						if label_ctrl.compacting.get() {
+							"圧縮中…".to_string()
+						} else {
+							"圧縮".to_string()
+						}
+					})
+					.text_size(px(12.0)),
+				),
 		)
 }

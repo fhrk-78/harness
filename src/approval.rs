@@ -1,9 +1,7 @@
 //! Risk judgement for the Auto approval policy using a configured mini
 //! model in Chat mode (no tools). Nothing here depends on NSH.
 
-use std::collections::BTreeMap;
-
-use crate::agent::complete_text;
+use crate::agent::{CompletionTarget, complete_text};
 use crate::workspace::{ChangeProposal, ProposalKind};
 
 /// Risk level reported by the judge model for a proposed action.
@@ -91,19 +89,12 @@ pub fn parse_risk(raw: &str) -> Option<RiskLevel> {
 	None
 }
 
-/// Calls `model` in Chat mode to judge `proposal`'s risk level.
+/// Calls the target model in Chat mode to judge `proposal`'s risk level.
 pub fn judge_action(
-	provider_key: &str,
-	model: &str,
-	api_keys: &BTreeMap<String, String>,
+	target: &CompletionTarget,
 	proposal: &ChangeProposal,
 ) -> Result<RiskLevel, String> {
-	let raw = complete_text(
-		provider_key,
-		model,
-		api_keys,
-		&judge_prompt(proposal),
-	)?;
+	let raw = complete_text(target, &judge_prompt(proposal))?;
 	parse_risk(&raw).ok_or_else(|| {
 		let snippet: String = raw.trim().chars().take(80).collect();
 		format!("リスクレベルを判定できません: {snippet}")
