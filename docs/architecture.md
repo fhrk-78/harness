@@ -9,11 +9,14 @@ src/
   ui/
     mod.rs              # shell（設定フルページ / ワークスペースレイアウトの切替、削除確認ダイアログ）と main_pane
     controller.rs       # Controller（シグナル状態、セッション/プロバイダ/ツール/承認フロー）
+    controller/helpers.rs # Controller の純粋関数（スラッシュコマンド候補、メンション候補、通知プレビュー、コンテキスト上限解決、コマンド結果整形、MCP フォーム変換）
     sidebar.rs          # サイドバー（ワークスペース入力、セッション一覧、エラー表示、下部に固定した設定ボタン）
     settings_dialog.rs  # 設定フルページ（全般・プロバイダー・MCP・システムプロンプト・スキル・情報タブ、nsh_base の Tabs、スクロール内容）
     providers_panel.rs  # 設定「プロバイダー」タブ（genai と独自プロバイダーの内側タブ、genai 一覧、独自プロバイダーのテンプレート・追加フォーム・一覧・モデル一覧）
     mcp_panel.rs        # 設定「MCP」タブ（MCP サーバー一覧・接続状態・ツール一覧、追加フォーム）
     chat.rs             # チャット欄（スレッド、メッセージ描画、コンポーザーとモデル選択・Action/Chat 切替、送信/停止の切替）
+    chat/composer.rs    # コンポーザー部品（メンション/スラッシュ候補パネル、ファイル添付、モード・承認ポリシー・モデル選択）
+    chat/export.rs      # 会話エクスポートのボタンとモーダル
     review.rs           # レビューペイン（DiffView / コマンド / MCP 提案、承認・拒否、`ask_user` の質問パネル、コンテキスト使用量フッター）
     widgets.rs          # 共通ヘルパー（icon_label, label, field_caption, tool_icon, truncate, modal_frame 等。modal_frame はセッション削除確認用）
   agent/
