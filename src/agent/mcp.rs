@@ -936,7 +936,14 @@ fn spawn_stdio_child(
 		for (key, value) in env {
 			cmd.env(key, value);
 		}
-		match TokioChildProcess::new(CommandWrap::from(cmd)) {
+		let mut wrapped = CommandWrap::from(cmd);
+		// `TokioChildProcess` wraps the command in a Windows job object; use
+		// process-wrap's creation-flags shim so `CREATE_NO_WINDOW` survives
+		// the job-object setup and npx's cmd.exe console stays hidden.
+		wrapped.wrap(rmcp::transport::child_process::process_wrap::tokio::CreationFlags(
+			crate::shell::CREATE_NO_WINDOW,
+		));
+		match TokioChildProcess::new(wrapped) {
 			Ok(child) => return Ok(child),
 			Err(error) => {
 				errors.push(format!("{}: {error}", invocation.shell.executable()));
