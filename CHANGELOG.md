@@ -1,5 +1,6 @@
 # 26.beta-2
 
+- Fix: リリースワークフローでタグと `Cargo.toml` / `nsh.json` のバージョン一致を検証し、固定的な `nshms` パスを探索するように。ドキュメントの NSH バージョンを実際の 0.10.1 に揃えた
 - Enhance: `develop` / `main` への push と pull_request で `nsh check` と `nsh test` を実行する CI ワークフロー（`.github/workflows/ci.yml`）を追加
 - Refactor: `Controller` の純粋ヘルパーを `src/ui/controller/helpers.rs` に、チャットのコンポーザー部品とエクスポートモーダルを `src/ui/chat/composer.rs` / `src/ui/chat/export.rs` に分割
 - Fix: 独自プロバイダーのベース URL を URL パーサーで検証し、不正な URL・クエリ/フラグメント・埋め込み認証情報を拒否するように。`/models` 取得は共有 HTTP クライアントにしてレスポンス本文を 8 MiB 上限に制限

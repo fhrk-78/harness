@@ -45,7 +45,7 @@
 ## 必要なもの
 
 - Windows
-- [nsh](https://nsh.dev) 0.10.0（`nsh --version` で確認）
+- [nsh](https://nsh.dev) 0.10.1（`nsh --version` で確認）
 - Rust ツールチェーン（`nsh` / `cargo` がビルドに使う）
 - 利用するプロバイダーの API キー（環境変数、または設定の「プロバイダー」タブでの上書き）
 
@@ -118,6 +118,8 @@ genai ベースのプロバイダー管理・モデル切替・独自プロバ�
 ## リリース
 
 `*.alpha-*` / `*.beta-*` / `*.release-*`（例: `26.beta-2`）のタグを push すると、`.github/workflows/release.yml` が windows-latest と ubuntu-latest でパッケージをビルドし、GitHub Release を作成して以下の 4 ファイルを添付する。`alpha` / `beta` は prerelease として作成される。
+
+最初にタグのバージョン（`<year>.<alpha|beta|release>-<n>`）が `Cargo.toml` と `nsh.json` の `version` に一致するか検証する（例: `26.beta-2` は `26.1.1` が必須）。一致しない場合はビルドせず失敗する。
 
 - Windows GUI: `fhrk78-harness-setup.exe`
 - Windows TUI: `fhrk78-harness-tui-windows.zip`

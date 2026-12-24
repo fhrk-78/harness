@@ -11,7 +11,41 @@ permissions:
   contents: write
 
 jobs:
+  check-version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Verify tag matches Cargo.toml and nsh.json
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          if ! [[ "$tag" =~ ^([0-9]+)\.(alpha|beta|release)-([0-9]+)$ ]]; then
+            echo "::error::Invalid release tag: $tag"
+            exit 1
+          fi
+          year="${BASH_REMATCH[1]}"
+          channel="${BASH_REMATCH[2]}"
+          number="${BASH_REMATCH[3]}"
+          if [ "$number" -lt 1 ]; then
+            echo "::error::Release number must be at least 1: $tag"
+            exit 1
+          fi
+          case "$channel" in
+            alpha) major=0 ;;
+            beta) major=1 ;;
+            release) major=2 ;;
+          esac
+          expected="$year.$major.$((number - 1))"
+          cargo_version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)
+          nsh_version=$(python3 -c 'import json; print(json.load(open("nsh.json"))["version"])')
+          if [ "$cargo_version" != "$expected" ] || [ "$nsh_version" != "$expected" ]; then
+            echo "::error::$tag expects version $expected, but Cargo.toml has $cargo_version and nsh.json has $nsh_version"
+            exit 1
+          fi
+
   build-windows:
+    needs: check-version
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -42,9 +76,19 @@ jobs:
           # nsh-icon / nsh-icon-tabler declare `nsh-core >= 0.7`; a fresh TUI
           # workspace can resolve 0.11.0 unless their version is pinned.
           foreach ($crate in @("nsh-icon", "nsh-icon-tabler")) {
-            $path = Join-Path $env:USERPROFILE ".nsh\nshms\$crate\0.2.5\Cargo.toml"
-            (Get-Content $path -Raw) -replace 'version = ">=0\.7"', 'version = "=0.10.1"' |
-              Set-Content -Path $path -NoNewline
+            $crate_dir = Join-Path $env:USERPROFILE ".nsh\nshms\$crate"
+            $manifests = @(
+              Get-ChildItem -Path $crate_dir -Directory -ErrorAction SilentlyContinue |
+                ForEach-Object { Join-Path $_.FullName "Cargo.toml" } |
+                Where-Object { Test-Path $_ }
+            )
+            if ($manifests.Count -eq 0) {
+              throw "nshm manifest not found for $crate under $crate_dir"
+            }
+            foreach ($path in $manifests) {
+              (Get-Content $path -Raw) -replace 'version = ">=\s*0\.7"', 'version = "=0.10.1"' |
+                Set-Content -Path $path -NoNewline
+            }
           }
 
       - name: Package Windows TUI
@@ -69,6 +113,7 @@ jobs:
           if-no-files-found: error
 
   build-linux:
+    needs: check-version
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -97,7 +142,16 @@ jobs:
           # nsh-icon / nsh-icon-tabler declare `nsh-core >= 0.7`; a fresh TUI
           # workspace can resolve 0.11.0 unless their version is pinned.
           for crate in nsh-icon nsh-icon-tabler; do
-            sed -i 's/version = ">=0\.7"/version = "=0.10.1"/g' "$HOME/.nsh/nshms/$crate/0.2.5/Cargo.toml"
+            found=0
+            for manifest in "$HOME/.nsh/nshms/$crate"/*/Cargo.toml; do
+              [ -f "$manifest" ] || continue
+              sed -i -E 's/version = ">=\s*0\.7"/version = "=0.10.1"/g' "$manifest"
+              found=1
+            done
+            if [ "$found" -ne 1 ]; then
+              echo "::error::nshm manifest not found for $crate"
+              exit 1
+            fi
           done
 
       - name: Package Linux TUI
