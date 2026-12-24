@@ -15,19 +15,36 @@ pub const AUTO_COMPACT_PERCENT: u32 = 80;
 const MESSAGE_OVERHEAD_TOKENS: usize = 4;
 const TOOL_CALL_OVERHEAD_TOKENS: usize = 8;
 
-/// Rough token estimate: ASCII at about 4 characters per token, non-ASCII
-/// (Japanese, emoji, etc.) at about 1 character per token.
+/// Rough token estimate for a best-effort context budget. Non-ASCII characters
+/// (Japanese, emoji, etc.) count as about one token each; ASCII word characters
+/// are grouped in runs of about four, while punctuation and line breaks count
+/// as tokens because code and structured text split around them.
 pub fn estimate_tokens(text: &str) -> usize {
-	let mut ascii = 0usize;
-	let mut other = 0usize;
+	let mut tokens = 0usize;
+	let mut word_chars = 0usize;
+	let flush_word = |word_chars: &mut usize, tokens: &mut usize| {
+		if *word_chars > 0 {
+			*tokens += (*word_chars).div_ceil(4);
+			*word_chars = 0;
+		}
+	};
 	for ch in text.chars() {
-		if ch.is_ascii() {
-			ascii += 1;
+		if !ch.is_ascii() {
+			flush_word(&mut word_chars, &mut tokens);
+			tokens += 1;
+		} else if ch.is_ascii_alphanumeric() || ch == '_' {
+			word_chars += 1;
 		} else {
-			other += 1;
+			flush_word(&mut word_chars, &mut tokens);
+			if ch == '\n' || ch == '\t' {
+				tokens += 1;
+			} else if !ch.is_ascii_whitespace() {
+				tokens += 1;
+			}
 		}
 	}
-	ascii.div_ceil(4) + other
+	flush_word(&mut word_chars, &mut tokens);
+	tokens
 }
 
 /// Estimated tokens of the conversation messages, including tool calls and
@@ -150,6 +167,11 @@ mod tests {
 		assert_eq!(estimate_tokens("abcde"), 2);
 		assert_eq!(estimate_tokens("あいう"), 3);
 		assert_eq!(estimate_tokens("あa"), 2);
+		// Punctuation and line breaks cost tokens like code tokenizers.
+		assert_eq!(estimate_tokens("fn main() {}"), 6);
+		assert_eq!(estimate_tokens("a\nb"), 3);
+		assert_eq!(estimate_tokens("a, b"), 3);
+		assert_eq!(estimate_tokens("hello world"), 4);
 	}
 
 	#[test]

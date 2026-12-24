@@ -1,5 +1,6 @@
 # 26.beta-2
 
+- Enhance: コンテキスト使用量のトークン概算を、ASCII の単語文字の連続だけでなく句読点・改行・タブも個別に数える保守的なヒューリスティックに改善
 - Fix: リリースワークフローでタグと `Cargo.toml` / `nsh.json` のバージョン一致を検証し、固定的な `nshms` パスを探索するように。ドキュメントの NSH バージョンを実際の 0.10.1 に揃えた
 - Enhance: `develop` / `main` への push と pull_request で `nsh check` と `nsh test` を実行する CI ワークフロー（`.github/workflows/ci.yml`）を追加
 - Refactor: `Controller` の純粋ヘルパーを `src/ui/controller/helpers.rs` に、チャットのコンポーザー部品とエクスポートモーダルを `src/ui/chat/composer.rs` / `src/ui/chat/export.rs` に分割
