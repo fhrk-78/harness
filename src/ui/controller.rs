@@ -481,6 +481,9 @@ pub(crate) struct Controller {
 	/// Generation of the latest `/models` request per genai adapter key, for
 	/// the same stale-response protection.
 	provider_fetch_seqs: Rc<RefCell<BTreeMap<String, u64>>>,
+	/// API key inputs whose contents are currently revealed (`provider:<key>`,
+	/// `custom:<index>`, `custom:new`). Masked by default.
+	pub(super) revealed_api_keys: Signal<BTreeSet<String>>,
 	/// Where the session and providers are kept (`None` in headless tests).
 	data_dir: Option<PathBuf>,
 }
@@ -612,6 +615,7 @@ impl Controller {
 			custom_provider_seq: Rc::new(Cell::new(custom_provider_seq)),
 			custom_provider_fetch_seqs: Rc::new(RefCell::new(BTreeMap::new())),
 			provider_fetch_seqs: Rc::new(RefCell::new(BTreeMap::new())),
+			revealed_api_keys: signal(BTreeSet::new()),
 			data_dir: data_dir.clone(),
 		};
 		set_color_scheme(theme_appearance(theme_mode));
@@ -2493,6 +2497,20 @@ impl Controller {
 		self.sync_mcp_servers();
 	}
 
+	/// Whether the API key input identified by `id` is currently revealed.
+	pub(super) fn api_key_revealed(&self, id: &str) -> bool {
+		self.revealed_api_keys.get().contains(id)
+	}
+
+	/// Toggles mask/reveal for the API key input identified by `id`.
+	pub(super) fn toggle_api_key_visibility(&self, id: &str) {
+		self.revealed_api_keys.update(|visible| {
+			if !visible.remove(id) {
+				visible.insert(id.to_string());
+			}
+		});
+	}
+
 	/// Opens the settings dialog on its first tab (全般).
 	pub(super) fn open_settings(&self) {
 		batch(|| {
@@ -2501,6 +2519,7 @@ impl Controller {
 			self.provider_tab.set(ProviderTab::Genai);
 			self.provider_search.set(String::new());
 			self.custom_provider_models_expanded.set(BTreeSet::new());
+			self.revealed_api_keys.set(BTreeSet::new());
 			self.mcp_search.set(String::new());
 			self.mcp_templates_expanded.set(BTreeSet::new());
 			self.reset_mcp_draft_fields();
@@ -2513,6 +2532,7 @@ impl Controller {
 	pub(super) fn close_settings(&self) {
 		batch(|| {
 			self.show_settings.set(false);
+			self.revealed_api_keys.set(BTreeSet::new());
 			self.edit_mcp_target.set(None);
 			self.edit_mcp_error.set(None);
 			self.error.set(None);

@@ -8,7 +8,7 @@ use nsh_base::{
 };
 use nsh_core::geometry::Axis;
 use nsh_core::prelude::*;
-use nsh_icon_tabler::{Icon, Tabler, icon};
+use nsh_icon_tabler::{Icon, Tabler, icon, labeled_icon};
 
 use crate::agent::genai_provider;
 use crate::custom_provider;
@@ -197,13 +197,29 @@ fn custom_providers_section(ctrl: &Controller) -> AnyElement {
 				)
 				.child(field_caption("API キー（任意）"))
 				.child(
-					input()
-						.test_id("custom-provider-key-input")
-						.w_full()
-						.placeholder("例: sk-...（不要なら空）")
-						.value(move || key_value.new_custom_provider_key.get())
-						.on_change(move |value: &str| key_change.set_custom_provider_key(value))
-						.on_submit(move |_: &str| add_submit_ctrl.add_custom_provider()),
+					view()
+						.flex_row()
+						.items_center()
+						.gap_2()
+						.child(
+							input()
+								.test_id("custom-provider-key-input")
+								.flex_1()
+								.min_w_0()
+								.masked({
+									let masked_ctrl = ctrl.clone();
+									move || !masked_ctrl.api_key_revealed("custom:new")
+								})
+								.placeholder("例: sk-...（不要なら空）")
+								.value(move || key_value.new_custom_provider_key.get())
+								.on_change(move |value: &str| key_change.set_custom_provider_key(value))
+								.on_submit(move |_: &str| add_submit_ctrl.add_custom_provider()),
+						)
+						.child(api_key_visibility_button(
+							ctrl,
+							"custom:new".to_string(),
+							"toggle-custom-provider-key-visible-draft".to_string(),
+						)),
 				)
 				.child(dynamic(move || match error_ctrl.custom_provider_error.get() {
 					Some(error) => text(format!("エラー: {error}"))
@@ -490,18 +506,35 @@ fn custom_provider_card(
 				)),
 		)
 		.child(
-			input()
-				.test_id(&format!("custom-provider-key-input-{index}"))
-				.w_full()
-				.placeholder("API キー（ローカルなら不要）")
-				.value(move || key_value_ctrl.custom_provider_key_draft(&key_value_id))
-				.on_change(move |value: &str| {
-					key_change_ctrl.set_custom_provider_key_draft(&key_change_id, value)
-				})
-				.on_blur(move || key_blur_ctrl.commit_custom_provider_api_key(&key_blur_id))
-				.on_submit(move |_: &str| {
-					key_submit_ctrl.commit_custom_provider_api_key(&key_submit_id)
-				}),
+			view()
+				.flex_row()
+				.items_center()
+				.gap_2()
+				.child(
+					input()
+						.test_id(&format!("custom-provider-key-input-{index}"))
+						.flex_1()
+						.min_w_0()
+						.masked({
+							let masked_ctrl = ctrl.clone();
+							let reveal_key = format!("custom:{index}");
+							move || !masked_ctrl.api_key_revealed(&reveal_key)
+						})
+						.placeholder("API キー（ローカルなら不要）")
+						.value(move || key_value_ctrl.custom_provider_key_draft(&key_value_id))
+						.on_change(move |value: &str| {
+							key_change_ctrl.set_custom_provider_key_draft(&key_change_id, value)
+						})
+						.on_blur(move || key_blur_ctrl.commit_custom_provider_api_key(&key_blur_id))
+						.on_submit(move |_: &str| {
+							key_submit_ctrl.commit_custom_provider_api_key(&key_submit_id)
+						}),
+				)
+				.child(api_key_visibility_button(
+					ctrl,
+					format!("custom:{index}"),
+					format!("toggle-custom-provider-key-visible-{index}"),
+				)),
 		)
 		.child(
 			view()
@@ -830,6 +863,35 @@ fn provider_matches(kind: AdapterKind, query: &str) -> bool {
 			.is_some_and(|env| env.to_lowercase().contains(query))
 }
 
+/// Eye button that toggles whether the API key input `key` is masked.
+fn api_key_visibility_button(
+	ctrl: &Controller,
+	key: String,
+	test_id: String,
+) -> impl IntoElement + use<> {
+	let press_ctrl = ctrl.clone();
+	let press_key = key.clone();
+	let view_ctrl = ctrl.clone();
+	button()
+		.test_id(&test_id)
+		.px_2()
+		.py_2()
+		.rounded_md()
+		.border_1()
+		.border_color(move || theme().border)
+		.bg(move || theme().card)
+		.on_press(move || press_ctrl.toggle_api_key_visibility(&press_key))
+		.child(dynamic(move || {
+			let visible = view_ctrl.api_key_revealed(&key);
+			labeled_icon(
+				if visible { Tabler::EyeOff } else { Tabler::Eye },
+				if visible { "APIキーを隠す" } else { "APIキーを表示" },
+			)
+			.size(px(16.0))
+			.text_color(move || theme().muted_foreground)
+		}))
+}
+
 fn provider_card(ctrl: &Controller, kind: AdapterKind) -> AnyElement {
 	let key = kind.as_lower_str().to_string();
 	let label_text = kind.as_str().to_string();
@@ -951,16 +1013,33 @@ fn provider_card(ctrl: &Controller, kind: AdapterKind) -> AnyElement {
 				})),
 		)
 		.child(
-			input()
-				.test_id(&key_input_id)
-				.w_full()
-				.placeholder(placeholder)
-				.value(move || value_ctrl.provider_api_key(kind))
-				.on_change(move |value: &str| {
-					change_ctrl.set_provider_api_key(kind, value.to_string())
-				})
-				.on_blur(move || blur_ctrl.refresh_provider_models(kind))
-				.on_submit(move |_: &str| submit_ctrl.refresh_provider_models(kind)),
+			view()
+				.flex_row()
+				.items_center()
+				.gap_2()
+				.child(
+					input()
+						.test_id(&key_input_id)
+						.flex_1()
+						.min_w_0()
+						.masked({
+							let masked_ctrl = ctrl.clone();
+							let reveal_key = format!("provider:{key}");
+							move || !masked_ctrl.api_key_revealed(&reveal_key)
+						})
+						.placeholder(placeholder)
+						.value(move || value_ctrl.provider_api_key(kind))
+						.on_change(move |value: &str| {
+							change_ctrl.set_provider_api_key(kind, value.to_string())
+						})
+						.on_blur(move || blur_ctrl.refresh_provider_models(kind))
+						.on_submit(move |_: &str| submit_ctrl.refresh_provider_models(kind)),
+				)
+				.child(api_key_visibility_button(
+					ctrl,
+					format!("provider:{key}"),
+					format!("toggle-provider-key-visible-{key}"),
+				)),
 		)
 		.child(dynamic(move || {
 			let state = status_ctrl.provider_model_state(kind);

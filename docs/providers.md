@@ -18,7 +18,7 @@
 - 各カードの内容:
   - プロバイダーボタン `provider-{key}`: アイコンとラベル（`AdapterKind::as_str()`）、環境変数名のヒント（例: `環境変数: OPENAI_API_KEY`、キー不要のアダプタは `APIキー不要（ローカル）`）。押すとそのプロバイダーを選択する
   - オン/オフボタン `toggle-provider-{key}`（`Check`/`X` と「オン」「オフ」）
-  - API キー入力欄 `provider-key-input-{key}`（placeholder は環境変数名の案内）。入力した値は API キーの上書きとして保存する
+  - API キー入力欄 `provider-key-input-{key}`（`masked` で既定は伏字。右の目アイコンボタン `toggle-provider-key-visible-{key}` で表示/非表示を切り替え、値は変化しない。placeholder は環境変数名の案内）。入力した値は API キーの上書きとして保存する
   - モデル取得状態の表示（読み込み中は「モデルを読み込み中…」、失敗時は「モデルを取得できません: ...」）
   - 選択中のプロバイダーのカードだけ、モデルドロップダウンを表示する:
     - 見出し `モデル（{AdapterKind::as_str()}）`
@@ -103,7 +103,7 @@
   - クラウド: OpenAI (`https://api.openai.com/v1`), DeepSeek (`https://api.deepseek.com`), xAI (`https://api.x.ai/v1`), Groq (`https://api.groq.com/openai/v1`), Qwen (`https://dashscope-intl.aliyuncs.com/compatible-mode/v1`)
   - ゲートウェイ: OpenCode (`https://opencode.ai/inference/openai/v1`), OpenCode Go (`https://opencode.ai/inference/go/v1`), OpenRouter (`https://openrouter.ai/api/v1`), Vercel AI Gateway (`https://ai-gateway.vercel.sh/v1`), Inworld AI (`https://api.inworld.ai/v1`)
   - ローカル: Ollama (`http://localhost:11434/v1`), Niko1221/Strata (`http://127.0.0.1:47831/v1`)
-- 既存カードの API キーは入力中は `Controller::custom_provider_key_drafts` に保持し、フォーカスアウト・Enter・再取得・オン/オフ時にプロバイダ設定へ反映して保存する（入力のたびにカード一覧を再構築してフォーカスを失わないため）
+- 追加フォームの API キー `custom-provider-key-input`（伏字・右の目アイコン `toggle-custom-provider-key-visible-draft` で表示切替）と、登録済みカードの `custom-provider-key-input-{index}`（伏字・`toggle-custom-provider-key-visible-{index}`）は入力中は `Controller::custom_provider_key_drafts` に保持し、フォーカスアウト・Enter・再取得・オン/オフ時にプロバイダ設定へ反映して保存する（入力のたびにカード一覧を再構築してフォーカスを失わないため）。表示切替状態は `Controller::revealed_api_keys` に持ち、設定を開き直すと隠す
 - オンにしたとき、API キーを変更したとき、再取得ボタン、起動時に有効なプロバイダは `/models` を取得する。同一プロバイダーの取得要求は世代番号（`custom_provider_fetch_seqs`）で管理し、古い応答が新しい成功結果やエラーを上書きしないようにする。失敗時は既存のキャッシュを消さず、一時エラー（`custom_provider_errors`）をカードと選択中モデル一覧に表示する。読み込み中でモデル未取得のときも「モデルがありません」ではなく「モデルを読み込み中…」を表示する
 - 追加した独自プロバイダは genai プロバイダと同じく、チャットのモデル選択・設定「全般」のタイトル生成/承認判定ミニモデル・送信・補助モデルにプロバイダ名のグループで表示される
 

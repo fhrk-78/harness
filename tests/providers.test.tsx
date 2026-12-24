@@ -11,13 +11,19 @@ test("manages genai providers and switches models", async () => {
   await app.waitFor("id:provider-openai");
   await app.waitFor("id:provider-key-input-openai");
   await app.waitFor("id:toggle-provider-openai");
+  expect(app.shows("id:toggle-provider-key-visible-openai")).toBe(true);
 
   // All providers start off in headless tests; no model dropdown is shown yet.
   expect(app.shows("id:provider-model-select")).toBe(false);
   expect(app.shows("id:provider-model-trigger")).toBe(false);
 
-  // API key overrides accept the full value (the field is not remounted).
+  // API key overrides accept the full value (the field is not remounted) and
+  // the visibility toggle does not change or clear the value.
   await app.type("id:provider-key-input-openai", "sk-test");
+  expect(app.value("id:provider-key-input-openai")).toBe("sk-test");
+  await app.press("id:toggle-provider-key-visible-openai");
+  expect(app.value("id:provider-key-input-openai")).toBe("sk-test");
+  await app.press("id:toggle-provider-key-visible-openai");
   expect(app.value("id:provider-key-input-openai")).toBe("sk-test");
 
   // An API key override auto-enables the provider; selecting it shows the
@@ -66,6 +72,7 @@ test("manages custom providers and retains model pricing and context", async () 
   await app.press("id:provider-tab-custom");
   await app.waitFor("id:custom-provider-name-input");
   expect(app.shows("id:provider-openai")).toBe(false);
+  expect(app.shows("id:toggle-custom-provider-key-visible-draft")).toBe(true);
 
   // Validation errors appear in the add form and clear on edit.
   await app.press("id:add-custom-provider");
@@ -86,6 +93,7 @@ test("manages custom providers and retains model pricing and context", async () 
   await app.type("id:custom-provider-key-input", "sk-custom");
   await app.press("id:add-custom-provider");
   await app.waitFor("id:custom-provider-0");
+  expect(app.shows("id:toggle-custom-provider-key-visible-0")).toBe(true);
   expect(app.value("id:custom-provider-name-input")).toBe("");
   expect(app.value("id:custom-provider-url-input")).toBe("");
   expect(app.value("id:custom-provider-key-input")).toBe("");
