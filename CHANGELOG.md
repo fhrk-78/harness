@@ -1,5 +1,6 @@
 # 26.beta-2
 
+- Enhance: `develop` / `main` への push と pull_request で `nsh check` と `nsh test` を実行する CI ワークフロー（`.github/workflows/ci.yml`）を追加
 - Refactor: `Controller` の純粋ヘルパーを `src/ui/controller/helpers.rs` に、チャットのコンポーザー部品とエクスポートモーダルを `src/ui/chat/composer.rs` / `src/ui/chat/export.rs` に分割
 - Fix: 独自プロバイダーのベース URL を URL パーサーで検証し、不正な URL・クエリ/フラグメント・埋め込み認証情報を拒否するように。`/models` 取得は共有 HTTP クライアントにしてレスポンス本文を 8 MiB 上限に制限
 - Enhance: プロバイダー設定の API キー入力欄（genai・独自プロバイダー）を伏字表示にし、目アイコンボタンで表示/非表示を切り替えられるように（設定を開き直すと伏字に戻る）

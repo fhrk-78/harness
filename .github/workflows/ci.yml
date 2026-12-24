@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - develop
+      - main
+  pull_request:
+
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: native-shell/setup-nsh@v1
+        with:
+          version: v0.10.1
+
+      - name: Check Rust and TypeScript
+        run: nsh check
+
+      - name: Run unit and headless E2E tests
+        run: nsh test

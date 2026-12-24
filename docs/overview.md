@@ -124,7 +124,9 @@ genai ベースのプロバイダー管理・モデル切替・独自プロバ�
 - Linux GUI: `fhrk78-harness-linux.tar.gz`
 - Linux TUI: `fhrk78-harness-tui-linux.tar.gz`
 
-`nsh` は `native-shell/setup-nsh@v1` で `v0.10.1` に固定し、Windows は Inno Setup を使ってセットアップ exe を作る（未導入なら winget でインストール）。`nsh package --target tui` の前に、バンドルされる `nsh-icon` / `nsh-icon-tabler` の `nsh-core >= 0.7` 依存が新しい `nsh-core` を解決しないよう `=0.10.1` に固定する。
+`nsh` は `native-shell/setup-nsh@v1` で `v0.10.1` に固定し、Windows は Inno Setup を使ってセットアップ exe を作る（未導入なら winget でインストール）。`nsh package --target tui` の前に、バンドルされる `nsh-icon` / `nsh-icon-tabler` の `nsh-core >= 0.7` 依存が新しい `nsh-core` を解決しないよう `=0.10.1` に固定する（`nshms` 配下の各バージョンフォルダを探索して置換する）。
+
+`develop` / `main` への push と pull_request では `.github/workflows/ci.yml` が `windows-latest` で `nsh check` と `nsh test` を実行する。
 
 ## NSH の参考情報
 
