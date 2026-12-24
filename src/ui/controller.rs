@@ -463,6 +463,8 @@ pub(crate) struct Controller {
 	/// newer notice.
 	copy_notice_generation: Rc<Cell<u64>>,
 	cancel: Rc<RefCell<Option<Arc<AtomicBool>>>>,
+	/// Cancellation flag for the currently running approved command, if any.
+	command_cancel: Rc<RefCell<Option<Arc<AtomicBool>>>>,
 	/// The App component's owner: tasks spawned under it survive the
 	/// re-rendering of dynamic regions (such as the review pane's buttons).
 	owner: Owner,
@@ -600,6 +602,7 @@ impl Controller {
 			generation: Rc::new(Cell::new(0)),
 			copy_notice_generation: Rc::new(Cell::new(0)),
 			cancel: Rc::new(RefCell::new(None)),
+			command_cancel: Rc::new(RefCell::new(None)),
 			owner: Owner::current(),
 			mcp,
 			subagent_manager,
@@ -3257,6 +3260,9 @@ impl Controller {
 	/// applied, and their tool calls are answered so the conversation stays
 	/// valid for the next message.
 	pub(super) fn stop(&self) {
+		if let Some(flag) = self.command_cancel.borrow().as_ref() {
+			flag.store(true, Ordering::SeqCst);
+		}
 		self.cancel_active();
 		let proposals = self.proposals.get_untracked();
 		let pending: Vec<ChangeProposal> = proposals
@@ -3928,9 +3934,16 @@ impl Controller {
 				self.save_session();
 				let session_id = self.active_session.get_untracked();
 				let call_id = proposal.call_id;
+				let cancel = Arc::new(AtomicBool::new(false));
+				*self.command_cancel.borrow_mut() = Some(cancel.clone());
+				let thread_cancel = cancel.clone();
 				let (tx, rx) = tokio::sync::oneshot::channel();
 				std::thread::spawn(move || {
-					let result = workspace.run_command(&command, Duration::from_secs(120));
+					let result = workspace.run_command_with_cancel(
+						&command,
+						Duration::from_secs(120),
+						Some(&thread_cancel),
+					);
 					let _ = tx.send(result);
 				});
 				let ctrl = self.clone();
@@ -3940,6 +3953,16 @@ impl Controller {
 						let result = rx
 							.await
 							.unwrap_or_else(|_| Err("コマンドの結果を受け取れませんでした".into()));
+						if ctrl
+							.command_cancel
+							.borrow()
+							.as_ref()
+							.is_some_and(|flag| Arc::ptr_eq(flag, &cancel))
+						{
+							ctrl.command_cancel.borrow_mut().take();
+						}
+						let cancelled =
+							matches!(&result, Ok(output) if output.cancelled);
 						let (status, content) = match result {
 							Ok(output) => command_result(&output),
 							Err(error) => (
@@ -3955,7 +3978,11 @@ impl Controller {
 								ctrl.conversation.update(|messages| {
 									messages.push(ProviderMessage::Tool { call_id, content });
 								});
-								ctrl.maybe_continue_turn();
+								if cancelled {
+									ctrl.busy.set(false);
+								} else {
+									ctrl.maybe_continue_turn();
+								}
 							});
 							ctrl.save_session();
 						} else if let Some(session_id) = &session_id {
@@ -4196,6 +4223,18 @@ fn command_result(output: &CommandOutput) -> (ProposalStatus, String) {
 		detail.push_str("stderr:\n");
 		detail.push_str(&truncate(&output.stderr, 8_000));
 		detail.push('\n');
+	}
+	if output.cancelled {
+		let reason = "キャンセルされました".to_string();
+		let content = if detail.trim().is_empty() {
+			"Cancelled by the user. The command was stopped.".to_string()
+		} else {
+			format!(
+				"Cancelled by the user. The command was stopped.\n{}",
+				detail.trim()
+			)
+		};
+		return (ProposalStatus::Failed(reason), content);
 	}
 	if output.timed_out {
 		let reason = "タイムアウト (120秒)".to_string();

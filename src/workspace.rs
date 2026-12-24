@@ -3,8 +3,9 @@
 
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
-#[cfg(not(target_os = "windows"))]
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use regex::Regex;
@@ -16,6 +17,8 @@ const SEARCH_MATCH_LIMIT: usize = 200;
 const SEARCH_FILE_BYTES_LIMIT: u64 = 1_048_576;
 /// At most this many files are visited by [`Workspace::search`].
 const SEARCH_FILE_LIMIT: usize = 2_000;
+/// At most this many bytes of command stdout/stderr are kept in memory.
+const MAX_COMMAND_OUTPUT_BYTES: usize = 64 * 1024;
 
 /// One matching line returned by [`Workspace::search`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,6 +109,8 @@ pub struct CommandOutput {
 	pub success: bool,
 	/// Whether it was killed after the timeout.
 	pub timed_out: bool,
+	/// Whether it was stopped because the user cancelled it.
+	pub cancelled: bool,
 	/// What it wrote to standard output.
 	pub stdout: String,
 	/// What it wrote to standard error.
@@ -236,7 +241,19 @@ impl Workspace {
 	}
 
 	/// Runs `command` in the workspace root, killing it after `timeout`.
+	#[allow(dead_code)]
 	pub fn run_command(&self, command: &str, timeout: Duration) -> Result<CommandOutput, String> {
+		self.run_command_with_cancel(command, timeout, None)
+	}
+
+	/// Like [`run_command`], also stopping the command's process tree when
+	/// `cancel` becomes true.
+	pub fn run_command_with_cancel(
+		&self,
+		command: &str,
+		timeout: Duration,
+		cancel: Option<&AtomicBool>,
+	) -> Result<CommandOutput, String> {
 		let command = command.trim();
 		if command.is_empty() {
 			return Err("コマンドが空です".into());
@@ -244,44 +261,42 @@ impl Workspace {
 		#[cfg(target_os = "windows")]
 		let mut child = crate::shell::spawn_command_line(command, &self.root)?;
 		#[cfg(not(target_os = "windows"))]
-		let mut child = std::process::Command::new("sh")
-			.arg("-c")
-			.arg(command)
-			.current_dir(&self.root)
-			.stdin(Stdio::null())
-			.stdout(Stdio::piped())
-			.stderr(Stdio::piped())
-			.spawn()
-			.map_err(|error| format!("コマンドを開始できません: {error}"))?;
+		let mut child = {
+			let mut cmd = std::process::Command::new("sh");
+			cmd.arg("-c")
+				.arg(command)
+				.current_dir(&self.root)
+				.stdin(Stdio::null())
+				.stdout(Stdio::piped())
+				.stderr(Stdio::piped());
+			#[cfg(unix)]
+			{
+				use std::os::unix::process::CommandExt;
+				cmd.process_group(0);
+			}
+			cmd.spawn()
+				.map_err(|error| format!("コマンドを開始できません: {error}"))?
+		};
 
 		let stdout_pipe = child.stdout.take();
 		let stderr_pipe = child.stderr.take();
-		let read = |pipe: Option<std::process::ChildStdout>| -> String {
-			let mut bytes = Vec::new();
-			if let Some(mut pipe) = pipe {
-				let _ = pipe.read_to_end(&mut bytes);
-			}
-			String::from_utf8_lossy(&bytes).into_owned()
-		};
-		let read_err = |pipe: Option<std::process::ChildStderr>| -> String {
-			let mut bytes = Vec::new();
-			if let Some(mut pipe) = pipe {
-				let _ = pipe.read_to_end(&mut bytes);
-			}
-			String::from_utf8_lossy(&bytes).into_owned()
-		};
-		let out_thread = std::thread::spawn(move || read(stdout_pipe));
-		let err_thread = std::thread::spawn(move || read_err(stderr_pipe));
+		let (stdout_buffer, stdout_done) = spawn_output_reader(stdout_pipe);
+		let (stderr_buffer, stderr_done) = spawn_output_reader(stderr_pipe);
 
 		let start = Instant::now();
 		let mut timed_out = false;
+		let mut cancelled = false;
 		let status = loop {
 			match child.try_wait() {
 				Ok(Some(status)) => break Some(status),
 				Ok(None) => {
+					if cancel.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
+						kill_process_tree(&mut child);
+						cancelled = true;
+						break None;
+					}
 					if start.elapsed() >= timeout {
-						let _ = child.kill();
-						let _ = child.wait();
+						kill_process_tree(&mut child);
 						timed_out = true;
 						break None;
 					}
@@ -290,12 +305,13 @@ impl Workspace {
 				Err(error) => return Err(format!("コマンドの完了を待てません: {error}")),
 			}
 		};
-		let stdout = out_thread.join().unwrap_or_default();
-		let stderr = err_thread.join().unwrap_or_default();
+		let stdout = collect_output(&stdout_buffer, stdout_done);
+		let stderr = collect_output(&stderr_buffer, stderr_done);
 		Ok(CommandOutput {
 			exit_code: status.and_then(|status| status.code()),
 			success: status.is_some_and(|status| status.success()),
 			timed_out,
+			cancelled,
 			stdout,
 			stderr,
 		})
@@ -513,6 +529,77 @@ impl Workspace {
 	}
 }
 
+/// Spawns a thread that drains `pipe`, keeping at most
+/// [`MAX_COMMAND_OUTPUT_BYTES`] in a shared buffer and signalling `done` at
+/// EOF. Keeping the buffer shared means a process tree that left the pipe
+/// open cannot block the command worker after a timeout.
+fn spawn_output_reader<R: Read + Send + 'static>(
+	pipe: Option<R>,
+) -> (Arc<Mutex<Vec<u8>>>, mpsc::Receiver<()>) {
+	let buffer = Arc::new(Mutex::new(Vec::new()));
+	let (tx, rx) = mpsc::channel();
+	if let Some(mut pipe) = pipe {
+		let target = Arc::clone(&buffer);
+		std::thread::spawn(move || {
+			let mut chunk = [0u8; 8192];
+			loop {
+				match pipe.read(&mut chunk) {
+					Ok(0) | Err(_) => break,
+					Ok(n) => {
+						let mut bytes = target.lock().unwrap_or_else(|e| e.into_inner());
+						let room = MAX_COMMAND_OUTPUT_BYTES.saturating_sub(bytes.len());
+						if room > 0 {
+							bytes.extend_from_slice(&chunk[..n.min(room)]);
+						}
+					}
+				}
+			}
+			let _ = tx.send(());
+		});
+	} else {
+		let _ = tx.send(());
+	}
+	(buffer, rx)
+}
+
+fn collect_output(buffer: &Arc<Mutex<Vec<u8>>>, done: mpsc::Receiver<()>) -> String {
+	let _ = done.recv_timeout(Duration::from_millis(500));
+	let bytes = buffer.lock().unwrap_or_else(|e| e.into_inner()).clone();
+	String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// Kills the command and any descendants it started.
+fn kill_process_tree(child: &mut std::process::Child) {
+	let pid = child.id();
+	#[cfg(target_os = "windows")]
+	{
+		let _ = std::process::Command::new("taskkill")
+			.args(["/PID", &pid.to_string(), "/T", "/F"])
+			.stdin(Stdio::null())
+			.stdout(Stdio::null())
+			.stderr(Stdio::null())
+			.status();
+		let _ = child.kill();
+		let _ = child.wait();
+	}
+	#[cfg(unix)]
+	{
+		let _ = std::process::Command::new("kill")
+			.args(["-KILL", &format!("-{pid}")])
+			.stdin(Stdio::null())
+			.stdout(Stdio::null())
+			.stderr(Stdio::null())
+			.status();
+		let _ = child.kill();
+		let _ = child.wait();
+	}
+	#[cfg(not(any(target_os = "windows", unix)))]
+	{
+		let _ = child.kill();
+		let _ = child.wait();
+	}
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -652,6 +739,39 @@ mod tests {
 			)
 			.unwrap();
 		assert!(output.timed_out, "{output:?}");
+		assert!(!output.success);
+	}
+
+	#[test]
+	fn command_output_reader_caps_captured_bytes() {
+		let input = vec![b'a'; MAX_COMMAND_OUTPUT_BYTES + 4096];
+		let (buffer, done) = spawn_output_reader(Some(std::io::Cursor::new(input)));
+		let output = collect_output(&buffer, done);
+		assert_eq!(output.len(), MAX_COMMAND_OUTPUT_BYTES);
+	}
+
+	#[test]
+	fn run_command_can_be_cancelled() {
+		let (workspace, _base) = temp_workspace("command-cancel");
+		#[cfg(target_os = "windows")]
+		let command = "ping -n 10 127.0.0.1";
+		#[cfg(not(target_os = "windows"))]
+		let command = "sleep 10";
+		let cancel = AtomicBool::new(false);
+		let output = std::thread::scope(|scope| {
+			let handle = scope.spawn(|| {
+				workspace.run_command_with_cancel(
+					command,
+					Duration::from_secs(10),
+					Some(&cancel),
+				)
+			});
+			std::thread::sleep(Duration::from_millis(100));
+			cancel.store(true, Ordering::SeqCst);
+			handle.join().unwrap()
+		})
+		.unwrap();
+		assert!(output.cancelled, "{output:?}");
 		assert!(!output.success);
 	}
 

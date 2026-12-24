@@ -17,7 +17,7 @@ cargo run          # Win32 バックエンドで直接起動
 ## 単体テスト（`cargo test`）
 
 - `shell.rs`（Windows）: `WindowsShell::ALL` の優先順 `pwsh.exe` → `powershell.exe` → `cmd.exe`、`command_line` が PowerShell では `-NoLogo -NoProfile -NonInteractive -Command`、cmd では `/D /S /C` + 生の `raw_arg` を組み立てること、MCP 用 `program` の PowerShell 単一引用符エスケープ（`& 'program' 'arg'`）と cmd 引用、`spawn_first_available` が最初のシェルの spawn 失敗だけをスキップして次のシェルで起動すること、実際の cmd 起動
-- `workspace.rs`: パス検証・適用・競合・拒否、`AGENTS.md` の読み込み、コマンド実行・終了コード・タイムアウト、Windows での PowerShell 構文実行（`Write-Output ('ps-' + (2 * 3))`）、`search` による正規表現検索（単一ファイル指定、フォルダ・ワークスペース全体の再帰検索、`include` フィルタ、除外フォルダ・バイナリ除外、無効な正規表現・存在しないパス・範囲外パスの拒否、200 件上限での打ち切り）
+- `workspace.rs`: パス検証・適用・競合・拒否、`AGENTS.md` の読み込み、コマンド実行・終了コード・タイムアウト・キャンセル・出力キャプチャの 64 KiB 上限、Windows での PowerShell 構文実行（`Write-Output ('ps-' + (2 * 3))`）、`search` による正規表現検索（単一ファイル指定、フォルダ・ワークスペース全体の再帰検索、`include` フィルタ、除外フォルダ・バイナリ除外、無効な正規表現・存在しないパス・範囲外パスの拒否、200 件上限での打ち切り）、`list` の symlink スキップ
 - `context.rs`: 文字数ベースのトークン概算（ASCII / 非 ASCII）、メッセージ・ツール呼び出し・要約メッセージのtoken計算、システムプロンプト + ツール定義の概算（Action / Chat モード別）、`system_tokens_with_tools` による追加 MCP ツール定義の加算（Action のみ・Chat では不変）、割合の切り上げ・クランプ、自動圧縮しきい値（80%）、カスタム上限での割合・しきい値、トークン数の短縮表示
 - `compact.rs`: 直近4メッセージを残す分割位置（ツール結果・ツール呼び出しの境界を避ける、会話が短いときは圧縮しない）、要約後の `Summary` + 直近メッセージ、トランスクリプトのロール表記と長文切り詰め（1メッセージ4,000文字・全体80,000文字）、genai 経由（テスト用クライアントでローカル OpenAI 互換サーバーに接続）で要約を取得するテスト
 - `skills.rs`: `~/.agents/skills` とワークスペースの `.agents/skills` からの探索、frontmatter 解析、無効スキルのスキップ、ワークスペース優先の上書き、カタログ生成、`without` によるオフのスキル除外（カタログと `read_skill` の両方）、`read_skill` の読み込みとフォルダ外参照の拒否、`doc_body` による frontmatter を除いた本文の取得
