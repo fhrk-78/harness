@@ -12,6 +12,16 @@ const FILE_NAME: &str = "settings.json";
 /// Version of the settings file schema written by this build.
 pub(crate) const SCHEMA_VERSION: u32 = 1;
 
+/// Default text size in points for the app's UI (`None` in the settings
+/// follows the system's text size, which is this at scale 1).
+pub const UI_DEFAULT_FONT_SIZE_PT: f32 = 14.0;
+/// Default text size in points for Markdown code and diff views.
+pub const CODE_DEFAULT_FONT_SIZE_PT: f32 = 13.0;
+/// Smallest custom text size accepted in `settings.json` and the settings UI.
+pub const MIN_FONT_SIZE_PT: f32 = 6.0;
+/// Largest custom text size accepted in `settings.json` and the settings UI.
+pub const MAX_FONT_SIZE_PT: f32 = 48.0;
+
 /// The provider/model pair for a configured helper model (title generation
 /// or approval risk judgement).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -190,6 +200,11 @@ impl McpServerConfig {
 	}
 }
 
+/// The code font size in effect: the configured size or the default 13pt.
+pub fn code_font_size(size: Option<f32>) -> f32 {
+	size.unwrap_or(CODE_DEFAULT_FONT_SIZE_PT)
+}
+
 /// Settings editable in the settings dialog.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -211,6 +226,18 @@ pub struct AppSettings {
 	pub send_key: SendKey,
 	/// System, light or dark appearance.
 	pub theme_mode: ThemeMode,
+	/// Custom font family stack (CSS `font-family` list) for the app's UI.
+	/// `None` (or blank) keeps the system font.
+	pub ui_font_family: Option<String>,
+	/// Custom base text size in points for the app's UI. `None` follows the
+	/// system's text size ([`UI_DEFAULT_FONT_SIZE_PT`] at scale 1).
+	pub ui_font_size: Option<f32>,
+	/// Custom font family stack for Markdown code and diff views. `None`
+	/// (or blank) keeps the default monospaced font.
+	pub code_font_family: Option<String>,
+	/// Custom text size in points for Markdown code and diff views. `None`
+	/// keeps [`CODE_DEFAULT_FONT_SIZE_PT`].
+	pub code_font_size: Option<f32>,
 	/// API key overrides per provider key (genai `AdapterKind` lowercase).
 	/// Missing or empty falls back to the adapter's environment variable.
 	pub provider_api_keys: BTreeMap<String, String>,
@@ -240,6 +267,10 @@ impl Default for AppSettings {
 			notify_response: false,
 			send_key: SendKey::Enter,
 			theme_mode: ThemeMode::System,
+			ui_font_family: None,
+			ui_font_size: None,
+			code_font_family: None,
+			code_font_size: None,
 			provider_api_keys: BTreeMap::new(),
 			provider_enabled: BTreeMap::new(),
 			disabled_skills: Vec::new(),
@@ -261,6 +292,17 @@ fn normalize(selection: Option<ModelChoice>) -> Option<ModelChoice> {
 			model: model.to_string(),
 		})
 	}
+}
+
+fn normalize_font_family(family: Option<&str>) -> Option<String> {
+	let family = family?.trim();
+	(!family.is_empty()).then(|| family.to_string())
+}
+
+fn normalize_font_size(size: Option<f32>) -> Option<f32> {
+	size.filter(|size| {
+		size.is_finite() && (MIN_FONT_SIZE_PT..=MAX_FONT_SIZE_PT).contains(size)
+	})
 }
 
 fn normalize_api_keys(keys: &BTreeMap<String, String>) -> BTreeMap<String, String> {
@@ -397,6 +439,10 @@ pub fn load(data_dir: &Path) -> AppSettings {
 	settings.schema_version = SCHEMA_VERSION;
 	settings.title_model = normalize(settings.title_model);
 	settings.judge_model = normalize(settings.judge_model);
+	settings.ui_font_family = normalize_font_family(settings.ui_font_family.as_deref());
+	settings.ui_font_size = normalize_font_size(settings.ui_font_size);
+	settings.code_font_family = normalize_font_family(settings.code_font_family.as_deref());
+	settings.code_font_size = normalize_font_size(settings.code_font_size);
 	settings.provider_api_keys = normalize_api_keys(&settings.provider_api_keys);
 	settings.provider_enabled = normalize_enabled(&settings.provider_enabled);
 	settings.disabled_skills = normalize_disabled_skills(&settings.disabled_skills);
@@ -417,6 +463,10 @@ pub fn save(data_dir: &Path, settings: &AppSettings) -> Result<(), String> {
 		notify_response: settings.notify_response,
 		send_key: settings.send_key,
 		theme_mode: settings.theme_mode,
+		ui_font_family: normalize_font_family(settings.ui_font_family.as_deref()),
+		ui_font_size: normalize_font_size(settings.ui_font_size),
+		code_font_family: normalize_font_family(settings.code_font_family.as_deref()),
+		code_font_size: normalize_font_size(settings.code_font_size),
 		provider_api_keys: normalize_api_keys(&settings.provider_api_keys),
 		provider_enabled: normalize_enabled(&settings.provider_enabled),
 		disabled_skills: normalize_disabled_skills(&settings.disabled_skills),
@@ -468,6 +518,10 @@ mod tests {
 			notify_response: true,
 			send_key: SendKey::CtrlEnter,
 			theme_mode: ThemeMode::Dark,
+			ui_font_family: Some(" Inter, 'Noto Sans JP', sans-serif ".into()),
+			ui_font_size: Some(15.0),
+			code_font_family: Some(" 'JetBrains Mono', monospace ".into()),
+			code_font_size: Some(12.5),
 			provider_api_keys: api_keys,
 			provider_enabled,
 			disabled_skills: vec![
@@ -572,6 +626,10 @@ mod tests {
 				notify_response: true,
 				send_key: SendKey::CtrlEnter,
 				theme_mode: ThemeMode::Dark,
+				ui_font_family: Some("Inter, 'Noto Sans JP', sans-serif".into()),
+				ui_font_size: Some(15.0),
+				code_font_family: Some("'JetBrains Mono', monospace".into()),
+				code_font_size: Some(12.5),
 				provider_api_keys: expected_api_keys,
 				provider_enabled: expected_provider_enabled,
 				disabled_skills: vec!["alpha".into(), "hide-skill".into()],
@@ -636,6 +694,10 @@ mod tests {
 		assert!(!loaded.notify_response);
 		assert_eq!(loaded.send_key, SendKey::Enter);
 		assert_eq!(loaded.theme_mode, ThemeMode::System);
+		assert_eq!(loaded.ui_font_family, None);
+		assert_eq!(loaded.ui_font_size, None);
+		assert_eq!(loaded.code_font_family, None);
+		assert_eq!(loaded.code_font_size, None);
 		assert!(loaded.provider_api_keys.is_empty());
 		assert!(loaded.provider_enabled.is_empty());
 		assert!(loaded.disabled_skills.is_empty());
@@ -692,6 +754,43 @@ mod tests {
 		// Old files with a manual context limit are ignored gracefully.
 		std::fs::write(path(&dir), r#"{"context_limit_tokens":0}"#).unwrap();
 		assert_eq!(load(&dir), AppSettings::default());
+		let _ = std::fs::remove_dir_all(&dir);
+	}
+
+	#[test]
+	fn normalizes_font_settings() {
+		let dir = temp_dir("fonts");
+		std::fs::create_dir_all(&dir).unwrap();
+		std::fs::write(
+			path(&dir),
+			r#"{
+				"ui_font_family": "   ",
+				"ui_font_size": 2.0,
+				"code_font_family": "  'JetBrains Mono', monospace  ",
+				"code_font_size": 99.0
+			}"#,
+		)
+		.unwrap();
+		let loaded = load(&dir);
+		assert_eq!(loaded.ui_font_family, None);
+		assert_eq!(loaded.ui_font_size, None);
+		assert_eq!(
+			loaded.code_font_family.as_deref(),
+			Some("'JetBrains Mono', monospace")
+		);
+		assert_eq!(loaded.code_font_size, None);
+
+		// The settings UI and `settings.json` share the accepted range.
+		assert_eq!(
+			normalize_font_size(Some(MIN_FONT_SIZE_PT)),
+			Some(MIN_FONT_SIZE_PT)
+		);
+		assert_eq!(
+			normalize_font_size(Some(MAX_FONT_SIZE_PT)),
+			Some(MAX_FONT_SIZE_PT)
+		);
+		assert_eq!(normalize_font_size(Some(f32::NAN)), None);
+		assert_eq!(normalize_font_size(Some(f32::INFINITY)), None);
 		let _ = std::fs::remove_dir_all(&dir);
 	}
 

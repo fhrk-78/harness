@@ -479,6 +479,9 @@ test("switches the app theme between system, light and dark", async () => {
   const app = await open("..", { ...WINDOW, colorScheme: "dark" });
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
+  // The theme moved from 全般 to the インターフェイス tab.
+  expect(app.shows("id:theme-trigger")).toBe(false);
+  await app.press("id:settings-tab-interface");
   await app.waitFor("id:theme-trigger");
 
   // Default is System: the app follows the dark system appearance.
@@ -510,6 +513,7 @@ test("switches the app theme between system, light and dark", async () => {
   await app.waitUntil(() => !app.shows("id:settings-dialog"));
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-interface");
   await app.waitFor("id:theme-trigger");
   expect(app.texts().some((t) => t === "ダーク")).toBe(true);
   expect(app.viewStyle("id:settings-dialog")?.backgroundColor).toBe(systemDark);
@@ -529,4 +533,104 @@ test("switches the app theme between system, light and dark", async () => {
   await app.waitUntil(
     () => app.viewStyle("id:settings-dialog")?.backgroundColor === light,
   );
+});
+
+test("sets custom UI and code fonts in the interface settings tab", async () => {
+  const dir = makeWorkspace("fonts");
+  await mkdir(dir, { recursive: true });
+  try {
+    const app = await open("..", WINDOW);
+    await app.press("id:open-settings-dialog");
+    await app.waitFor("id:settings-dialog");
+    // The interface tab holds the theme and the font settings.
+    expect(app.shows("id:theme-trigger")).toBe(false);
+    await app.press("id:settings-tab-interface");
+    await app.waitFor("id:ui-font-family-input");
+    await app.waitFor("id:ui-font-size-input");
+    await app.waitFor("id:code-font-family-input");
+    await app.waitFor("id:code-font-size-input");
+    expect(app.texts()).toContain("UI フォント");
+    expect(app.texts()).toContain("コードフォント");
+    // Default: the system font carries no family and the base UI text is 12pt.
+    expect(app.spanStyle("text:UI フォント").fontFamily ?? null).toBeNull();
+    expect(app.spanStyle("text:UI フォント").fontSize).toBe(12);
+
+    // A custom UI font family (with fallbacks) applies when committed.
+    const stack = "Inter, 'Noto Sans JP', sans-serif";
+    await app.type("id:ui-font-family-input", stack);
+    // Typing only edits the draft: the font applies on Enter / blur.
+    expect(app.spanStyle("text:UI フォント").fontFamily ?? null).toBeNull();
+    await app.submit("id:ui-font-family-input");
+    await app.waitUntil(
+      () => app.spanStyle("text:UI フォント").fontFamily === stack,
+    );
+    // A custom UI size (21pt against the 14pt default: 1.5x) scales UI text.
+    await app.type("id:ui-font-size-input", "21");
+    await app.submit("id:ui-font-size-input");
+    await app.waitUntil(() =>
+      Math.abs(app.spanStyle("text:UI フォント").fontSize - 18) < 0.01,
+    );
+    expect(
+      Math.abs(app.spanStyle("text:インターフェイス").fontSize - 21) < 0.01,
+    ).toBe(true);
+
+    // Invalid text shows an error as typed and keeps the applied size.
+    await app.clear("id:ui-font-size-input");
+    await app.type("id:ui-font-size-input", "99");
+    await app.waitFor("id:ui-font-size-error");
+    expect(app.texts().some((t) => t.includes("6〜48"))).toBe(true);
+    expect(
+      Math.abs(app.spanStyle("text:UI フォント").fontSize - 18) < 0.01,
+    ).toBe(true);
+
+    // Blank committed restores the default size and clears the error.
+    await app.clear("id:ui-font-size-input");
+    await app.submit("id:ui-font-size-input");
+    await app.waitUntil(
+      () =>
+        !app.shows("id:ui-font-size-error") &&
+        app.spanStyle("text:UI フォント").fontSize === 12,
+    );
+
+    // The code font family and size are their own settings.
+    const codeStack = "'JetBrains Mono', Consolas, monospace";
+    await app.type("id:code-font-family-input", codeStack);
+    await app.submit("id:code-font-family-input");
+    await app.type("id:code-font-size-input", "18");
+    await app.submit("id:code-font-size-input");
+
+    // Reopen: the settings keep the entered values (including code fonts).
+    await app.press("id:close-settings-dialog");
+    await app.waitUntil(() => !app.shows("id:settings-dialog"));
+    await app.press("id:open-settings-dialog");
+    await app.waitFor("id:settings-dialog");
+    await app.press("id:settings-tab-interface");
+    await app.waitFor("id:ui-font-family-input");
+    expect(app.value("id:ui-font-family-input")).toBe(stack);
+    expect(app.value("id:ui-font-size-input")).toBe("");
+    expect(app.value("id:code-font-family-input")).toBe(codeStack);
+    expect(app.value("id:code-font-size-input")).toBe("18");
+    expect(app.spanStyle("text:UI フォント").fontFamily).toBe(stack);
+
+    // Send a message so the mock replies with inline code: the inline code
+    // gets the code font family and size, and the UI keeps the custom font.
+    await app.press("id:close-settings-dialog");
+    await app.waitUntil(() => !app.shows("id:settings-dialog"));
+    await app.type("id:workspace-input", dir);
+    await app.submit("id:workspace-input");
+    await app.waitFor("id:message-input");
+    await app.type("id:message-input", "hello.txt を作成して");
+    await app.press("id:send");
+    await app.waitFor("id:approve");
+    await app.waitUntil(
+      () =>
+        app.spanStyle("id:chat-message-1 >> text:hello.txt").fontFamily ===
+        codeStack,
+    );
+    const code = app.spanStyle("id:chat-message-1 >> text:hello.txt");
+    expect(code.fontSize).toBe(18);
+    expect(app.spanStyle("text:送信").fontFamily).toBe(stack);
+  } finally {
+    await removeWorkspace(dir);
+  }
 });

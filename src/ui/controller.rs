@@ -49,6 +49,8 @@ pub(super) enum SettingsTab {
 	/// General settings (empty for now).
 	#[default]
 	General,
+	/// Appearance: theme and custom UI / code fonts.
+	Interface,
 	/// Provider catalog, model switching and on/off / API-key settings.
 	Providers,
 	/// External MCP servers and their connection status.
@@ -179,6 +181,28 @@ pub(crate) struct Controller {
 	pub(super) send_key: Signal<SendKey>,
 	/// System, light or dark appearance.
 	pub(super) theme_mode: Signal<ThemeMode>,
+	/// Custom font family stack for the app's UI (the text after the first
+	/// comma is its fallback list). Empty keeps the system font.
+	pub(super) ui_font_family: Signal<String>,
+	/// Draft text of the font-family inputs, committed on blur / Enter.
+	pub(super) ui_font_family_draft: Signal<String>,
+	/// Custom base text size in points for the app's UI. `None` follows the
+	/// system's text size.
+	pub(super) ui_font_size: Signal<Option<f32>>,
+	/// Custom font family stack for Markdown code and diff views.
+	pub(super) code_font_family: Signal<String>,
+	/// Draft text of the code font-family input, committed on blur / Enter.
+	pub(super) code_font_family_draft: Signal<String>,
+	/// Custom text size in points for Markdown code and diff views.
+	pub(super) code_font_size: Signal<Option<f32>>,
+	/// Draft text of the font-size inputs (kept while the text is invalid).
+	pub(super) ui_font_size_draft: Signal<String>,
+	pub(super) code_font_size_draft: Signal<String>,
+	/// Validation errors shown under the font inputs in the interface tab.
+	pub(super) ui_font_size_error: Signal<Option<String>>,
+	pub(super) code_font_size_error: Signal<Option<String>>,
+	/// The app's design tokens before the custom fonts are laid over them.
+	base_tokens: Rc<nsh_core::element::Tokens>,
 	/// System prompt settings: user-added segments and disabled defaults.
 	pub(super) prompt_settings: Signal<system_prompt::PromptSettings>,
 	/// Skill names turned off in the skills settings tab.
@@ -315,6 +339,11 @@ impl Controller {
 		let auto_compact = app_settings.auto_compact;
 		let send_key = app_settings.send_key;
 		let theme_mode = app_settings.theme_mode;
+		let ui_font_family = app_settings.ui_font_family.clone().unwrap_or_default();
+		let ui_font_size = app_settings.ui_font_size;
+		let code_font_family = app_settings.code_font_family.clone().unwrap_or_default();
+		let code_font_size = app_settings.code_font_size;
+		let base_tokens = Rc::new(untracked(|| (*nsh_core::element::tokens()).clone()));
 		let loaded = data_dir
 			.as_deref()
 			.map(session::load_all)
@@ -378,6 +407,16 @@ impl Controller {
 			composer_focused: signal(false),
 			send_key: signal(send_key),
 			theme_mode: signal(theme_mode),
+			ui_font_family: signal(ui_font_family.clone()),
+			ui_font_family_draft: signal(ui_font_family),
+			ui_font_size: signal(ui_font_size),
+			code_font_family: signal(code_font_family.clone()),
+			code_font_family_draft: signal(code_font_family),
+			code_font_size: signal(code_font_size),
+			ui_font_size_draft: signal(format_font_size(ui_font_size)),
+			code_font_size_draft: signal(format_font_size(code_font_size)),
+			ui_font_size_error: signal(None),
+			code_font_size_error: signal(None),
 			prompt_settings: signal(prompt_settings),
 			disabled_skills: signal(app_settings.disabled_skills),
 			mcp_servers: signal(app_settings.mcp_servers),
@@ -435,9 +474,11 @@ impl Controller {
 			custom_provider_fetch_seqs: Rc::new(RefCell::new(BTreeMap::new())),
 			provider_fetch_seqs: Rc::new(RefCell::new(BTreeMap::new())),
 			revealed_api_keys: signal(BTreeSet::new()),
+			base_tokens,
 			data_dir: data_dir.clone(),
 		};
 		set_color_scheme(theme_appearance(theme_mode));
+		ctrl.apply_font_settings();
 		ctrl.reconcile_model_settings();
 		ctrl.start_mcp_events(mcp_events_rx);
 		ctrl.start_subagent_events(subagent_events_rx);
@@ -1496,6 +1537,105 @@ impl Controller {
 		self.save_settings();
 	}
 
+	/// Sets the custom UI font family stack (committed on blur / Enter) and
+	/// applies it at once. Blank restores the system font.
+	pub(super) fn commit_ui_font_family(&self) {
+		let family = self.ui_font_family_draft.get_untracked().trim().to_string();
+		self.ui_font_family_draft.set(family.clone());
+		if self.ui_font_family.get_untracked() == family {
+			return;
+		}
+		self.ui_font_family.set(family);
+		self.apply_font_settings();
+		self.save_settings();
+	}
+
+	/// Sets the custom code font family stack (committed on blur / Enter) and
+	/// applies it at once. Blank restores the default monospaced font.
+	pub(super) fn commit_code_font_family(&self) {
+		let family = self.code_font_family_draft.get_untracked().trim().to_string();
+		self.code_font_family_draft.set(family.clone());
+		if self.code_font_family.get_untracked() == family {
+			return;
+		}
+		self.code_font_family.set(family);
+		self.apply_font_settings();
+		self.save_settings();
+	}
+
+	/// Updates the UI font-size draft and shows a validation error while the
+	/// text is invalid (valid text is applied when committed).
+	pub(super) fn set_ui_font_size_draft(&self, text: String) {
+		self.ui_font_size_draft.set(text.clone());
+		let error = parse_font_size(&text).err();
+		if error != self.ui_font_size_error.get_untracked() {
+			self.ui_font_size_error.set(error);
+		}
+	}
+
+	/// Commits the UI font-size input: a valid number in points applies
+	/// (blank restores the default); invalid text keeps the current size.
+	pub(super) fn commit_ui_font_size(&self) {
+		match parse_font_size(&self.ui_font_size_draft.get_untracked()) {
+			Ok(size) => {
+				self.ui_font_size_error.set(None);
+				self.ui_font_size_draft.set(format_font_size(size));
+				if self.ui_font_size.get_untracked() == size {
+					return;
+				}
+				self.ui_font_size.set(size);
+				self.apply_font_settings();
+				self.save_settings();
+			}
+			Err(error) => self.ui_font_size_error.set(Some(error)),
+		}
+	}
+
+	/// Updates the code font-size draft like [`Self::set_ui_font_size_draft`].
+	pub(super) fn set_code_font_size_draft(&self, text: String) {
+		self.code_font_size_draft.set(text.clone());
+		let error = parse_font_size(&text).err();
+		if error != self.code_font_size_error.get_untracked() {
+			self.code_font_size_error.set(error);
+		}
+	}
+
+	/// Commits the code font-size input like [`Self::commit_ui_font_size`].
+	pub(super) fn commit_code_font_size(&self) {
+		match parse_font_size(&self.code_font_size_draft.get_untracked()) {
+			Ok(size) => {
+				self.code_font_size_error.set(None);
+				self.code_font_size_draft.set(format_font_size(size));
+				if self.code_font_size.get_untracked() == size {
+					return;
+				}
+				self.code_font_size.set(size);
+				self.apply_font_settings();
+				self.save_settings();
+			}
+			Err(error) => self.code_font_size_error.set(Some(error)),
+		}
+	}
+
+	/// Applies the custom UI / code font families and the UI text size:
+	/// the families go in the theme's `font-sans` / `font-mono` tokens (which
+	/// the core's default font, `TextView` and `DiffView` read), and a custom
+	/// UI size sets the core's text scale (unset follows the system's).
+	pub(super) fn apply_font_settings(&self) {
+		let mut tokens = (*self.base_tokens).clone();
+		if let Some(family) = apply_font_family(&self.ui_font_family.get_untracked()) {
+			tokens.set_font(nsh_core::element::FONT_SANS, family);
+		}
+		if let Some(family) = apply_font_family(&self.code_font_family.get_untracked()) {
+			tokens.set_font(nsh_core::element::FONT_MONO, family);
+		}
+		nsh_core::element::set_tokens(tokens);
+		match self.ui_font_size.get_untracked() {
+			Some(size) => set_font_scale(Some(size / settings::UI_DEFAULT_FONT_SIZE_PT)),
+			None => set_font_scale(None),
+		}
+	}
+
 	/// The skills currently discovered for the active workspace (including
 	/// disabled ones, for the skills settings tab).
 	pub(super) fn discovered_skills(&self) -> SkillCatalog {
@@ -1963,6 +2103,12 @@ impl Controller {
 			notify_response: self.notify_response.get_untracked(),
 			send_key: self.send_key.get_untracked(),
 			theme_mode: self.theme_mode.get_untracked(),
+			ui_font_family: apply_font_family(&self.ui_font_family.get_untracked())
+				.map(str::to_string),
+			ui_font_size: self.ui_font_size.get_untracked(),
+			code_font_family: apply_font_family(&self.code_font_family.get_untracked())
+				.map(str::to_string),
+			code_font_size: self.code_font_size.get_untracked(),
 			provider_api_keys: self.provider_api_keys.get_untracked(),
 			provider_enabled: self.provider_enabled.get_untracked(),
 			disabled_skills: self.disabled_skills.get_untracked(),
@@ -2363,6 +2509,16 @@ impl Controller {
 			self.reset_mcp_draft_fields();
 			self.edit_mcp_target.set(None);
 			self.edit_mcp_error.set(None);
+			self.ui_font_size_draft
+				.set(format_font_size(self.ui_font_size.get_untracked()));
+			self.code_font_size_draft
+				.set(format_font_size(self.code_font_size.get_untracked()));
+			self.ui_font_family_draft
+				.set(self.ui_font_family.get_untracked());
+			self.code_font_family_draft
+				.set(self.code_font_family.get_untracked());
+			self.ui_font_size_error.set(None);
+			self.code_font_size_error.set(None);
 		});
 	}
 

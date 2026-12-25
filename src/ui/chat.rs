@@ -2,8 +2,8 @@
 
 use nsh_base::text_view::{MarkdownOptions, text_view};
 use nsh_base::{
-	accordion, accordion_header, accordion_item, accordion_panel, accordion_trigger, button, input,
-	theme,
+	TextViewPart, TextViewParts, accordion, accordion_header, accordion_item, accordion_panel,
+	accordion_trigger, button, input, theme,
 };
 use nsh_core::prelude::*;
 use nsh_icon_tabler::{Icon, Tabler, icon, labeled_icon};
@@ -13,7 +13,9 @@ use crate::settings::SendKey;
 use crate::workspace::ProposalStatus;
 
 use super::controller::{Controller, matching_slash_commands};
-use super::widgets::{icon_label, tool_icon, truncate};
+use super::widgets::{
+	code_view_font_size, code_view_line_height, icon_label, text_scale, tool_icon, truncate,
+};
 mod composer;
 mod export;
 
@@ -456,6 +458,7 @@ fn tool_result_ok(content: &str) -> bool {
 
 fn render_assistant_response(ctrl: &Controller, index: usize, content: String) -> AnyElement {
 	let copy = copy_message_button(ctrl, index, "AI のメッセージをコピー");
+	apply_code_font_parts(ctrl);
 	view()
 		.w_full()
 		.flex_col()
@@ -472,6 +475,65 @@ fn render_assistant_response(ctrl: &Controller, index: usize, content: String) -
 		)
 		.child(view().w_full().flex_row().justify_start().child(copy))
 		.into_element()
+}
+
+/// Provides the code parts' font size for a `TextView` made below: inline
+/// code, code blocks and keyboard keys use the configured code font size,
+/// divided by the core's text scale (which multiplies every text size).
+fn apply_code_font_parts(ctrl: &Controller) {
+	provide_context(code_text_view_parts(ctrl));
+}
+
+fn code_text_view_parts(ctrl: &Controller) -> TextViewParts {
+	let size_ctrl = ctrl.clone();
+	let keyboard_ctrl = ctrl.clone();
+	let block_ctrl = ctrl.clone();
+	let body_size_ctrl = ctrl.clone();
+	let body_line_ctrl = ctrl.clone();
+	TextViewParts::new()
+		.part(TextViewPart::Code, move |s| {
+			let ctrl = size_ctrl.clone();
+			s.text_size(move || {
+				code_view_font_size(
+					crate::settings::code_font_size(ctrl.code_font_size.get()),
+					text_scale(),
+				)
+			})
+		})
+		.part(TextViewPart::Keyboard, move |s| {
+			let ctrl = keyboard_ctrl.clone();
+			s.text_size(move || {
+				code_view_font_size(
+					crate::settings::code_font_size(ctrl.code_font_size.get()),
+					text_scale(),
+				)
+			})
+		})
+		.part(TextViewPart::CodeBlock, move |s| {
+			let ctrl = block_ctrl.clone();
+			s.line_height(move || {
+				nsh_core::LineHeight::Points(code_view_line_height(
+					crate::settings::code_font_size(ctrl.code_font_size.get()),
+					text_scale(),
+				))
+			})
+		})
+		.part(TextViewPart::CodeBlockCode, move |s| {
+			let size_ctrl = body_size_ctrl.clone();
+			let line_ctrl = body_line_ctrl.clone();
+			s.text_size(move || {
+				code_view_font_size(
+					crate::settings::code_font_size(size_ctrl.code_font_size.get()),
+					text_scale(),
+				)
+			})
+			.line_height(move || {
+				nsh_core::LineHeight::Points(code_view_line_height(
+					crate::settings::code_font_size(line_ctrl.code_font_size.get()),
+					text_scale(),
+				))
+			})
+		})
 }
 
 enum ToolEntry {
@@ -697,27 +759,30 @@ fn render_message(ctrl: &Controller, index: usize, message: ProviderMessage) -> 
 			render_assistant_response(ctrl, index, content)
 		}
 		ProviderMessage::Tool { .. } => view().into_element(),
-		ProviderMessage::Summary { content } => view()
-			.w_full()
-			.flex_col()
-			.gap_2()
-			.rounded_md()
-			.border_1()
-			.border_color(move || theme().border)
-			.bg(move || theme().muted)
-			.p_3()
-			.child(icon_label(Tabler::Fold, "会話の要約", move || {
-				theme().muted_foreground
-			}))
-			.child(
-				view().w_full().child(
-					text_view()
-						.markdown(content)
-						.options(MarkdownOptions::default())
-						.w_full(),
-				),
-			)
-			.into_element(),
+		ProviderMessage::Summary { content } => {
+			apply_code_font_parts(ctrl);
+			view()
+				.w_full()
+				.flex_col()
+				.gap_2()
+				.rounded_md()
+				.border_1()
+				.border_color(move || theme().border)
+				.bg(move || theme().muted)
+				.p_3()
+				.child(icon_label(Tabler::Fold, "会話の要約", move || {
+					theme().muted_foreground
+				}))
+				.child(
+					view().w_full().child(
+						text_view()
+							.markdown(content)
+							.options(MarkdownOptions::default())
+							.w_full(),
+					),
+				)
+				.into_element()
+		}
 	}
 }
 

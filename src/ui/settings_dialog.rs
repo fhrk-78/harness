@@ -77,6 +77,13 @@ fn settings_tabs(ctrl: &Controller) -> impl IntoElement + use<> {
 		))
 		.child(tab_item(
 			&ctrl,
+			SettingsTab::Interface,
+			"settings-tab-interface",
+			Tabler::Palette,
+			"インターフェイス",
+		))
+		.child(tab_item(
+			&ctrl,
 			SettingsTab::Providers,
 			"settings-tab-providers",
 			Tabler::Plug,
@@ -212,6 +219,19 @@ pub(super) fn settings_page(ctrl: &Controller) -> impl IntoElement + use<> {
 													{
 														let ctrl = ctrl.clone();
 														move || general_panel(&ctrl)
+													},
+												))
+												.child(when(
+													{
+														let ctrl = ctrl.clone();
+														move || {
+															ctrl.settings_tab.get()
+																== SettingsTab::Interface
+														}
+													},
+													{
+														let ctrl = ctrl.clone();
+														move || interface_panel(&ctrl)
 													},
 												))
 												.child(when(
@@ -475,10 +495,9 @@ fn about_link(test_id: &str, href: &'static str) -> impl IntoElement {
 		.child(text(href).text_size(px(12.0)))
 }
 
-/// The "全般" tab: the appearance, send key, mini models used for session
-/// titles and Auto approval risk judgement, and automatic context
-/// compression.
-fn general_panel(ctrl: &Controller) -> impl IntoElement + use<> {
+/// The "インターフェイス" tab: the appearance (theme) and the custom UI /
+/// code fonts and text sizes.
+fn interface_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 	let ctrl = ctrl.clone();
 	view()
 		.flex_col()
@@ -498,6 +517,154 @@ fn general_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 					move || theme_select(&ctrl)
 				})),
 		)
+		.child(
+			view()
+				.flex_col()
+				.gap_2()
+				.child(label(Tabler::Typography, "UI フォント"))
+				.child(
+					text("アプリの文字に使うフォントです。カンマ区切りでフォールバックを指定でき、空欄なら従来のフォントのままです。文字サイズは pt で、空欄なら OS の文字サイズに従います。")
+						.text_size(px(12.0))
+						.text_color(move || theme().muted_foreground),
+				)
+				.child(field_caption("フォントファミリー（フォールバックもカンマ区切り）"))
+				.child(
+					input()
+						.test_id("ui-font-family-input")
+						.w_full()
+						.placeholder("例: Inter, 'Noto Sans JP', sans-serif")
+						.value({
+							let ctrl = ctrl.clone();
+							move || ctrl.ui_font_family_draft.get()
+						})
+						.on_change({
+							let ctrl = ctrl.clone();
+							move |value: &str| {
+								ctrl.ui_font_family_draft.set(value.to_string())
+							}
+						})
+						.on_blur({
+							let ctrl = ctrl.clone();
+							move || ctrl.commit_ui_font_family()
+						})
+						.on_submit({
+							let ctrl = ctrl.clone();
+							move |_: &str| ctrl.commit_ui_font_family()
+						}),
+				)
+				.child(field_caption("文字サイズ (pt)"))
+				.child(
+					input()
+						.test_id("ui-font-size-input")
+						.w_full()
+						.placeholder("既定 (14)")
+						.value({
+							let ctrl = ctrl.clone();
+							move || ctrl.ui_font_size_draft.get()
+						})
+						.on_change({
+							let ctrl = ctrl.clone();
+							move |value: &str| ctrl.set_ui_font_size_draft(value.to_string())
+						})
+						.on_blur({
+							let ctrl = ctrl.clone();
+							move || ctrl.commit_ui_font_size()
+						})
+						.on_submit({
+							let ctrl = ctrl.clone();
+							move |_: &str| ctrl.commit_ui_font_size()
+						}),
+				)
+				.child(dynamic({
+					let ctrl = ctrl.clone();
+					move || font_error(ctrl.ui_font_size_error.get(), "ui-font-size-error")
+				})),
+		)
+		.child(
+			view()
+				.flex_col()
+				.gap_2()
+				.child(label(Tabler::Code, "コードフォント"))
+				.child(
+					text("Markdown のコードブロック・インラインコードと差分ビューに使うフォントです。カンマ区切りでフォールバックを指定でき、空欄なら従来のフォントのままです。文字サイズは pt で、空欄なら 13pt のままです。")
+						.text_size(px(12.0))
+						.text_color(move || theme().muted_foreground),
+				)
+				.child(field_caption("フォントファミリー（フォールバックもカンマ区切り）"))
+				.child(
+					input()
+						.test_id("code-font-family-input")
+						.w_full()
+						.placeholder("例: 'JetBrains Mono', Consolas, monospace")
+						.value({
+							let ctrl = ctrl.clone();
+							move || ctrl.code_font_family_draft.get()
+						})
+						.on_change({
+							let ctrl = ctrl.clone();
+							move |value: &str| {
+								ctrl.code_font_family_draft.set(value.to_string())
+							}
+						})
+						.on_blur({
+							let ctrl = ctrl.clone();
+							move || ctrl.commit_code_font_family()
+						})
+						.on_submit({
+							let ctrl = ctrl.clone();
+							move |_: &str| ctrl.commit_code_font_family()
+						}),
+				)
+				.child(field_caption("文字サイズ (pt)"))
+				.child(
+					input()
+						.test_id("code-font-size-input")
+						.w_full()
+						.placeholder("既定 (13)")
+						.value({
+							let ctrl = ctrl.clone();
+							move || ctrl.code_font_size_draft.get()
+						})
+						.on_change({
+							let ctrl = ctrl.clone();
+							move |value: &str| ctrl.set_code_font_size_draft(value.to_string())
+						})
+						.on_blur({
+							let ctrl = ctrl.clone();
+							move || ctrl.commit_code_font_size()
+						})
+						.on_submit({
+							let ctrl = ctrl.clone();
+							move |_: &str| ctrl.commit_code_font_size()
+						}),
+				)
+				.child(dynamic({
+					let ctrl = ctrl.clone();
+					move || font_error(ctrl.code_font_size_error.get(), "code-font-size-error")
+				})),
+		)
+}
+
+/// A font-size validation error shown under its input (`None`: nothing).
+fn font_error(error: Option<String>, test_id: &'static str) -> AnyElement {
+	match error {
+		Some(error) => text(format!("エラー: {error}"))
+			.test_id(test_id)
+			.text_size(px(12.0))
+			.text_color(move || theme().destructive)
+			.into_element(),
+		None => view().into_element(),
+	}
+}
+
+/// The "全般" tab: the appearance, send key, mini models used for session
+/// titles and Auto approval risk judgement, and automatic context
+/// compression.
+fn general_panel(ctrl: &Controller) -> impl IntoElement + use<> {
+	let ctrl = ctrl.clone();
+	view()
+		.flex_col()
+		.gap_3()
 		.child(
 			view()
 				.flex_col()

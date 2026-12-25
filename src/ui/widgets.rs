@@ -6,6 +6,48 @@ use nsh_icon_tabler::{Icon, Tabler, icon};
 
 use crate::workspace::ProposalKind;
 
+/// Default line height of a `DiffView` row, in points (its `line_height`
+/// prop's default, 20pt at the default code size 13pt).
+const DIFF_DEFAULT_LINE_HEIGHT_PT: f32 = 20.0;
+
+/// The line height of code blocks in `nsh_base::TextView` (its `CODE_LINE`
+/// multiple of the code size).
+const CODE_BLOCK_LINE: f32 = 1.6;
+
+/// The scale the core multiplies every text size by: the custom UI font
+/// size over [`UI_DEFAULT_FONT_SIZE_PT`], or the system's text size when
+/// unset (`nsh_core::element::font_scale()`); a terminal keeps its cells.
+pub(super) fn text_scale() -> f32 {
+	if nsh_core::element::idiom() == nsh_core::platform::Idiom::Terminal {
+		return 1.0;
+	}
+	nsh_core::element::font_scale().max(0.01)
+}
+
+/// The size to give code so that, multiplied by `scale`, it comes out at
+/// `target` points.
+pub(super) fn code_view_font_size(target: f32, scale: f32) -> Points {
+	px(target / scale)
+}
+
+/// The line height of a code block at `target` points, divided by `scale`
+/// (the core grows both by the scale).
+pub(super) fn code_view_line_height(target: f32, scale: f32) -> Points {
+	px(target * CODE_BLOCK_LINE / scale)
+}
+
+/// The `DiffView` font size at `target` points, divided by `scale` (the
+/// view grows its fonts and row height by the scale itself).
+pub(super) fn diff_font_size(target: f32, scale: f32) -> Points {
+	px(target / scale)
+}
+
+/// The `DiffView` row height to match [`diff_font_size`]: its default 20pt
+/// row scaled with the code size, divided by `scale`.
+pub(super) fn diff_line_height(target: f32, scale: f32) -> Points {
+	px(target * (DIFF_DEFAULT_LINE_HEIGHT_PT / crate::settings::CODE_DEFAULT_FONT_SIZE_PT) / scale)
+}
+
 pub(super) fn truncate(text: &str, max_chars: usize) -> String {
 	if text.chars().count() <= max_chars {
 		text.to_string()
@@ -103,6 +145,26 @@ mod tests {
 		}
 		assert_eq!(sidebar_width(640.0, false), 280.0);
 		assert_eq!(review_pane_width(640.0, false), 420.0);
+	}
+
+	#[test]
+	fn code_font_sizes_are_divided_by_the_text_scale() {
+		// The core multiplies every text size by the UI text scale, so code
+		// sizes passed to TextView / DiffView are divided by it to stay the
+		// configured size; terminal cells are not scaled.
+		assert_eq!(code_view_font_size(18.0, 1.5), px(12.0));
+		assert_eq!(code_view_font_size(13.0, 1.0), px(13.0));
+		assert_eq!(diff_font_size(18.0, 1.5), px(12.0));
+		// Diff rows keep its default 20pt row per 13pt code.
+		let line = diff_line_height(13.0, 1.0);
+		assert!((line.0 - 20.0).abs() < 0.001, "{line:?}");
+		let line = diff_line_height(26.0, 2.0);
+		assert!((line.0 - 20.0).abs() < 0.001, "{line:?}");
+		// Code blocks use nsh/base's 1.6x line height at the code size.
+		let line = code_view_line_height(13.0, 1.0);
+		assert!((line.0 - 20.8).abs() < 0.001, "{line:?}");
+		let line = code_view_line_height(13.0, 2.0);
+		assert!((line.0 - 10.4).abs() < 0.001, "{line:?}");
 	}
 }
 

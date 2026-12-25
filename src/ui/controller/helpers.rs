@@ -15,7 +15,7 @@ use crate::agent::mcp;
 use crate::custom_provider::{self, CustomProviderConfig};
 use crate::mentions;
 use crate::session;
-use crate::settings::{McpTransport, ThemeMode};
+use crate::settings::{self, McpTransport, ThemeMode};
 use crate::skills::SkillCatalog;
 use crate::ui::widgets::truncate;
 use crate::workspace::{CommandOutput, ProposalStatus, Workspace};
@@ -367,6 +367,48 @@ pub(in crate::ui) fn theme_appearance(mode: ThemeMode) -> Appearance {
 	}
 }
 
+/// The text shown in a font-size input for the applied `size` (in points):
+/// trimmed without trailing zeros, or empty for the default.
+pub(in crate::ui) fn format_font_size(size: Option<f32>) -> String {
+	match size {
+		Some(size) => {
+			let text = format!("{size}");
+			text.trim_end_matches('0').trim_end_matches('.').to_string()
+		}
+		None => String::new(),
+	}
+}
+
+/// The result of reading a font-size input: an accepted size in points, or
+/// `None` for blank (the default); `Err` when the text is not a number in
+/// [`settings::MIN_FONT_SIZE_PT`]..=[`settings::MAX_FONT_SIZE_PT`].
+pub(in crate::ui) fn parse_font_size(input: &str) -> Result<Option<f32>, String> {
+	let text = input.trim().trim_end_matches("pt").trim();
+	if text.is_empty() {
+		return Ok(None);
+	}
+	let Ok(size) = text.parse::<f32>() else {
+		return Err(format!("文字サイズは数値で入力してください: {text}"));
+	};
+	if !size.is_finite()
+		|| !(settings::MIN_FONT_SIZE_PT..=settings::MAX_FONT_SIZE_PT).contains(&size)
+	{
+		return Err(format!(
+			"文字サイズは {}〜{} pt の範囲で入力してください。",
+			settings::MIN_FONT_SIZE_PT,
+			settings::MAX_FONT_SIZE_PT
+		));
+	}
+	Ok(Some(size))
+}
+
+/// The font-family stack to apply for a stored `family`: `None` keeps the
+/// app's default font.
+pub(in crate::ui) fn apply_font_family(family: &str) -> Option<&str> {
+	let family = family.trim();
+	(!family.is_empty()).then_some(family)
+}
+
 /// Whether two stored workspace roots name the same folder (Windows paths
 /// compare case-insensitively).
 pub(in crate::ui) fn same_workspace(a: &str, b: &str) -> bool {
@@ -424,5 +466,46 @@ pub(in crate::ui) fn command_result(output: &CommandOutput) -> (ProposalStatus, 
 			ProposalStatus::Failed(reason.clone()),
 			format!("Command failed ({reason}):\n{}", detail.trim()),
 		)
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn parses_and_formats_font_sizes() {
+		assert_eq!(parse_font_size(""), Ok(None));
+		assert_eq!(parse_font_size("   "), Ok(None));
+		assert_eq!(parse_font_size("16"), Ok(Some(16.0)));
+		assert_eq!(parse_font_size(" 15.5pt "), Ok(Some(15.5)));
+		assert_eq!(
+			parse_font_size(&format!("{}", settings::MIN_FONT_SIZE_PT)),
+			Ok(Some(settings::MIN_FONT_SIZE_PT))
+		);
+		assert_eq!(
+			parse_font_size(&format!("{}", settings::MAX_FONT_SIZE_PT)),
+			Ok(Some(settings::MAX_FONT_SIZE_PT))
+		);
+		assert!(parse_font_size("abc").is_err());
+		assert!(parse_font_size("5").is_err());
+		assert!(parse_font_size("49").is_err());
+		assert!(parse_font_size("NaN").is_err());
+		assert!(parse_font_size("inf").is_err());
+
+		assert_eq!(format_font_size(None), "");
+		assert_eq!(format_font_size(Some(16.0)), "16");
+		assert_eq!(format_font_size(Some(15.5)), "15.5");
+		assert_eq!(format_font_size(Some(12.25)), "12.25");
+	}
+
+	#[test]
+	fn trims_font_families_and_keeps_fallbacks() {
+		assert_eq!(apply_font_family("   "), None);
+		assert_eq!(apply_font_family(""), None);
+		assert_eq!(
+			apply_font_family(" Inter, 'Noto Sans JP', sans-serif "),
+			Some("Inter, 'Noto Sans JP', sans-serif")
+		);
 	}
 }

@@ -9,7 +9,10 @@ use crate::context;
 use crate::workspace::{ProposalKind, ProposalStatus};
 
 use super::controller::Controller;
-use super::widgets::{field_caption, icon_label, proposal_title, truncate};
+use super::widgets::{
+	diff_font_size, diff_line_height, field_caption, icon_label, proposal_title, text_scale,
+	truncate,
+};
 
 /// The right review pane: the first pending proposal with approve and reject
 /// buttons, and the context usage footer.
@@ -104,6 +107,8 @@ pub(super) fn review_pane(ctrl: &Controller) -> impl IntoElement {
 					ProposalKind::File { before, after, .. } => {
 						let old_for_diff = before.clone().unwrap_or_default();
 						let new_for_diff = after.clone();
+						let size_ctrl = ctrl.clone();
+						let line_ctrl = ctrl.clone();
 						view()
 							.flex_1()
 							.min_h_0()
@@ -116,6 +121,18 @@ pub(super) fn review_pane(ctrl: &Controller) -> impl IntoElement {
 									.old_value(move || SharedString::from(old_for_diff.clone()))
 									.new_value(move || SharedString::from(new_for_diff.clone()))
 									.layout(DiffLayout::Unified)
+									.font_size(move || {
+										diff_font_size(
+											crate::settings::code_font_size(size_ctrl.code_font_size.get()),
+											text_scale(),
+										)
+									})
+									.line_height(move || {
+										diff_line_height(
+											crate::settings::code_font_size(line_ctrl.code_font_size.get()),
+											text_scale(),
+										)
+									})
 									.flex_1(),
 							)
 							.into_element()

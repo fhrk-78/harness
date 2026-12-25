@@ -11,7 +11,7 @@ src/
     controller.rs       # Controller（シグナル状態、セッション/プロバイダ/ツール/承認フロー）
     controller/helpers.rs # Controller の純粋関数（スラッシュコマンド候補、メンション候補、通知プレビュー、コンテキスト上限解決、コマンド結果整形、MCP フォーム変換）
     sidebar.rs          # サイドバー（ワークスペース入力、セッション一覧、エラー表示、下部に固定した設定ボタン）
-    settings_dialog.rs  # 設定フルページ（全般・プロバイダー・MCP・システムプロンプト・スキル・情報タブ、nsh_base の Tabs、スクロール内容）
+    settings_dialog.rs  # 設定フルページ（全般・インターフェイス・プロバイダー・MCP・システムプロンプト・スキル・情報タブ、nsh_base の Tabs、スクロール内容）
     providers_panel.rs  # 設定「プロバイダー」タブ（genai と独自プロバイダーの内側タブ、genai 一覧、独自プロバイダーのテンプレート・追加フォーム・一覧・モデル一覧）
     mcp_panel.rs        # 設定「MCP」タブ（MCP サーバー一覧・接続状態・ツール一覧、追加フォーム）
     chat.rs             # チャット欄（スレッド、メッセージ描画、コンポーザーとモデル選択・Action/Chat 切替、送信/停止の切替）
@@ -27,7 +27,7 @@ src/
     mcp.rs              # rmcp client による MCP 接続管理（stdio / Streamable HTTP）、ツール一覧・名前空間付き公開名・呼び出し結果整形（NSH 非依存）
     mock.rs             # 決定論的 MockProvider（ヘッドレス E2E 専用。実アプリの UI には表示しない）
   storage.rs            # 半永続保存ディレクトリ `~/.fhrk78-harness` の解決（main.rs 用、NSH 非依存）
-  settings.rs           # AppSettings / ModelChoice / SendKey / ThemeMode / auto_compact / provider_api_keys / provider_enabled / disabled_skills / mcp_servers（McpServerConfig・McpTransport）/ custom_providers（独自プロバイダーとモデルメタデータ）と settings.json の保存・復元（NSH 非依存）
+  settings.rs           # AppSettings / ModelChoice / SendKey / ThemeMode / auto_compact / ui_font_family / ui_font_size / code_font_family / code_font_size / provider_api_keys / provider_enabled / disabled_skills / mcp_servers（McpServerConfig・McpTransport）/ custom_providers（独自プロバイダーとモデルメタデータ）と settings.json の保存・復元（NSH 非依存）
   custom_provider.rs    # 独自 OpenAI 互換プロバイダーの設定・正規化、テンプレート定義（クラウド/ゲートウェイ/ローカル）、/models からの最大コンテキストと料金メタデータ取得・解析・表示整形（CustomProviderConfig / ModelMetadata / NSH 非依存）
   shell.rs              # Windows のシェル選択（pwsh.exe > powershell.exe > cmd.exe、spawn 失敗時のみフォールバック）と run_command / MCP stdio の起動コマンド組み立て（NSH 非依存）
   compact.rs            # コンテキスト圧縮（古い会話の要約、直近メッセージの保持、要約プロンプト、NSH 非依存）
@@ -90,6 +90,7 @@ UI とコアは `AgentProvider` trait と共通イベント（`TextDelta` / `Too
 - **重要**: `spawn` は現在の owner に紐づく。`dynamic` 区域内のボタンから直接 `spawn` すると、再描画で owner が破棄されてタスクがキャンセルされる。Controller が App ルートの `Owner` を保持し、`owner.run(|| spawn(...))` で起動すること
 - 動的な子要素は `dynamic(move || ...)`、条件分岐は `when(cond, || ...)`、リストは `each(items, key, row)`
 - 外観: 設定の `theme_mode`（`ThemeMode`: `System` / `Light` / `Dark`）を `Controller::select_theme_mode` が `nsh_core::element::set_color_scheme` に渡して即時反映し、`settings.json` に保存する。`Controller::new` でも保存値を適用する。全画面は `nsh_base::theme()` の `AdaptiveColor` トークンで描画しているため、ライト/ダークの切替に追従する
+- フォント: `Controller` は起動時に元のデザイントークン（`nsh_core::element::tokens()`）を `base_tokens` に取り、`apply_font_settings` が `base_tokens` のコピーへ `ui_font_family` を `FONT_SANS`、`code_font_family` を `FONT_MONO` として入れ、`nsh_core::element::set_tokens` で即時反映する（未設定なら元のトークンのまま戻る）。コアは `font-sans` を既定フォント（`default_font`）に、`nsh_base` の `TextView` / `DiffView` は `font-mono` をコードのフォントに読む。UI の文字サイズは `nsh_core::element::set_font_scale`（`ui_font_size / UI_DEFAULT_FONT_SIZE_PT`、未設定は `None` で OS の文字サイズに従う）でアプリ全体を拡縮し、コードの文字サイズはコアが全文字へ掛けるスケールを `widgets::text_scale` で割った値を `TextViewParts`（`Code` / `Keyboard` / `CodeBlock` / `CodeBlockCode`）と `DiffView` の `font_size` / `line_height` に渡して独立させる。いずれも `settings.json` に保存し、設定「インターフェイス」タブ（`settings-tab-interface`）で編集する（[ui.md](ui.md) 参照）
 - `Controller::start_mcp_events` は `owner.run(|| spawn(async { ... }))` で MCP 状態イベントの受信ループを回す（イベントは `tokio::sync::mpsc::unbounded_channel`）。`McpManager` の接続・呼び出しは UI スレッドではなく std スレッド／専用 tokio ランタイムで行い、結果は `oneshot` と `owner.run(|| spawn(...))` で信号へ反映する
 - チャットの自動スクロールは `element_ref()` + `effect` で `scroll_to_end(false)` を呼ぶ
 

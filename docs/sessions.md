@@ -14,7 +14,7 @@
 
 ```
 ~/.fhrk78-harness/
-  settings.json               # ミニモデル、テーマ、送信キー、自動圧縮、プロバイダーのオン/オフと API キー上書き、オフにしたスキル（disabled_skills）、MCP サーバー設定（mcp_servers）
+  settings.json               # ミニモデル、テーマ、UI/コードのフォント（ファミリー・文字サイズ）、送信キー、自動圧縮、プロバイダーのオン/オフと API キー上書き、オフにしたスキル（disabled_skills）、MCP サーバー設定（mcp_servers）
   system_prompt.json          # デフォルトのオン/オフと、タイトル・内容付き追加セグメント（system_prompt.rs）
   sessions/
     index.json                # active なセッションIDと全セッションの対応表
