@@ -37,7 +37,13 @@ jobs:
             release) major=2 ;;
           esac
           expected="$year.$major.$((number - 1))"
-          cargo_version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)
+          cargo_version=$(awk '
+            { sub(/\r$/, "") }
+            /^\[/ { section = $0 }
+            section == "[package]" && /^version *=/ {
+              sub(/^version *= *"/, ""); sub(/".*$/, ""); print; exit
+            }
+          ' Cargo.toml)
           nsh_version=$(python3 -c 'import json; print(json.load(open("nsh.json"))["version"])')
           if [ "$cargo_version" != "$expected" ] || [ "$nsh_version" != "$expected" ]; then
             echo "::error::$tag expects version $expected, but Cargo.toml has $cargo_version and nsh.json has $nsh_version"
@@ -99,14 +105,14 @@ jobs:
         run: Compress-Archive -Path "out/tui-windows/fhrk78-harness" -DestinationPath "out/tui-windows/fhrk78-harness-tui-windows.zip" -Force
 
       - name: Upload Windows GUI
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: windows-gui
           path: out/windows/fhrk78-harness-setup.exe
           if-no-files-found: error
 
       - name: Upload Windows TUI
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: windows-tui
           path: out/tui-windows/fhrk78-harness-tui-windows.zip
@@ -149,7 +155,7 @@ jobs:
               found=1
             done
             if [ "$found" -ne 1 ]; then
-              echo "::error::nshm manifest not found for $crate"
+              echo "::error::nshm manifest not found for $crate under $HOME/.nsh/nshms/$crate"
               exit 1
             fi
           done
@@ -161,14 +167,14 @@ jobs:
         run: mv out/tui-linux/fhrk78-harness.tar.gz out/tui-linux/fhrk78-harness-tui-linux.tar.gz
 
       - name: Upload Linux GUI
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: linux-gui
           path: out/linux/fhrk78-harness-linux.tar.gz
           if-no-files-found: error
 
       - name: Upload Linux TUI
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: linux-tui
           path: out/tui-linux/fhrk78-harness-tui-linux.tar.gz
@@ -181,25 +187,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download Windows GUI
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: windows-gui
           path: release-assets
 
       - name: Download Windows TUI
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: windows-tui
           path: release-assets
 
       - name: Download Linux GUI
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: linux-gui
           path: release-assets
 
       - name: Download Linux TUI
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: linux-tui
           path: release-assets

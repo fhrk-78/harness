@@ -1,5 +1,6 @@
 # 26.beta-2
 
+- Fix: リリースワークフローの artifact アクションを `actions/upload-artifact@v7` / `actions/download-artifact@v8` に更新し、`check-version` の `Cargo.toml` 版抽出を `[package]` セクション限定の `awk` にして CRLF にも対応、nshm マニフェストが見つからないときのエラーに探索パスを含めるように
 - Fix: 独自プロバイダーで OpenCode Go のベース URL（`https://opencode.ai/inference/go/v1`）を設定した場合にも `x-opencode-session` ヘッダーを付与するように（通常チャット・ストリーミング・補助モデル共通）
 - Enhance: ツール呼び出し・結果のアコーディオンを ToolEntry 10件ごとのページに分け、最新ページを最初に表示して古いページは「もっと表示」ボタンで次の10件を表示するように
 - Enhance: コンテキスト使用量のトークン概算を、ASCII の単語文字の連続だけでなく句読点・改行・タブも個別に数える保守的なヒューリスティックに改善
