@@ -82,6 +82,9 @@ pub struct SessionData {
 	/// The pending `ask_user` question waiting for the user's answer.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub pending_question: Option<PendingQuestion>,
+	/// User messages waiting for the current turn to finish.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub queued_messages: Vec<ProviderMessage>,
 	/// When the session was last saved, in milliseconds since the epoch.
 	pub updated_at: u64,
 }
@@ -100,6 +103,7 @@ impl Default for SessionData {
 			conversation: Vec::new(),
 			proposals: Vec::new(),
 			pending_question: None,
+			queued_messages: Vec::new(),
 			updated_at: 0,
 		}
 	}
@@ -399,6 +403,7 @@ mod tests {
 			conversation,
 			proposals: Vec::new(),
 			pending_question: None,
+			queued_messages: Vec::new(),
 			updated_at: 42,
 		}
 	}

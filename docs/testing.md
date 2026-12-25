@@ -43,7 +43,7 @@ cargo run          # Win32 バックエンドで直接起動
 |---|---|
 | `tests/approval.test.tsx` | 差分・コマンドの承認と拒否、承認待ち中の停止 |
 | `tests/tools.test.tsx` | `search_files`、連続ツール呼び出しのアコーディオン、`ask_user`、`subagent` |
-| `tests/chat.test.tsx` | Action/Chat モード、承認ポリシー、コピー、エクスポート、`@` メンション、ファイル添付、長文の折り返し |
+| `tests/chat.test.tsx` | Action/Chat モード、承認ポリシー、会話キュー、コピー、エクスポート、`@` メンション、ファイル添付、長文の折り返し |
 | `tests/settings.test.tsx` | 設定フルページのタブ、スキル、情報、システムプロンプト、ミニモデル、自動圧縮、通知、送信キー、テーマ |
 | `tests/providers.test.tsx` | 「プロバイダー」タブの genai / 独自プロバイダー内タブ、genai 一覧・検索・オン/オフ、独自プロバイダーのテンプレート・管理と `/models` メタデータ保持、モデル選択 |
 | `tests/context.test.tsx` | コンテキスト使用量（独自プロバイダーモデルの最大コンテキスト基準・genai/未取得時は無効）、圧縮、手動上限設定の削除 |
@@ -139,6 +139,8 @@ cargo run          # Win32 バックエンドで直接起動
   - その他 → 「変更は適用しませんでした。」
 
 ## test_id 一覧（`id:` セレクタ）
+
+- 会話キュー: `queue-message`（入力内容を現在のターン後に送る）、`immediate-send`（進行中の応答を中断して送る）、`resume-queue`（停止後などに残ったキューを再開）
 
 - サイドバー: `workspace-input`（パスを直接編集し Enter = `on_submit` で適用。「開く」ボタンは無い）、`pick-folder`（フォルダ選択ダイアログ）、`session-group-{index}`（ワークスペースフォルダごとのセッショングループ）、`session-group-header-{index}`（グループ見出しのフォルダ名）、`session-{index}`（セッション一覧、全体で新しい順の 0始まり）、`delete-session-{index}`（セッション削除ボタン）、`open-settings-dialog`（サイドバー最下部に固定）
 - 設定フルページ: `settings-dialog`（フルページのルート、互換のため旧名）, `settings-content`（右側のスクロール領域）, `close-settings-dialog`（「戻る」）, タブ `settings-tab-general` / `settings-tab-providers` / `settings-tab-mcp` / `settings-tab-system-prompt` / `settings-tab-skills` / `settings-tab-about`（`nsh_base` の `Tabs` / `Tab`）

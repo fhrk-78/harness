@@ -333,39 +333,25 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 								.child(dynamic({
 									let ctrl = ctrl.clone();
 									move || {
-										if ctrl.busy.get() {
-											button()
-												.test_id("stop")
-												.px_4()
-												.py_2()
-												.rounded_md()
-												.border_1()
-												.border_color(move || theme().border)
-												.bg(move || theme().card)
-												.on_press({
-													let ctrl = ctrl.clone();
-													move || ctrl.stop()
-												})
-												.child(icon_label(
-													Tabler::PlayerStop,
-													"停止",
-													move || theme().foreground,
-												))
-										} else {
-											button()
-												.test_id("send")
-												.px_4()
-												.py_2()
-												.rounded_md()
-												.bg(move || theme().primary)
-												.on_press({
-													let ctrl = ctrl.clone();
-													move || ctrl.send()
-												})
-												.child(icon_label(Tabler::Send, "送信", move || {
-													theme().primary_foreground
-												}))
-										}
+						if ctrl.busy.get() {
+							view().flex_row().gap_1()
+								.child(button().test_id("queue-message").px_3().py_2().rounded_md().border_1().border_color(move || theme().border).bg(move || theme().card).on_press({ let ctrl = ctrl.clone(); move || ctrl.queue_message() }).child(icon_label(Tabler::List, "キュー", move || theme().foreground)))
+								.child(button().test_id("immediate-send").px_3().py_2().rounded_md().bg(move || theme().primary).on_press({ let ctrl = ctrl.clone(); move || ctrl.interrupt_send() }).child(icon_label(Tabler::Bolt, "即時送信", move || theme().primary_foreground)))
+								.child(button().test_id("stop").px_3().py_2().rounded_md().border_1().border_color(move || theme().border).bg(move || theme().card).on_press({ let ctrl = ctrl.clone(); move || ctrl.stop() }).child(icon_label(Tabler::PlayerStop, "停止", move || theme().foreground)))
+								.into_element()
+						} else {
+							view().flex_row().gap_1()
+								.child(button().test_id("send").px_4().py_2().rounded_md().bg(move || theme().primary).on_press({ let ctrl = ctrl.clone(); move || ctrl.send() }).child(icon_label(Tabler::Send, "送信", move || theme().primary_foreground)))
+								.child(dynamic({
+									let ctrl = ctrl.clone();
+									move || {
+										let count = ctrl.queued_messages.get().len();
+										if count == 0 { view().into_element() }
+										else { button().test_id("resume-queue").px_3().py_2().rounded_md().border_1().border_color(move || theme().border).bg(move || theme().card).on_press({ let ctrl = ctrl.clone(); move || ctrl.resume_queue() }).child(icon_label(Tabler::ListDetails, &format!("キュー再開 ({count})"), move || theme().foreground)).into_element() }
+									}
+								}))
+								.into_element()
+						}
 									}
 								})),
 						),

@@ -75,6 +75,31 @@ test("switches approval policy between manual, auto and full access", async () =
   }
 });
 
+test("queues a message while a proposal is pending and sends it after the turn", async () => {
+  const dir = makeWorkspace("message-queue");
+  await mkdir(dir, { recursive: true });
+  try {
+    const app = await open("..", WINDOW);
+    await app.type("id:workspace-input", dir);
+    await app.submit("id:workspace-input");
+    await app.type("id:message-input", "hello.txt を作成して");
+    await app.press("id:send");
+    await app.waitFor("id:approve");
+
+    await app.type("id:message-input", "次は検索をキューから送る");
+    await app.press("id:queue-message");
+    expect(app.value("id:message-input")).toBe("");
+    expect(app.shows("id:queue-message")).toBe(true);
+
+    await app.press("id:approve");
+    await app.waitFor("text:変更を適用しました。完了です。");
+    await app.waitFor("text:次は検索をキューから送る");
+    await app.waitFor("id:send");
+  } finally {
+    await removeWorkspace(dir);
+  }
+});
+
 test("copies individual messages from below each message", async () => {
   const dir = makeWorkspace("copy");
   await mkdir(dir, { recursive: true });

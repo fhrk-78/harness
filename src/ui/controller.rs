@@ -163,6 +163,9 @@ pub(crate) struct Controller {
 	/// The session awaiting delete confirmation.
 	pub(super) session_delete: Signal<Option<SessionMeta>>,
 	pub(super) input_text: Signal<String>,
+	/// Messages queued to run after the current turn.
+	pub(super) queued_messages: Signal<Vec<ProviderMessage>>,
+	immediate_send: Rc<Cell<bool>>,
 	/// Files picked from the composer's attach button, waiting to be sent
 	/// with the next user message (cleared on send and session switch).
 	pub(super) pending_attachments: Signal<Vec<mentions::ContextAttachment>>,
@@ -266,6 +269,7 @@ pub(crate) struct Controller {
 	pending_subagent_waits: Rc<RefCell<Vec<SubagentWait>>>,
 	pub(super) proposals: Signal<Vec<ChangeProposal>>,
 	pub(super) busy: Signal<bool>,
+	streaming: Signal<bool>,
 	/// Whether a context compression request is in flight.
 	pub(super) compacting: Signal<bool>,
 	pub(super) error: Signal<Option<String>>,
@@ -366,6 +370,8 @@ impl Controller {
 			mock_available,
 			session_delete: signal(None),
 			input_text: signal(String::new()),
+			queued_messages: signal(Vec::new()),
+			immediate_send: Rc::new(Cell::new(false)),
 			pending_attachments: signal(Vec::new()),
 			slash_candidate_index: signal(0),
 			mention_candidate_index: signal(0),
@@ -415,6 +421,7 @@ impl Controller {
 			pending_subagent_waits: Rc::new(RefCell::new(Vec::new())),
 			proposals: signal(Vec::new()),
 			busy: signal(false),
+			streaming: signal(false),
 			compacting: signal(false),
 			error: signal(None),
 			generation: Rc::new(Cell::new(0)),
@@ -497,6 +504,7 @@ impl Controller {
 			&session.selected_model,
 		);
 		let pending_question = session.pending_question.clone();
+		let queued_messages = session.queued_messages.clone();
 		let pending = pending_question.is_some()
 			|| session
 				.proposals
@@ -518,6 +526,7 @@ impl Controller {
 			self.pending_attachments.set(Vec::new());
 			self.proposals.set(session.proposals.clone());
 			self.pending_question.set(pending_question);
+			self.queued_messages.set(queued_messages);
 			self.question_answer.set(String::new());
 			self.question_error.set(None);
 			self.busy.set(pending);
@@ -541,6 +550,7 @@ impl Controller {
 		let conversation = self.conversation.get_untracked();
 		let proposals = self.proposals.get_untracked();
 		let pending_question = self.pending_question.get_untracked();
+		let queued_messages = self.queued_messages.get_untracked();
 		let active = self.active_session.get_untracked();
 		let mut store = self.store.borrow_mut();
 		if let Some(id) = &active {
@@ -553,6 +563,7 @@ impl Controller {
 				data.conversation = conversation;
 				data.proposals = proposals;
 				data.pending_question = pending_question;
+				data.queued_messages = queued_messages;
 				if data.title.is_empty() || data.title == session::DEFAULT_TITLE {
 					let derived = session::title_from_messages(&data.conversation);
 					if derived != session::DEFAULT_TITLE {
@@ -598,6 +609,7 @@ impl Controller {
 			conversation: Vec::new(),
 			proposals: Vec::new(),
 			pending_question: None,
+			queued_messages: Vec::new(),
 			updated_at: session::now_millis(),
 		}
 	}
@@ -2793,6 +2805,7 @@ impl Controller {
 			flag.store(true, Ordering::SeqCst);
 		}
 		self.compacting.set(false);
+		self.streaming.set(false);
 		self.generation.set(self.generation.get() + 1);
 		self.subagent_manager.cancel_all();
 		self.refresh_subagents();
@@ -3050,6 +3063,46 @@ impl Controller {
 			}
 		}
 		if self.busy.get_untracked() {
+			self.queue_message();
+			return;
+		}
+		self.send_composer_message(false);
+	}
+
+	/// Queues the composer contents to run after the current agent turn.
+	pub(super) fn queue_message(&self) {
+		if !self.busy.get_untracked() {
+			self.send();
+			return;
+		}
+		self.send_composer_message(true);
+	}
+
+	pub(super) fn resume_queue(&self) {
+		if self.busy.get_untracked() { return; }
+		self.busy.set(true);
+		if !self.start_next_queued_message() { self.busy.set(false); }
+	}
+
+	/// Interrupts a streaming response and immediately sends the composer text.
+	/// Tool and question waits are left to finish through the normal queue path.
+	pub(super) fn interrupt_send(&self) {
+		if !self.streaming.get_untracked() || self.pending_question.get_untracked().is_some()
+			|| self.has_pending_subagent_waits()
+			|| self.proposals.get_untracked().iter().any(|p| matches!(p.status, ProposalStatus::Pending | ProposalStatus::Running))
+		{
+			self.error.set(Some("ツールや確認の処理中は即時送信できません。キューに追加してください。".into()));
+			return;
+		}
+		self.immediate_send.set(true);
+		self.send_composer_message(true);
+	}
+
+	fn send_composer_message(&self, while_busy: bool) {
+		let text = self.input_text.get_untracked().trim().to_string();
+		let pending_attachments = self.pending_attachments.get_untracked();
+		if text.is_empty() && pending_attachments.is_empty() {
+			self.immediate_send.set(false);
 			return;
 		}
 		if self.workspace.get_untracked().is_none() {
@@ -3082,12 +3135,19 @@ impl Controller {
 		let (mention_attachments, mention_errors) = self.resolve_mentions(&text);
 		let mut attachments = pending_attachments;
 		attachments.extend(mention_attachments);
-		self.conversation
-			.update(|messages| messages.push(ProviderMessage::User {
-				content: text,
-				attachments,
-			}));
+		let user_message = ProviderMessage::User { content: text, attachments };
+		if while_busy && !self.immediate_send.replace(false) {
+			self.queued_messages.update(|queue| queue.push(user_message));
+			self.save_session();
+			return;
+		}
+		self.conversation.update(|messages| messages.push(user_message));
 		let messages = self.conversation.get_untracked();
+		if while_busy {
+			if let Some(flag) = self.cancel.borrow().as_ref() { flag.store(true, Ordering::SeqCst); }
+			self.generation.set(self.generation.get() + 1);
+			self.cancel.borrow_mut().take();
+		}
 		self.start_turn(messages);
 		if !mention_errors.is_empty() && self.error.get_untracked().is_none() {
 			self.error.set(Some(mention_errors.join(" / ")));
@@ -3260,6 +3320,7 @@ impl Controller {
 		let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
 		std::thread::spawn(move || provider.stream_turn(&messages, cancel, tx));
 		self.busy.set(true);
+		self.streaming.set(true);
 		self.error.set(None);
 
 		let ctrl = self.clone();
@@ -3305,6 +3366,7 @@ impl Controller {
 							});
 						}
 						ProviderEvent::ToolCalls(calls) => {
+							ctrl.streaming.set(false);
 							if ctrl.mode.get_untracked() != AgentMode::Action {
 								ctrl.error
 									.set(Some("Chat モードではツールを利用できません。".into()));
@@ -3332,6 +3394,10 @@ impl Controller {
 							return;
 						}
 						ProviderEvent::Done => {
+							ctrl.streaming.set(false);
+							if ctrl.start_next_queued_message() {
+								return;
+							}
 							ctrl.busy.set(false);
 							ctrl.cancel.borrow_mut().take();
 							ctrl.save_session();
@@ -3340,6 +3406,7 @@ impl Controller {
 							return;
 						}
 						ProviderEvent::Error(message) => {
+							ctrl.streaming.set(false);
 							ctrl.error.set(Some(message));
 							ctrl.busy.set(false);
 							ctrl.cancel.borrow_mut().take();
@@ -3357,6 +3424,7 @@ impl Controller {
 						.iter()
 						.any(|p| p.status == ProposalStatus::Pending)
 				{
+					ctrl.streaming.set(false);
 					ctrl.busy.set(false);
 					ctrl.save_session();
 					ctrl.maybe_notify_response();
@@ -3364,6 +3432,18 @@ impl Controller {
 				}
 			});
 		});
+	}
+
+	/// Starts the next queued user message after a complete assistant turn.
+	fn start_next_queued_message(&self) -> bool {
+		let Some(next) = self.queued_messages.get_untracked().first().cloned() else {
+			return false;
+		};
+		self.queued_messages.update(|queue| { queue.remove(0); });
+		self.conversation.update(|messages| messages.push(next));
+		self.save_session();
+		self.start_turn(self.conversation.get_untracked());
+		true
 	}
 
 	/// Handles the `subagent` tool: starts a background read-only sub-agent
