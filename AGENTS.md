@@ -42,12 +42,15 @@
 | 作業内容 | 読むドキュメント |
 |---|---|
 | 全体像・機能・使い方・制限・ロードマップ | `docs/overview.md` |
-| モジュール配置・依存の向き・非同期と owner・セッション・ブランディング | `docs/architecture.md` |
-| プロバイダー管理（genai）、オン/オフ、API キー上書き、モデル取得・切替、セッションタイトル生成モデル、承認ポリシー・判定モデル、システムプロンプトのセグメント、環境変数、ダイアログ実装 | `docs/providers.md` |
+| モジュール配置・依存の向き・非同期と owner・ブランディング | `docs/architecture.md` |
+| セッションの保存先・ファイル形式・復元・切替・削除 | `docs/sessions.md` |
+| genai プロバイダー管理、オン/オフ、API キー上書き、モデル取得・切替、セッションタイトル生成モデル、承認ポリシー・判定モデル、システムプロンプトのセグメント、環境変数、ダイアログ実装 | `docs/providers.md` |
+| 独自 OpenAI 互換プロバイダーの登録・テンプレート・`/models` メタデータ・送信経路 | `docs/custom-providers.md` |
 | 編集ポリシー（提案→承認→適用）の詳細、ツール語彙、パス安全性、スキル（`.agents/skills`）、コマンド実行・停止時の挙動 | `docs/tools-and-safety.md` |
 | MCP クライアント（rmcp）、サーバー設定（stdio / Streamable HTTP）、接続管理、MCP ツールの承認フロー、設定「MCP」タブ | `docs/mcp.md` |
 | UI レイアウト、コンポーザー、モーダル、アイコン（`nsh-icon-tabler`） | `docs/ui.md` |
-| テストの追加・変更、Mock プロバイダ、test_id 一覧、テスト環境の注意 | `docs/testing.md` |
+| テストの追加・変更、Mock プロバイダー、テスト環境の注意 | `docs/testing.md` |
+| E2E テストで使う `id:` セレクタ（test_id）の一覧 | `docs/test-ids.md` |
 
 - 複数領域にまたがる変更なら、関係する docs をすべて読むこと
 - どの docs を見るか迷ったら `docs/overview.md` から読み、関連する docs へ進むこと
