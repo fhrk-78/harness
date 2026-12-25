@@ -61,6 +61,7 @@ pub(crate) fn generate_title_with_client(
 	let raw = crate::agent::genai_provider::complete_text_with_client(
 		client,
 		kind,
+		None,
 		model,
 		&title_prompt(user_message),
 	)?;

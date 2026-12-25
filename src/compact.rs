@@ -188,6 +188,7 @@ pub(crate) fn summarize_with_client(
 	let raw = crate::agent::genai_provider::complete_text_with_client(
 		client,
 		kind,
+		None,
 		model,
 		&summary_prompt(&transcript),
 	)?;

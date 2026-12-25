@@ -179,31 +179,34 @@ fn unknown_adapter_key(key: &str) -> String {
 /// Sends one Chat-mode (no tools) prompt to `model` through the target's
 /// provider and returns the response text.
 pub(crate) fn complete_text(target: &CompletionTarget, prompt: &str) -> Result<String, String> {
-	let (client, kind) = if let Some(custom) = &target.custom_endpoint {
+	let (client, kind, custom_base_url) = if let Some(custom) = &target.custom_endpoint {
 		(
 			build_custom_client(&custom.base_url, &custom.api_key)?,
 			AdapterKind::OpenAI,
+			Some(custom.base_url.as_str()),
 		)
 	} else {
 		let kind = parse_adapter_key(&target.provider_key)
 			.ok_or_else(|| unknown_adapter_key(&target.provider_key))?;
-		(build_client(&target.api_keys)?, kind)
+		(build_client(&target.api_keys)?, kind, None)
 	};
-	complete_text_with_client(&client, kind, &target.model, prompt)
+	complete_text_with_client(&client, kind, custom_base_url, &target.model, prompt)
 }
 
 /// Sends one Chat-mode prompt with an already-configured client (used by tests
-/// with a local endpoint).
+/// with a local endpoint). `custom_base_url` is set for custom providers so
+/// OpenCode Go endpoints receive the session header too.
 pub(crate) fn complete_text_with_client(
 	client: &Client,
 	kind: AdapterKind,
+	custom_base_url: Option<&str>,
 	model: &str,
 	prompt: &str,
 ) -> Result<String, String> {
 	let system = system_prompt(None, None, &Default::default(), AgentMode::Chat);
 	let request = ChatRequest::from_user(prompt).with_system(system);
 	let model = ModelIden::new(kind, model.to_string());
-	let options = with_opencode_go_session(kind, ChatOptions::default());
+	let options = with_opencode_go_session(kind, custom_base_url, ChatOptions::default());
 	let response = block_on(client.exec_chat(model, request, Some(&options)))
 		.map_err(|error| format!("API エラー: {error}"))?;
 	response
@@ -228,8 +231,26 @@ fn opencode_go_session_id() -> &'static str {
 	})
 }
 
-fn with_opencode_go_session(kind: AdapterKind, options: ChatOptions) -> ChatOptions {
-	if kind != AdapterKind::OpenCodeGo {
+fn is_opencode_go_endpoint(base_url: &str) -> bool {
+	let Ok(url) = reqwest::Url::parse(base_url.trim()) else {
+		return false;
+	};
+	matches!(url.scheme(), "http" | "https")
+		&& url.port().is_none()
+		&& url
+			.host_str()
+			.is_some_and(|host| host.eq_ignore_ascii_case("opencode.ai"))
+		&& url.path().trim_end_matches('/') == "/inference/go/v1"
+}
+
+fn with_opencode_go_session(
+	kind: AdapterKind,
+	custom_base_url: Option<&str>,
+	options: ChatOptions,
+) -> ChatOptions {
+	let needs_session = kind == AdapterKind::OpenCodeGo
+		|| custom_base_url.is_some_and(is_opencode_go_endpoint);
+	if !needs_session {
 		return options;
 	}
 	options.with_extra_headers(Headers::from((
@@ -425,6 +446,10 @@ fn stream_turn_with_client(
 	let request = build_chat_request(config, messages);
 	let options = with_opencode_go_session(
 		config.kind,
+		config
+			.custom_endpoint
+			.as_ref()
+			.map(|endpoint| endpoint.base_url.as_str()),
 		ChatOptions::default().with_capture_tool_calls(true),
 	);
 	let model = ModelIden::new(config.kind, config.model.clone());
@@ -730,6 +755,7 @@ mod tests {
 	fn adds_opencode_go_session_header_and_sends_it_on_chat_requests() {
 		let options = with_opencode_go_session(
 			AdapterKind::OpenCodeGo,
+			None,
 			ChatOptions::default().with_capture_tool_calls(true),
 		);
 		let session = options
@@ -743,7 +769,11 @@ mod tests {
 			})
 			.expect("x-opencode-session header");
 		assert!(session.starts_with("ses_"));
-		let again = with_opencode_go_session(AdapterKind::OpenCodeGo, ChatOptions::default());
+		let again = with_opencode_go_session(
+			AdapterKind::OpenCodeGo,
+			None,
+			ChatOptions::default(),
+		);
 		assert!(
 			again
 				.extra_headers
@@ -752,8 +782,31 @@ mod tests {
 					name.as_str() == "x-opencode-session" && value == &session
 				}))
 		);
-		let openai = with_opencode_go_session(AdapterKind::OpenAI, ChatOptions::default());
+		let openai =
+			with_opencode_go_session(AdapterKind::OpenAI, None, ChatOptions::default());
 		assert!(openai.extra_headers.is_none());
+
+		// A custom provider configured with the OpenCode Go endpoint also
+		// receives the required session header, while other endpoints do not.
+		let custom = with_opencode_go_session(
+			AdapterKind::OpenAI,
+			Some("https://opencode.ai/inference/go/v1/"),
+			ChatOptions::default(),
+		);
+		assert!(custom.extra_headers.is_some());
+		let other_custom = with_opencode_go_session(
+			AdapterKind::OpenAI,
+			Some("https://api.openai.com/v1"),
+			ChatOptions::default(),
+		);
+		assert!(other_custom.extra_headers.is_none());
+		assert!(is_opencode_go_endpoint(
+			"https://opencode.ai/inference/go/v1"
+		));
+		assert!(!is_opencode_go_endpoint(
+			"https://opencode.ai/inference/openai/v1"
+		));
+		assert!(!is_opencode_go_endpoint("https://example.test/inference/go/v1"));
 
 		// Verify the real HTTP request carries the header through genai.
 		let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -803,9 +856,138 @@ mod tests {
 			.unwrap();
 		});
 		let client = test_client(AdapterKind::OpenCodeGo, addr);
-		let answer =
-			complete_text_with_client(&client, AdapterKind::OpenCodeGo, "glm-5", "hello")
-				.unwrap();
+		let answer = complete_text_with_client(
+			&client,
+			AdapterKind::OpenCodeGo,
+			None,
+			"glm-5",
+			"hello",
+		)
+		.unwrap();
+		server.join().unwrap();
+		assert_eq!(answer, "Hi");
+	}
+
+	#[test]
+	fn sends_opencode_go_session_for_custom_provider_streaming_and_completion() {
+		let custom_url = "https://opencode.ai/inference/go/v1";
+
+		// Streaming chat through a custom provider pointing at OpenCode Go.
+		let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+		let addr = listener.local_addr().unwrap();
+		let server = std::thread::spawn(move || {
+			let (mut stream, _) = listener.accept().unwrap();
+			let mut request = Vec::new();
+			let mut buffer = [0u8; 4096];
+			loop {
+				let n = stream.read(&mut buffer).unwrap();
+				if n == 0 {
+					break;
+				}
+				request.extend_from_slice(&buffer[..n]);
+				let text = String::from_utf8_lossy(&request);
+				if let Some(head) = text.find("\r\n\r\n") {
+					let length = text[..head]
+						.lines()
+						.find_map(|line| {
+							line.to_ascii_lowercase()
+								.strip_prefix("content-length:")
+								.and_then(|v| v.trim().parse::<usize>().ok())
+						})
+						.unwrap_or(0);
+					if request.len() >= head + 4 + length {
+						break;
+					}
+				}
+			}
+			let raw = String::from_utf8_lossy(&request).into_owned();
+			assert!(raw.starts_with("POST /v1/chat/completions HTTP/1.1"), "{raw}");
+			assert!(raw.to_ascii_lowercase().contains("x-opencode-session: ses_"), "{raw}");
+			let body = concat!(
+				"data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Hi\"},\"finish_reason\":null}]}\n\n",
+				"data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+				"data: [DONE]\n\n",
+			);
+			write!(
+				stream,
+				"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+				body.len(),
+				body
+			)
+			.unwrap();
+		});
+		let mut config = base_config();
+		config.model = "test-model".into();
+		config.custom_endpoint = Some(crate::agent::CustomEndpoint {
+			base_url: custom_url.into(),
+			api_key: "sk-custom".into(),
+		});
+		let client = test_client(AdapterKind::OpenAI, addr);
+		let provider = GenaiProvider::with_client(config, client);
+		let cancel = Arc::new(AtomicBool::new(false));
+		let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+		let messages = vec![ProviderMessage::User {
+			content: "hi".into(),
+			attachments: Vec::new(),
+		}];
+		provider.stream_turn(&messages, cancel, tx.clone());
+		drop(tx);
+		let mut events = Vec::new();
+		while let Some(event) = rx.blocking_recv() {
+			events.push(event);
+		}
+		server.join().unwrap();
+		assert_eq!(events[0], ProviderEvent::TextDelta("Hi".into()));
+		assert_eq!(events[1], ProviderEvent::Done);
+
+		// Helper completions (title/judge/compact) with a custom endpoint.
+		let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+		let addr = listener.local_addr().unwrap();
+		let server = std::thread::spawn(move || {
+			let (mut stream, _) = listener.accept().unwrap();
+			let mut request = Vec::new();
+			let mut buffer = [0u8; 4096];
+			loop {
+				let n = stream.read(&mut buffer).unwrap();
+				if n == 0 {
+					break;
+				}
+				request.extend_from_slice(&buffer[..n]);
+				let text = String::from_utf8_lossy(&request);
+				if let Some(head) = text.find("\r\n\r\n") {
+					let length = text[..head]
+						.lines()
+						.find_map(|line| {
+							line.to_ascii_lowercase()
+								.strip_prefix("content-length:")
+								.and_then(|v| v.trim().parse::<usize>().ok())
+						})
+						.unwrap_or(0);
+					if request.len() >= head + 4 + length {
+						break;
+					}
+				}
+			}
+			let raw = String::from_utf8_lossy(&request).into_owned();
+			assert!(raw.to_ascii_lowercase().contains("x-opencode-session: ses_"), "{raw}");
+			let body = r#"{"id":"chatcmpl-test","object":"chat.completion","created":0,"model":"test-model","choices":[{"index":0,"message":{"role":"assistant","content":"Hi"},"finish_reason":"stop"}]}"#;
+			write!(
+				stream,
+				"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+				body.len(),
+				body
+			)
+			.unwrap();
+		});
+		let client = test_client(AdapterKind::OpenAI, addr);
+		let answer = complete_text_with_client(
+			&client,
+			AdapterKind::OpenAI,
+			Some(custom_url),
+			"test-model",
+			"hello",
+		)
+		.unwrap();
 		server.join().unwrap();
 		assert_eq!(answer, "Hi");
 	}
