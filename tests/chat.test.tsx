@@ -75,6 +75,56 @@ test("switches approval policy between manual, auto and full access", async () =
   }
 });
 
+test("shows a status while the agent is working and nothing when idle", async () => {
+  const dir = makeWorkspace("status");
+  await mkdir(dir, { recursive: true });
+  try {
+    const app = await open("..", WINDOW);
+    await app.type("id:workspace-input", dir);
+    await app.submit("id:workspace-input");
+    // With nothing to do there is no status in the chat header.
+    expect(app.shows("id:chat-status")).toBe(false);
+    expect(app.texts()).not.toContain("応答中");
+
+    // 「ゆっくり」keeps the mock streaming long enough to observe 応答中.
+    await app.type("id:message-input", "ゆっくり hello.txt を作成して");
+    await app.press("id:send");
+    await app.waitFor("id:chat-status");
+    await app.waitUntil(() => app.texts().includes("応答中"));
+
+    // Waiting for the approval is not an in-progress status.
+    await app.waitFor("id:approve");
+    await app.waitUntil(() => !app.shows("id:chat-status"));
+    expect(app.texts()).not.toContain("応答中");
+    expect(app.texts()).not.toContain("ツール実行中");
+
+    await app.press("id:approve");
+    await app.waitFor("text:変更を適用しました。完了です。");
+    await app.waitFor("id:send");
+    expect(app.shows("id:chat-status")).toBe(false);
+  } finally {
+    await removeWorkspace(dir);
+  }
+});
+
+test("shows ツール実行中 while a sub-agent tool call is running", async () => {
+  const dir = makeWorkspace("status-tools");
+  await mkdir(dir, { recursive: true });
+  try {
+    const app = await open("..", WINDOW);
+    await app.type("id:workspace-input", dir);
+    await app.submit("id:workspace-input");
+    await app.type("id:message-input", "サブエージェントに待機して調査させて");
+    await app.press("id:send");
+    await app.waitUntil(() => app.texts().includes("ツール実行中"));
+    await app.waitFor("text:サブエージェントの結果を受け取りました。完了です。");
+    await app.waitFor("id:send");
+    expect(app.shows("id:chat-status")).toBe(false);
+  } finally {
+    await removeWorkspace(dir);
+  }
+});
+
 test("queues a message while a proposal is pending and sends it after the turn", async () => {
   const dir = makeWorkspace("message-queue");
   await mkdir(dir, { recursive: true });

@@ -213,6 +213,39 @@ pub(in crate::ui) fn build_mcp_transport(
 	}
 }
 
+/// What the agent is doing right now, shown as the chat header's status.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::ui) enum AgentStatus {
+	/// Streaming the model's reply.
+	Responding,
+	/// A tool call is executing (read-only tool, approved command, MCP call
+	/// or sub-agent).
+	RunningTools,
+}
+
+impl AgentStatus {
+	/// The label shown in the chat header.
+	pub(in crate::ui) fn label(self) -> &'static str {
+		match self {
+			AgentStatus::Responding => "応答中",
+			AgentStatus::RunningTools => "ツール実行中",
+		}
+	}
+}
+
+/// The status to show in the chat header: streaming a reply wins over a
+/// running tool; with neither there is nothing to show (idle, or waiting for
+/// the user's approval or answer).
+pub(in crate::ui) fn agent_status(streaming: bool, tools_running: bool) -> Option<AgentStatus> {
+	if streaming {
+		Some(AgentStatus::Responding)
+	} else if tools_running {
+		Some(AgentStatus::RunningTools)
+	} else {
+		None
+	}
+}
+
 /// Waits until `cancel` becomes true, polling every 100 ms.
 pub(in crate::ui) async fn wait_until_cancelled(cancel: &Arc<AtomicBool>) {
 	while !cancel.load(Ordering::SeqCst) {
@@ -507,5 +540,16 @@ mod tests {
 			apply_font_family(" Inter, 'Noto Sans JP', sans-serif "),
 			Some("Inter, 'Noto Sans JP', sans-serif")
 		);
+	}
+
+	#[test]
+	fn shows_a_status_only_while_working() {
+		assert_eq!(agent_status(false, false), None);
+		assert_eq!(agent_status(true, false), Some(AgentStatus::Responding));
+		assert_eq!(agent_status(false, true), Some(AgentStatus::RunningTools));
+		// Streaming a reply wins over a tool that is still finishing.
+		assert_eq!(agent_status(true, true), Some(AgentStatus::Responding));
+		assert_eq!(AgentStatus::Responding.label(), "応答中");
+		assert_eq!(AgentStatus::RunningTools.label(), "ツール実行中");
 	}
 }

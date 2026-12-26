@@ -42,12 +42,19 @@ impl AgentProvider for MockProvider {
 		let tool_scope = self.tool_scope;
 		std::thread::spawn(move || {
 			let send = |event: ProviderEvent| -> bool { tx.send(event).is_ok() };
-			let sleep = |cancel: &Arc<AtomicBool>| -> bool {
+			// Long pauses for the "ゆっくり" prompt so E2E can observe the
+			// in-progress status before the mock finishes.
+			let slow = matches!(
+				&last,
+				Some(ProviderMessage::User { content, .. }) if content.contains("ゆっくり")
+			);
+			let sleep = move |cancel: &Arc<AtomicBool>| -> bool {
+				let step = if slow { 40 } else { 1 };
 				for _ in 0..10 {
 					if cancel.load(Ordering::SeqCst) {
 						return false;
 					}
-					std::thread::sleep(Duration::from_millis(1));
+					std::thread::sleep(Duration::from_millis(step));
 				}
 				true
 			};
@@ -118,7 +125,7 @@ impl AgentProvider for MockProvider {
 						"action": "run",
 						"name": "調査",
 						"prompt": if content.contains("待機") {
-							"ファイル検索をして README を確認"
+							"ファイル検索をして ゆっくり README を確認"
 						} else {
 							"README を確認"
 						},

@@ -211,8 +211,9 @@ test("new conversation clears the thread and proposals", async () => {
     await app.press("id:new-conversation");
     await app.waitFor("text:メッセージを入力して、エージェントに依頼してください。");
     expect(app.shows("id:approve")).toBe(false);
-    expect(app.texts()).toContain("承認待ち: 0 件");
+    expect(app.shows("id:chat-status")).toBe(false);
   } finally {
     await removeWorkspace(dir);
   }
 });
+

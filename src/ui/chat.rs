@@ -10,7 +10,6 @@ use nsh_icon_tabler::{Icon, Tabler, icon, labeled_icon};
 
 use crate::agent::{ProviderMessage, ToolCall};
 use crate::core::settings::SendKey;
-use crate::core::workspace::ProposalStatus;
 
 use super::controller::{Controller, matching_slash_commands};
 use super::widgets::{
@@ -128,18 +127,14 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 						.gap_3()
 						.child(dynamic({
 							let ctrl = ctrl.clone();
-							move || {
-								let count = ctrl
-									.proposals
-									.get()
-									.iter()
-									.filter(|p| p.status == ProposalStatus::Pending)
-									.count();
-								icon_label(
-									Tabler::FileDiff,
-									&format!("承認待ち: {count} 件"),
-									move || theme().muted_foreground,
-								)
+							move || match ctrl.agent_status() {
+								Some(status) => view()
+									.test_id("chat-status")
+									.child(icon_label(Tabler::Loader2, status.label(), move || {
+										theme().muted_foreground
+									}))
+									.into_element(),
+								None => view().into_element(),
 							}
 						}))
 						.child(export_button(&ctrl))

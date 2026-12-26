@@ -46,7 +46,10 @@ impl Controller {
 // ビュー側: クロージャごとに ctrl を clone
 .child(dynamic({
     let ctrl = ctrl.clone();
-    move || text(format!("承認待ち: {} 件", ctrl.proposals.get().len()))
+    move || match ctrl.agent_status() {
+        Some(status) => view().child(icon_label(Tabler::Loader2, status.label(), move || theme().muted_foreground)).into_element(),
+        None => view().into_element(),
+    }
 }))
 ```
 

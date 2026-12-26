@@ -304,6 +304,7 @@ impl Controller {
 		std::thread::spawn(move || provider.stream_turn(&messages, cancel, tx));
 		self.busy.set(true);
 		self.streaming.set(true);
+		self.tool_running.set(false);
 		self.error.set(None);
 
 		let ctrl = self.clone();
@@ -319,6 +320,7 @@ impl Controller {
 							cancel_watch.store(true, Ordering::SeqCst);
 							ctrl.error.set(Some("応答がタイムアウトしました (300秒)".into()));
 							ctrl.busy.set(false);
+							ctrl.tool_running.set(false);
 							ctrl.cancel.borrow_mut().take();
 							ctrl.save_session();
 							return;
@@ -378,6 +380,7 @@ impl Controller {
 						}
 						ProviderEvent::Done => {
 							ctrl.streaming.set(false);
+							ctrl.tool_running.set(false);
 							if ctrl.start_next_queued_message() {
 								return;
 							}
@@ -390,6 +393,7 @@ impl Controller {
 						}
 						ProviderEvent::Error(message) => {
 							ctrl.streaming.set(false);
+							ctrl.tool_running.set(false);
 							ctrl.error.set(Some(message));
 							ctrl.busy.set(false);
 							ctrl.cancel.borrow_mut().take();
@@ -409,6 +413,7 @@ impl Controller {
 				{
 					ctrl.streaming.set(false);
 					ctrl.busy.set(false);
+					ctrl.tool_running.set(false);
 					ctrl.save_session();
 					ctrl.maybe_notify_response();
 					ctrl.maybe_auto_compact();

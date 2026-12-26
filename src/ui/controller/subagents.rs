@@ -197,6 +197,7 @@ impl Controller {
 				return;
 			}
 		};
+		self.tool_running.set(true);
 		let mut results: Vec<(String, String)> = Vec::new();
 		let mut added: Vec<ChangeProposal> = Vec::new();
 		let mut waiting_on_subagent = false;
@@ -392,11 +393,14 @@ impl Controller {
 				}
 			});
 		}
+		// The sub-agent keeps running in the background, so the status stays
+		// ツール実行中 until it reports back.
 		if waiting_on_subagent {
 			// The `wait` call is answered when its sub-agent finishes;
 			// keep the turn alive until then.
 			return;
 		}
+		self.tool_running.set(false);
 		if waiting_on_question {
 			// The `ask_user` call is answered when the user replies. Keep
 			// any other proposals from this batch so no tool call is lost.

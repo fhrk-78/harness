@@ -370,6 +370,19 @@ impl Controller {
 		Ok(())
 	}
 
+	/// What the agent is doing right now for the chat header's status: the
+	/// model's reply streaming (`応答中`), a tool call executing (`ツール実行中`)
+	/// or nothing (idle, compaction, or waiting for the user's approval or
+	/// answer).
+	pub(in crate::ui) fn agent_status(&self) -> Option<AgentStatus> {
+		let tools_running = self.tool_running.get()
+			|| self
+				.proposals
+				.get()
+				.iter()
+				.any(|proposal| proposal.status == ProposalStatus::Running);
+		agent_status(self.streaming.get(), tools_running)
+	}
 	/// Cancels the in-flight worker (if any) and ignores its late events.
 	pub(super) fn cancel_active(&self) {
 		if let Some(flag) = self.cancel.borrow_mut().take() {
@@ -377,6 +390,7 @@ impl Controller {
 		}
 		self.compacting.set(false);
 		self.streaming.set(false);
+		self.tool_running.set(false);
 		self.generation.set(self.generation.get() + 1);
 		self.subagent_manager.cancel_all();
 		self.refresh_subagents();

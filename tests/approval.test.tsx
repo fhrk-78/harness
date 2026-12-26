@@ -25,7 +25,10 @@ test("approves a proposed change and writes the file", async () => {
     expect(app.texts().some((t) => t.includes("hello.txt を作成する提案をします"))).toBe(true);
     expect(app.shows("id:toggle-tool-calls-1")).toBe(true);
     expect(app.texts().some((t) => t.includes("ツール: write_file"))).toBe(false);
-    expect(app.texts()).toContain("承認待ち: 1 件");
+    // No pending-count label any more; waiting for approval shows no
+    // in-progress status.
+    expect(app.texts().some((t) => t.includes("承認待ち"))).toBe(false);
+    expect(app.shows("id:chat-status")).toBe(false);
     expect(app.shows("id:send")).toBe(false);
     expect(app.shows("id:stop")).toBe(true);
 
@@ -139,3 +142,4 @@ test("stopping while awaiting approval rejects the proposal", async () => {
     await removeWorkspace(dir);
   }
 });
+

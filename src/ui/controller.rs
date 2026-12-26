@@ -289,6 +289,9 @@ pub(crate) struct Controller {
 	pub(super) proposals: Signal<Vec<ChangeProposal>>,
 	pub(super) busy: Signal<bool>,
 	streaming: Signal<bool>,
+	/// Whether a tool call (read-only tool, approved command, MCP call or
+	/// sub-agent) is executing right now; shown as the header's status.
+	pub(super) tool_running: Signal<bool>,
 	/// Whether a context compression request is in flight.
 	pub(super) compacting: Signal<bool>,
 	pub(super) error: Signal<Option<String>>,
@@ -457,6 +460,7 @@ impl Controller {
 			busy: signal(false),
 			streaming: signal(false),
 			compacting: signal(false),
+			tool_running: signal(false),
 			error: signal(None),
 			generation: Rc::new(Cell::new(0)),
 			copy_notice_generation: Rc::new(Cell::new(0)),

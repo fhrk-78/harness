@@ -37,6 +37,7 @@ impl Controller {
 			self.question_answer.set(String::new());
 			self.question_error.set(None);
 			self.busy.set(pending);
+			self.tool_running.set(false);
 			self.selected_provider.set(provider);
 			self.selected_model.set(model);
 			self.mode.set(session.mode);
@@ -283,6 +284,7 @@ impl Controller {
 				self.question_error.set(None);
 				self.input_text.set(String::new());
 				self.busy.set(false);
+				self.tool_running.set(false);
 				self.error.set(None);
 			});
 		}
@@ -350,6 +352,7 @@ impl Controller {
 		if active_empty {
 			batch(|| {
 				self.busy.set(false);
+				self.tool_running.set(false);
 				self.error.set(None);
 			});
 			return;
