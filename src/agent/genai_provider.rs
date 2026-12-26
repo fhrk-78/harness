@@ -1,4 +1,4 @@
-//! genai-based provider integration: adapter metadata, API-key overrides,
+﻿//! genai-based provider integration: adapter metadata, API-key overrides,
 //! model listing, one-shot completions and streaming chat with tools.
 
 use std::collections::{BTreeMap, HashMap};
@@ -203,7 +203,13 @@ pub(crate) fn complete_text_with_client(
 	model: &str,
 	prompt: &str,
 ) -> Result<String, String> {
-	let system = system_prompt(None, None, &Default::default(), AgentMode::Chat);
+	let system = system_prompt(
+		None,
+		None,
+		&Default::default(),
+		AgentMode::Chat,
+		Default::default(),
+	);
 	let request = ChatRequest::from_user(prompt).with_system(system);
 	let model = ModelIden::new(kind, model.to_string());
 	let options = with_opencode_go_session(kind, custom_base_url, ChatOptions::default());
@@ -334,6 +340,10 @@ pub(crate) fn build_chat_request(
 		config.skills_catalog.as_deref(),
 		&config.prompt_settings,
 		config.mode,
+		crate::core::system_prompt::PromptState {
+			goal: config.goal.as_deref(),
+			todos: &config.todos,
+		},
 	);
 	let mut request = ChatRequest::from_system(system);
 	for message in messages {

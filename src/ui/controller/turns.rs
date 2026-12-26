@@ -1,4 +1,4 @@
-//! Chat turns: provider building, context tokens, compaction, notifications and cancellation.
+﻿//! Chat turns: provider building, context tokens, compaction, notifications and cancellation.
 
 use super::*;
 
@@ -149,6 +149,8 @@ impl Controller {
 					agents_md,
 					skills_catalog,
 					prompt_settings: self.prompt_settings.get_untracked(),
+					goal: self.goal.get_untracked(),
+					todos: self.todos.get_untracked(),
 					mode,
 					mcp_tools: self.mcp_tool_specs_untracked(),
 					tool_scope,
@@ -180,12 +182,16 @@ impl Controller {
 				.without(&disabled_skills);
 		let skills_catalog = skills.prompt_section();
 		let mcp_tools = agent::mcp_tool_specs(&self.mcp_tool_specs());
-		context::system_tokens_with_tools(
+		context::system_tokens_with_state(
 			settings,
 			agents_md.as_deref(),
 			skills_catalog.as_deref(),
 			mode,
 			&mcp_tools,
+			system_prompt::PromptState {
+				goal: self.goal.get().as_deref(),
+				todos: &self.todos.get(),
+			},
 		)
 	}
 

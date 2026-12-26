@@ -1,4 +1,4 @@
-# ツール・承認フロー・安全性
+﻿# ツール・承認フロー・安全性
 
 ## 編集ポリシー（最重要の不変条件）
 
@@ -37,12 +37,14 @@
 | `read_skill` | `name`, `path?` | 自動実行。スキルカタログの `name` の `SKILL.md`（既定）または同梱ファイル（`path` はスキルフォルダ相対）を読む。フォルダ外への `..`・絶対パス・シンボリックリンク逸脱は拒否、20,000 文字で切り詰め |
 | `ask_user` | `questions`（文字列配列。互換のため単数 `question` も可） | 自動実行（質問待ち）。依頼の不明瞭な点を確認する質問を右レビューペインの質問パネルに表示し、ユーザーの回答を待つ。空の質問は除外し、空配列・重複待ちはエラー文字列を返す。回答すると `ProviderMessage::Tool`（`User answered:\n<回答>`）としてモデルへ返し、ターンを再開する。`stop` / キャンセル時は `Cancelled by the user. The question was not answered.` を返す。Action モードの通常ターンのみ公開（読み取り専用サブエージェントには渡さない）。`notify_response` がオンなら質問表示時に OS 通知も出す（「質問確認（`ask_user` ツール）」参照） |
 | `subagent` | `action` (`run` / `status` / `wait` / `cancel` / `list`), `prompt?`, `name?`, `id?` | 自動実行（読み取り専用のサブエージェント管理）。`run` は現在のモデル・API キー・プロンプト設定でバックグラウンドのサブエージェントを開始し、`sub-1`, `sub-2`, ... の id を返す。サブエージェントは**読み取り専用ツール（`list_files` / `search_files` / `read_file` / `read_skill`）だけ**を使える（`ToolScope::ReadOnly`、変更系ツール・MCP ツールは渡さない）。`status` は id 指定で詳細、省略で一覧、`wait` は実行中なら完了を待って結果を返し（`pending_subagent_waits` に登録してサブエージェント完了時に `Tool` メッセージで答え、ターンを続ける）、`cancel` は停止要求、`list` は一覧。1サブエージェントは最大 12 ステップ・300 秒（応答待ちの間も 10ms ごとに期限とキャンセルを確認）・結果 20,000 文字上限で、結果は `Sub-agent <id> completed:\n...` / `failed: ...` / `was cancelled.` の形式で返る |
+| `set_goal` | `goal` | 自動実行。セッションの目標を設定する（trim・2,000 文字上限、空文字で解除）。エージェント自身のための状態で UI には表示せず、Action モードのシステムプロンプトに `# Goal` セクションとして載る。`SessionData::goal` に保存する |
+| `set_todo` | `todos`（`{ content, status }` の配列） | 自動実行。TODO リストを丸ごと置き換える（空 content の項目はスキップ、未知の status は `pending`、最大 20 件・各 200 文字）。status は `pending` / `in_progress` / `completed`。右レビューペイン上部の `todo-list` に表示し、Action モードのシステムプロンプトに `# Todo` セクションとして載る。`SessionData::todos` に保存する |
 | `write_file` | `path`, `content` | 提案を作成（要承認） |
 | `replace_in_file` | `path`, `old_text`, `new_text` | 提案を作成（要承認）。`old_text` は一意に一致すること |
 | `run_command` | `command` | 提案を作成（要承認）。ワークスペースルートで Windows は `pwsh.exe` → `powershell.exe` → `cmd.exe` の順に利用可能なシェル（spawn 失敗時のみフォールバック、シェル起動後の非ゼロ終了では再実行しない）、非 Windows は `sh -c`。120 秒タイムアウト、stdout/stderr は各 8,000 文字で切り詰め。タイムアウト・停止時はプロセスツリーごと終了する |
 | `mcp__<server>__<tool>` | MCP ツールの `inputSchema` に従う引数 | 提案を作成（要承認）。承認後に接続中の rmcp クライアントで `call_tool`、120 秒タイムアウト、結果は 20,000 文字上限。接続済み・有効なサーバーのツールだけ Action モードで公開する |
 
-ツール定義は `agent::tools::tool_specs()`（組み込み9ツール）と `agent::tools::mcp_tool_specs()`（接続済み MCP ツール）に集約している。新しいツールを追加したら `tool_specs()` / `mcp_tool_specs()`、`Controller::handle_tool_calls`、`src/ui/widgets.rs` の `tool_icon` を更新する。読み取り専用の組み込みツール（`list_files` / `search_files` / `read_file` / `read_skill`）は `agent::tools::is_read_only_tool` / `run_read_only_tool` に集約し、メインの `handle_tool_calls` とサブエージェントの両方が同じ実装を使う。MCP ツールの公開名・接続管理・結果整形は `src/agent/mcp/mod.rs`（[mcp.md](mcp.md) 参照）。
+ツール定義は `agent::tools::tool_specs()`（組み込み11ツール）と `agent::tools::mcp_tool_specs()`（接続済み MCP ツール）に集約している。新しいツールを追加したら `tool_specs()` / `mcp_tool_specs()`、`Controller::handle_tool_calls`、`src/ui/widgets.rs` の `tool_icon` を更新する。読み取り専用の組み込みツール（`list_files` / `search_files` / `read_file` / `read_skill`）は `agent::tools::is_read_only_tool` / `run_read_only_tool` に集約し、メインの `handle_tool_calls` とサブエージェントの両方が同じ実装を使う。MCP ツールの公開名・接続管理・結果整形は `src/agent/mcp/mod.rs`（[mcp.md](mcp.md) 参照）。
 
 ### 質問確認（`ask_user` ツール）
 
@@ -61,6 +63,16 @@
 - 完了すると `SubagentEvent::Finished` を送り、`Controller::start_subagent_events` の受信タスクが `refresh_subagents()` と `answer_finished_subagent_waits()` を呼ぶ。`answer_finished_subagent_waits` は待機中の `subagent` 呼び出しに `Tool` メッセージを追加して `maybe_continue_turn()` する（`maybe_continue_turn` は `has_pending_subagent_waits()` が真の間は次ターンを開始しない）
 - `Controller::stop` / `cancel_active`（セッション切替・ワークスペースを開く・新しい会話など）は `subagent_manager.cancel_all()` で実行中のサブエージェントを止め、`pending_subagent_waits` の呼び出しにはキャンセル結果を `Tool` メッセージとして追加する（会話の整合性を保つため）
 - レビューペインの `subagent_section` はサブエージェントがあるときだけ `subagent-list` を表示し、各行 `subagent-{id}` に名前・id・状態（`running` / `completed` / `failed` / `cancelled`）・結果またはプロンプトの抜粋と、実行中の `cancel-subagent-{id}` ボタン（`Controller::cancel_subagent`）を置く
+
+### 目標と TODO（`set_goal` / `set_todo` ツール）
+
+- 実体は `src/core/todo.rs`（NSH 非依存）。`TodoStatus`（`Pending` / `InProgress` / `Completed`）、`TodoItem { content, status }`、`parse_goal` / `parse_todos` / `goal_section` / `todo_section` / `summarize` を置く
+- どちらも読み取り専用扱いの自動実行ツール（承認不要）。`Controller::handle_tool_calls` の `"set_goal"` / `"set_todo"` 分岐が `todo::parse_goal` / `todo::parse_todos` の結果を `Controller::goal` / `Controller::todos` に反映し、`save_session` で `SessionData::goal` / `SessionData::todos` に保存する
+- `set_goal` は `{ goal }` を受け取る（`goal` が無ければ `Error: goal が必要です`）。trim し 2,000 文字で切り詰め、空文字なら解除。目標はエージェント自身のための状態で UI には表示しない（`# Goal` セクションとして Action モードのシステムプロンプトにだけ載る）
+- `set_todo` は `{ todos: [{ content, status }] }` を受け取り、リストを丸ごと置き換える。空 content の項目はスキップ、未知の status は `pending` にフォールバック、最大 20 件・各 200 文字。空配列でクリア。コンテキストには成功時に `Todo list updated: 3 件 (完了 1 / 進行中 1 / 未着手 1)` のような結果を返す
+- システムプロンプトは `system_prompt::compose_with_state(..., PromptState { goal, todos })` が組み立て、Action モードのときだけ `# Goal` / `# Todo` セクションを追記する（Chat モードでは載せない）。`Controller::system_prompt_tokens` / `context::system_tokens_with_state` も同じ状態を含めて推定する
+- 右レビューペイン上部の `todo_section`（`todo-list`）が `Controller::todos` を表示する。見出しに `ToDo` と完了数（`1/3`）、各行 `todo-item-{index}` に状態アイコン（`CircleCheck` / `Loader2` / `Circle`）・内容・状態ラベル（`完了` / `進行中` / `未着手`）を並べる。TODO が空のときは何も表示しない
+- セッションごとに保存し、セッション切替・新しい会話で復元・クリアされる
 
 ## スキル（`.agents/skills`）
 
@@ -86,5 +98,6 @@
 - `maybe_continue_turn()` は `busy` かつ `Pending` / `Running` の提案が無いときだけ次のプロバイダターンを開始する
 - `停止`（`stop()`）は実行中ワーカーをキャンセルし、`Pending` の提案を `Rejected` にしてキャンセル結果を Tool メッセージとして追加する（会話の整合性を保つため。MCP は `Cancelled by the user before approval. The MCP tool was not run.`）。`Running` のコマンド・MCP 呼び出しがあれば `busy` は true のまま完了を待つ
 - コマンド結果の整形は `command_result`（終了コード / タイムアウト / stdout / stderr の切り詰め）、MCP 結果の整形は `agent/mcp/mod.rs` の `format_call_result`（ContentBlock のテキスト化・画像/音声/リソースのプレースホルダ・`is_error` の `Error: ` 付与・20,000 文字切り詰め）
+
 
 

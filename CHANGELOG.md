@@ -1,5 +1,6 @@
-# 26.beta-2
+﻿# 26.beta-2
 
+- Enhance: エージェントがセッションの目標を設定する `set_goal` ツールと TODO リストを管理する `set_todo` ツール（`pending` / `in_progress` / `completed`）を追加。TODO は右レビューペイン上部に表示し、目標と TODO は Action モードのシステムプロンプトに載せてセッションごとに保存する（目標は UI に表示しない）
 - Enhance: チャットヘッダーの「承認待ち: n 件」表示を削除し、作業中だけ表示するステータス（`応答中` / `ツール実行中`、空き時は非表示）を追加
 - Refactor: `src/` のフォルダー構成を整理し、NSH 非依存のドメインを `src/core/`、補助モデル呼び出し（タイトル生成・承認判定・コンテキスト圧縮）を `src/agent/helper/`、設定ページをタブ別の `src/ui/settings/` に分類。`Controller` を機能別サブモジュール（`providers` / `custom_providers` / `sessions` / `app_settings` / `input` など）に分割し、大きいモジュールの単体テストを `tests.rs` に分離（挙動は変えていない）
 - Enhance: 設定に「インターフェイス」タブを追加し、テーマ設定を「全般」タブから移動。UI とコード（Markdown のコード・差分ビュー）のフォントファミリー（フォールバック付き）と文字サイズ (pt) を設定できるように（未指定は従来通り、`settings.json` に保存）
@@ -54,5 +55,6 @@
 - Enhance: 高頻度でメンテされている`genai`crateを採用し、多数のプロバイダーに対応しました
 - Feat: テーマ変更ができるようになりました
 - Feat: 圧縮機能を追加
+
 
 

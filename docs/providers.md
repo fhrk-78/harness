@@ -99,7 +99,7 @@
   - `ProviderMessage::Assistant` → テキストと `ContentPart::ToolCall`（引数 JSON をパースし、失敗時は文字列のまま）
   - `ProviderMessage::Tool` → `ToolResponse::new(call_id, content)` の Tool メッセージ
   - `ProviderMessage::Summary` → `[Summary of the earlier conversation]\n...` を付けた user メッセージ
-  - Action モードのみ `tools` に組み込み 9 ツール（`Tool::new(name).with_description(...).with_schema(...)`）に加えて接続済み MCP サーバーのツール（`ProviderConfig::mcp_tools`、`mcp__<server>__<tool>`）を設定する。Chat モードでは `tools` を付けず、システムプロンプトも Chat 用（スキルカタログ・ツール用デフォルトセグメント・MCP ツールなし）。`ProviderConfig::scope()` が `ToolScope::ReadOnly`（サブエージェント）のときは読み取り専用の組み込み 4 ツール（`list_files` / `search_files` / `read_file` / `read_skill`）だけを渡す
+  - Action モードのみ `tools` に組み込み 11 ツール（`Tool::new(name).with_description(...).with_schema(...)`）に加えて接続済み MCP サーバーのツール（`ProviderConfig::mcp_tools`、`mcp__<server>__<tool>`）を設定する。Chat モードでは `tools` を付けず、システムプロンプトも Chat 用（スキルカタログ・ツール用デフォルトセグメント・MCP ツールなし）。`ProviderConfig::scope()` が `ToolScope::ReadOnly`（サブエージェント）のときは読み取り専用の組み込み 4 ツール（`list_files` / `search_files` / `read_file` / `read_skill`）だけを渡す
 - ストリーミングは `ChatOptions::default().with_capture_tool_calls(true)`。`ChatStreamEvent::Chunk` を `ProviderEvent::TextDelta` として送り、`ChatStreamEvent::End` の `captured_tool_calls()` から `ToolCall { id, name, arguments }` を取り出して `ProviderEvent::ToolCalls` を送る。ツール呼び出しが無ければ `ProviderEvent::Done`
 - 停止・キャンセルは、ストリーム開始前の接続待ちも含めて `cancel` フラグを 100ms ごとに確認し、立っていればリクエスト/ストリームを破棄して終了する。ストリーム中も 100ms ごとのタイマーと競合させ、応答イベントが 300 秒届かない場合は UI 側の待機をタイムアウトにする。エラーは `ProviderEvent::Error` として UI に渡す
 - Chat モードでツール呼び出しが返った場合は従来どおり `Controller` が「Chat モードではツールを利用できません。」エラーでターンを止める
@@ -116,7 +116,7 @@
 ## Action / Chat モード
 
 - `AgentMode` はセッションごとの実行モードで、`Action`（既定）と `Chat` がある。`Controller::mode` に保持し、`SessionData::mode` として保存・復元する（旧セッションファイルは `Action` 扱い）
-- **Action**: ツール定義（組み込み 9 ツール + 接続済み MCP ツール）をリクエストに含める。システムプロンプトは有効なデフォルトセグメント + ユーザー追加セグメント + `AGENTS.md` + スキルカタログ。ツール呼び出しは承認フローに従う（MCP ツールは全件承認必須、[mcp.md](mcp.md)）
+- **Action**: ツール定義（組み込み 11 ツール + 接続済み MCP ツール）をリクエストに含める。システムプロンプトは有効なデフォルトセグメント + ユーザー追加セグメント + `AGENTS.md` + スキルカタログ。ツール呼び出しは承認フローに従う（MCP ツールは全件承認必須、[mcp.md](mcp.md)）
 - **Chat**: ツールを送らず、ツール用のデフォルトセグメントとスキルカタログも使わない。システムプロンプトは `CHAT_MODE_SEGMENT` + ユーザー追加セグメント + `AGENTS.md`
 - 切替 UI: 入力欄・送信ボタンの下の段で承認ポリシー選択の左隣にある `chat-mode-action` / `chat-mode-chat` ボタン（`chat-mode-toggle`）。切替時に `select_mode` がセッションを保存する
 
@@ -199,6 +199,7 @@ nsh run
 - プロバイダー一覧は `src/ui/settings/providers/mod.rs`、MCP サーバー一覧・追加フォーム・編集モーダルは `src/ui/settings/mcp/mod.rs` に分離している。各プロバイダーのカードは外側を静的なツリーで組み、オン/オフ・取得状態・選択中カードのモデルドロップダウンだけを内側の `dynamic` にする（API キー入力欄を `dynamic` の外に置くことで、1文字入力するたびに再構築されてフォーカスが外れるのを防ぐ）
 - モデルのドロップダウンは `nsh_base::select()` を `searchable(true)`・`search_test_id("provider-model-search")` で使い、`value` は選択中プロバイダーが一致し `selected_model` が空でないときだけ `Some(...)`、それ以外は `None` を返す（トリガーも同じ条件でモデル名を表示し、未選択時は空にする）
 - 独自プロバイダー一覧は `src/ui/settings/providers/mod.rs` にあり、プロバイダータブ内の内側タブで genai と分ける。genai タブは `provider-genai-panel`（説明・`provider-search-input`・genai カード）、独自プロバイダータブは `provider-custom-panel` / `custom-providers-section`（説明・テンプレート・追加フォーム・カード一覧）を表示する。テンプレートは `custom-provider-templates` に3カテゴリ（`custom-template-category-cloud` / `gateway` / `local`、`Cloud` / `Network` / `DeviceDesktop` アイコン）でボタン `custom-provider-template-{id}` を並べ、押すと `Controller::apply_custom_provider_template` が名前と URL を埋める（API キーは保持）。追加フォームは `custom-provider-name-input` / `custom-provider-url-input` / `custom-provider-key-input` と `add-custom-provider` / `clear-custom-provider-draft`、エラーは `custom-provider-add-error`。カードは登録順の `custom-provider-{index}`・`toggle-custom-provider-{index}`・`custom-provider-key-input-{index}`・`refresh-custom-provider-{index}`・`remove-custom-provider-{index}`、選択中カードにはモデル一覧のアコーディオン `custom-provider-models`（トリガー `toggle-custom-provider-models-{index}`、既定で折りたたみ）と各モデル `custom-model-{index}`（最大コンテキスト・1M トークンあたり料金を表示し、押すとそのモデルを選択）を表示する。展開状態は `Controller::custom_provider_models_expanded`（プロバイダ ID ごと）に持ち、設定を開き直すとリセットされる
+
 
 
 

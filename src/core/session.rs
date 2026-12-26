@@ -15,6 +15,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::agent::{AgentMode, ApprovalPolicy, ProviderMessage};
+use crate::core::todo::TodoItem;
 use crate::core::workspace::ChangeProposal;
 
 const LEGACY_FILE: &str = "session.json";
@@ -85,6 +86,14 @@ pub struct SessionData {
 	/// User messages waiting for the current turn to finish.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub queued_messages: Vec<ProviderMessage>,
+	/// The session goal the agent set with the `set_goal` tool (kept for
+	/// the agent; not shown in the UI).
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub goal: Option<String>,
+	/// The todo list the agent maintains with the `set_todo` tool, shown in
+	/// the review pane.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub todos: Vec<TodoItem>,
 	/// When the session was last saved, in milliseconds since the epoch.
 	pub updated_at: u64,
 }
@@ -103,6 +112,8 @@ impl Default for SessionData {
 			conversation: Vec::new(),
 			proposals: Vec::new(),
 			pending_question: None,
+			goal: None,
+			todos: Vec::new(),
 			queued_messages: Vec::new(),
 			updated_at: 0,
 		}
@@ -407,6 +418,8 @@ mod tests {
 			proposals: Vec::new(),
 			pending_question: None,
 			queued_messages: Vec::new(),
+			goal: None,
+			todos: Vec::new(),
 			updated_at: 42,
 		}
 	}
@@ -542,5 +555,33 @@ mod tests {
 		}]);
 		assert_eq!(attachment_title, "notes.txt");
 		assert_ne!(new_id(), new_id());
+	}
+
+	#[test]
+	fn round_trips_the_goal_and_todo_list() {
+		let mut session = sample("ws", "hello");
+		session.goal = Some("Ship it".into());
+		session.todos = vec![
+			crate::core::todo::TodoItem {
+				content: "調査".into(),
+				status: crate::core::todo::TodoStatus::Completed,
+			},
+			crate::core::todo::TodoItem {
+				content: "実装".into(),
+				status: crate::core::todo::TodoStatus::InProgress,
+			},
+		];
+		let json = serde_json::to_string(&session).unwrap();
+		assert!(json.contains("Ship it"));
+		assert!(json.contains("in_progress"));
+		let loaded: SessionData = serde_json::from_str(&json).unwrap();
+		assert_eq!(loaded.goal.as_deref(), Some("Ship it"));
+		assert_eq!(loaded.todos, session.todos);
+
+		// Older session files without goal / todos load as empty.
+		let legacy = r#"{"id":"s-1","workspace":null,"title":"t","selected_provider":null,"selected_model":"","mode":"action","approval_policy":"manual","conversation":[],"proposals":[],"updated_at":1}"#;
+		let loaded: SessionData = serde_json::from_str(legacy).unwrap();
+		assert_eq!(loaded.goal, None);
+		assert!(loaded.todos.is_empty());
 	}
 }

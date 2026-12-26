@@ -16,4 +16,5 @@ pub mod skills;
 pub mod storage;
 pub mod subagent;
 pub mod system_prompt;
+pub mod todo;
 pub mod workspace;

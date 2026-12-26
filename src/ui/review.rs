@@ -57,6 +57,10 @@ pub(super) fn review_pane(ctrl: &Controller) -> impl IntoElement {
 		)
 		.child(dynamic({
 			let ctrl = ctrl.clone();
+			move || todo_section(&ctrl)
+		}))
+		.child(dynamic({
+			let ctrl = ctrl.clone();
 			move || {
 				if ctrl.pending_question.get().is_some() {
 					return question_panel(&ctrl);
@@ -436,6 +440,93 @@ fn subagent_section(ctrl: &Controller) -> AnyElement {
 			);
 		}
 		section = section.child(row);
+	}
+	section.into_element()
+}
+
+/// The todo list the agent maintains with the `set_todo` tool, shown at the
+/// top of the review pane (empty when there is none).
+fn todo_section(ctrl: &Controller) -> AnyElement {
+	let todos = ctrl.todos.get();
+	if todos.is_empty() {
+		return view().into_element();
+	}
+	let done = todos
+		.iter()
+		.filter(|item| item.status == crate::core::todo::TodoStatus::Completed)
+		.count();
+	let mut section = view()
+		.test_id("todo-list")
+		.w_full()
+		.flex_col()
+		.gap_2()
+		.px_4()
+		.py_3()
+		.border_b_1()
+		.border_color(move || theme().border)
+		.child(
+			view()
+				.flex_row()
+				.items_center()
+				.justify_between()
+				.child(icon_label(Tabler::ListCheck, "ToDo", move || {
+					theme().card_foreground
+				}))
+				.child(
+					text(format!("{done}/{}", todos.len()))
+						.text_size(px(11.0))
+						.text_color(move || theme().muted_foreground),
+				),
+		);
+	for (index, item) in todos.iter().enumerate() {
+		let status = item.status;
+		let completed = status == crate::core::todo::TodoStatus::Completed;
+		let in_progress = status == crate::core::todo::TodoStatus::InProgress;
+		let glyph = if completed {
+			Tabler::CircleCheck
+		} else if in_progress {
+			Tabler::Loader2
+		} else {
+			Tabler::Circle
+		};
+		section = section.child(
+			view()
+				.test_id(&format!("todo-item-{index}"))
+				.w_full()
+				.flex_row()
+				.items_center()
+				.gap_2()
+				.child(icon(glyph).size(px(14.0)).text_color(move || {
+					if completed {
+						theme().muted_foreground
+					} else if in_progress {
+						theme().primary
+					} else {
+						theme().card_foreground
+					}
+				}))
+				.child(
+					text(item.content.clone())
+						.text_size(px(12.0))
+						.font_weight(if in_progress {
+							FontWeight::SEMIBOLD
+						} else {
+							FontWeight::NORMAL
+						})
+						.text_color(move || {
+							if completed {
+								theme().muted_foreground
+							} else {
+								theme().card_foreground
+							}
+						}),
+				)
+				.child(
+					text(status.label())
+						.text_size(px(11.0))
+						.text_color(move || theme().muted_foreground),
+				),
+		);
 	}
 	section.into_element()
 }

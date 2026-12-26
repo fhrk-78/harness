@@ -12,6 +12,8 @@ impl Controller {
 		);
 		let pending_question = session.pending_question.clone();
 		let queued_messages = session.queued_messages.clone();
+		let goal = session.goal.clone();
+		let todos = session.todos.clone();
 		let pending = pending_question.is_some()
 			|| session
 				.proposals
@@ -34,6 +36,8 @@ impl Controller {
 			self.proposals.set(session.proposals.clone());
 			self.pending_question.set(pending_question);
 			self.queued_messages.set(queued_messages);
+			self.goal.set(goal);
+			self.todos.set(todos);
 			self.question_answer.set(String::new());
 			self.question_error.set(None);
 			self.busy.set(pending);
@@ -59,6 +63,8 @@ impl Controller {
 		let proposals = self.proposals.get_untracked();
 		let pending_question = self.pending_question.get_untracked();
 		let queued_messages = self.queued_messages.get_untracked();
+		let goal = self.goal.get_untracked();
+		let todos = self.todos.get_untracked();
 		let active = self.active_session.get_untracked();
 		let mut store = self.store.borrow_mut();
 		if let Some(id) = &active {
@@ -72,6 +78,8 @@ impl Controller {
 				data.proposals = proposals;
 				data.pending_question = pending_question;
 				data.queued_messages = queued_messages;
+				data.goal = goal;
+				data.todos = todos;
 				if data.title.is_empty() || data.title == session::DEFAULT_TITLE {
 					let derived = session::title_from_messages(&data.conversation);
 					if derived != session::DEFAULT_TITLE {
@@ -118,6 +126,8 @@ impl Controller {
 			proposals: Vec::new(),
 			pending_question: None,
 			queued_messages: Vec::new(),
+			goal: None,
+			todos: Vec::new(),
 			updated_at: session::now_millis(),
 		}
 	}
@@ -280,6 +290,8 @@ impl Controller {
 				self.pending_attachments.set(Vec::new());
 				self.proposals.set(Vec::new());
 				self.pending_question.set(None);
+				self.goal.set(None);
+				self.todos.set(Vec::new());
 				self.question_answer.set(String::new());
 				self.question_error.set(None);
 				self.input_text.set(String::new());

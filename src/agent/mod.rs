@@ -251,6 +251,12 @@ pub struct ProviderConfig {
 	/// The `# Skills` catalog section (user + workspace skills), appended to
 	/// the system prompt (`None` when no skills are available).
 	pub skills_catalog: Option<String>,
+	/// The session goal set with the `set_goal` tool (Action mode only;
+	/// appended to the system prompt when set).
+	pub goal: Option<String>,
+	/// The todo list maintained with the `set_todo` tool (Action mode only;
+	/// appended to the system prompt when non-empty).
+	pub todos: Vec<crate::core::todo::TodoItem>,
 	/// User system prompt settings (added segments and default on/off).
 	pub prompt_settings: PromptSettings,
 	/// Whether this turn runs with tools (Action) or plain chat (Chat).

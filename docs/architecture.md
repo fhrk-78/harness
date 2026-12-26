@@ -1,4 +1,4 @@
-# アーキテクチャ
+﻿# アーキテクチャ
 
 ## ディレクトリ構成
 
@@ -22,13 +22,14 @@ src/
     mentions.rs         # チャット入力欄の `@` メンション（`@/path` ワークスペースファイル・`@skill-name` スキルの解析、入力末尾の `@` トークン検出）とファイルピッカー添付の UTF-8 読み込み・ラベル付け・20,000 文字切り詰め
     export.rs           # 会話の Markdown エクスポート（時系列のトランスクリプト、添付・ツール呼び出しのフェンス、タイトルからの安全なファイル名と既定保存先）
     subagent.rs         # `subagent` ツールの読み取り専用サブエージェント（バックグラウンド実行・状態/結果/キャンセル管理・SubagentManager）
+    todo.rs             # エージェントが `set_goal` / `set_todo` で維持する目標と TODO（TodoStatus・TodoItem・正規化・プロンプトセクション・要約）
     custom_provider.rs  # 独自 OpenAI 互換プロバイダーの設定・正規化、テンプレート定義（クラウド/ゲートウェイ/ローカル）、/models からの最大コンテキストと料金メタデータ取得・解析・表示整形（CustomProviderConfig / ModelMetadata）
     custom_provider/tests.rs # custom_provider の単体テスト
   agent/
     mod.rs              # プロバイダ非依存の型・AgentMode・ToolScope・ApprovalPolicy・AgentProvider trait・ProviderConfig・CompletionTarget/CustomEndpoint
     genai_provider.rs   # genai crate 連携（AdapterKind キー変換、AuthResolver による API キー上書き、モデル一覧、GenaiProvider のチャットストリーミング、補助モデル用 complete_text、独自プロバイダー用の OpenAI エンドポイントクライアント）
     genai_provider/tests.rs # genai_provider の単体テスト
-    tools.rs            # システムプロンプト連結とフラットなツール定義（組み込み9ツール + MCP ツール変換）、読み取り専用ツールの実行（`run_read_only_tool` / `is_read_only_tool`）
+    tools.rs            # システムプロンプト連結とフラットなツール定義（組み込み11ツール + MCP ツール変換）、読み取り専用ツールの実行（`run_read_only_tool` / `is_read_only_tool`）
     mcp/                # rmcp client による MCP 接続管理（stdio / Streamable HTTP）とツール定義
       mod.rs            # 接続管理・ツール一覧と名前空間付き公開名・結果整形・フォーム解析
       templates.rs      # 検索/ブラウザテンプレート（McpPurpose / McpTemplate）とサーバー分類
@@ -133,5 +134,6 @@ UI とコアは `AgentProvider` trait と共通イベント（`TextDelta` / `Too
 ## セッション永続化の詳細
 
 保存先、ファイル形式、復元・切替・削除の手順は [sessions.md](sessions.md) を参照。
+
 
 

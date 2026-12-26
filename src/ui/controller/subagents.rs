@@ -1,4 +1,4 @@
-//! Sub-agent events, status refresh and the `subagent` tool call handling.
+﻿//! Sub-agent events, status refresh and the `subagent` tool call handling.
 
 use super::*;
 
@@ -253,6 +253,31 @@ impl Controller {
 						// is pushed and the turn waits for it.
 						waiting_on_subagent = true;
 					}
+				},
+				"set_goal" => match todo::parse_goal(&arguments) {
+					Ok(goal) => {
+						let summary = match &goal {
+							Some(goal) => format!("Goal set: {goal}"),
+							None => "Goal cleared.".to_string(),
+						};
+						self.goal.set(goal);
+						self.save_session();
+						results.push((call.id, summary));
+					}
+					Err(error) => results.push((call.id, format!("Error: {error}"))),
+				},
+				"set_todo" => match todo::parse_todos(&arguments) {
+					Ok(todos) => {
+						let summary = if todos.is_empty() {
+							"Todo list cleared.".to_string()
+						} else {
+							format!("Todo list updated: {}", todo::summarize(&todos))
+						};
+						self.todos.set(todos);
+						self.save_session();
+						results.push((call.id, summary));
+					}
+					Err(error) => results.push((call.id, format!("Error: {error}"))),
 				},
 				"ask_user" => {
 					let questions = parse_questions(&arguments);

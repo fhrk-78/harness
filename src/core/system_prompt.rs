@@ -202,15 +202,43 @@ fn sanitize_toggled(ids: Vec<String>) -> Vec<String> {
 	toggled
 }
 
+/// The agent-maintained state shown to the model: the goal (`set_goal`) and
+/// the todo list (`set_todo`). Both sections are omitted when empty and are
+/// only sent in Action mode (tools are off in Chat mode).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PromptState<'a> {
+	pub goal: Option<&'a str>,
+	pub todos: &'a [crate::core::todo::TodoItem],
+}
+
 /// Composes the system prompt: in Action mode the enabled built-in segments
 /// and the skill catalog, in Chat mode a plain-chat segment without tools;
 /// both include enabled user segments and the workspace's `AGENTS.md`.
 /// Segments are separated by blank lines.
+#[cfg(test)]
 pub fn compose(
 	agents_md: Option<&str>,
 	skills_catalog: Option<&str>,
 	settings: &PromptSettings,
 	mode: AgentMode,
+) -> String {
+	compose_with_state(
+		agents_md,
+		skills_catalog,
+		settings,
+		mode,
+		PromptState::default(),
+	)
+}
+
+/// Like [`compose`], also appending the agent's goal and todo list sections
+/// (Action mode only) when they are set.
+pub fn compose_with_state(
+	agents_md: Option<&str>,
+	skills_catalog: Option<&str>,
+	settings: &PromptSettings,
+	mode: AgentMode,
+	state: PromptState<'_>,
 ) -> String {
 	let mut parts: Vec<String> = Vec::new();
 	match mode {
@@ -231,6 +259,14 @@ pub fn compose(
 		}
 		if let Some(content) = normalize_content(&segment.content) {
 			parts.push(content);
+		}
+	}
+	if mode.tools_enabled() {
+		if let Some(goal) = crate::core::todo::goal_section(state.goal) {
+			parts.push(goal);
+		}
+		if let Some(todos) = crate::core::todo::todo_section(state.todos) {
+			parts.push(todos);
 		}
 	}
 	let mut prompt = parts.join("\n\n");
@@ -530,5 +566,31 @@ mod tests {
 		assert!(new_segment("", "content").is_none());
 		assert!(new_segment("title", "  ").is_none());
 		let _ = std::fs::remove_dir_all(&dir);
+	}
+
+	#[test]
+	fn includes_goal_and_todo_sections_in_action_mode_only() {
+		let settings = PromptSettings::default();
+		let todos = vec![crate::core::todo::TodoItem {
+			content: "step one".into(),
+			status: crate::core::todo::TodoStatus::InProgress,
+		}];
+		let state = PromptState {
+			goal: Some("Ship it"),
+			todos: &todos,
+		};
+		let prompt = compose_with_state(None, None, &settings, AgentMode::Action, state);
+		assert!(prompt.contains("# Goal"), "{prompt}");
+		assert!(prompt.contains("Ship it"), "{prompt}");
+		assert!(prompt.contains("# Todo"), "{prompt}");
+		assert!(prompt.contains("- [~] step one"), "{prompt}");
+		// The base prompt without state does not grow these sections.
+		let plain = compose(None, None, &settings, AgentMode::Action);
+		assert!(!plain.contains("# Goal"));
+		assert!(!plain.contains("# Todo"));
+		// Chat mode never carries the goal or todo sections.
+		let chat = compose_with_state(None, None, &settings, AgentMode::Chat, state);
+		assert!(!chat.contains("# Goal"));
+		assert!(!chat.contains("# Todo"));
 	}
 }

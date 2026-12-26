@@ -26,6 +26,8 @@ fn base_config() -> ProviderConfig {
 		agents_md: None,
 		skills_catalog: None,
 		prompt_settings: Default::default(),
+		goal: None,
+		todos: Vec::new(),
 		mode: AgentMode::Action,
 		mcp_tools: Vec::new(),
 		tool_scope: ToolScope::All,
@@ -126,7 +128,9 @@ fn builds_chat_request_with_summary_tools_and_tool_results() {
 	assert!(system.contains("Follow AGENTS.md."), "{system}");
 	assert!(system.contains("# Skills"), "{system}");
 	let tools = request.tools.as_ref().unwrap();
-	assert_eq!(tools.len(), 9);
+	assert_eq!(tools.len(), 11);
+	assert!(tools.iter().any(|tool| tool.name.as_str() == "set_goal"));
+	assert!(tools.iter().any(|tool| tool.name.as_str() == "set_todo"));
 	assert!(tools.iter().any(|tool| tool.name.as_str() == "ask_user"));
 	assert!(tools.iter().any(|tool| tool.name.as_str() == "subagent"));
 	assert!(tools.iter().any(|tool| tool.name.as_str() == "read_skill"));
@@ -149,7 +153,7 @@ fn builds_chat_request_with_summary_tools_and_tool_results() {
 	});
 	let request = build_chat_request(&config, &messages);
 	let tools = request.tools.as_ref().unwrap();
-	assert_eq!(tools.len(), 10);
+	assert_eq!(tools.len(), 12);
 	let mcp_tool = tools
 		.iter()
 		.find(|tool| tool.name.as_str() == "mcp__mock__echo")

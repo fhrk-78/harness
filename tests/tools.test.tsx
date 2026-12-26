@@ -194,3 +194,66 @@ test("runs read-only sub-agents through the subagent tool", async () => {
     await removeWorkspace(dir);
   }
 });
+
+test("sets the session goal and todo list with the set_goal and set_todo tools", async () => {
+  const dir = makeWorkspace("todo");
+  await mkdir(dir, { recursive: true });
+  try {
+    const app = await open("..", WINDOW);
+    await app.type("id:workspace-input", dir);
+    await app.submit("id:workspace-input");
+    // No todo list is shown before the agent sets one.
+    expect(app.shows("id:todo-list")).toBe(false);
+
+    await app.type("id:message-input", "TODO を設定して");
+    await app.press("id:send");
+    await app.waitFor("text:目標と TODO を設定しました。 完了です。");
+    await app.waitFor("id:send");
+
+    // The review pane lists the todo items with their statuses.
+    await app.waitFor("id:todo-list");
+    expect(app.texts()).toContain("ToDo");
+    expect(app.texts()).toContain("1/3");
+    await app.waitFor("id:todo-item-0");
+    expect(app.texts()).toContain("調査");
+    expect(app.texts()).toContain("完了");
+    await app.waitFor("id:todo-item-1");
+    expect(app.texts()).toContain("実装");
+    expect(app.texts()).toContain("進行中");
+    await app.waitFor("id:todo-item-2");
+    expect(app.texts()).toContain("テスト");
+    expect(app.texts()).toContain("未着手");
+
+    // Both tools ran without the approval flow and are grouped in the
+    // collapsed tool accordion.
+    expect(app.shows("id:approve")).toBe(false);
+    await app.press("id:toggle-tool-calls-1");
+    await app.waitUntil(() => app.texts().some((t) => t.includes("ツール: set_goal")));
+    await app.waitUntil(() => app.texts().some((t) => t.includes("ツール: set_todo")));
+    await app.waitUntil(() => app.texts().some((t) => t.includes("Todo list updated: 3 件 (完了 1 / 進行中 1 / 未着手 1)")));
+
+    // The todo list is kept per session and restored when switching back.
+    await app.type("id:message-input", "hello.txt を作成して");
+    await app.press("id:send");
+    await app.waitFor("id:approve");
+    expect(app.shows("id:todo-list")).toBe(true);
+    await app.press("id:approve");
+    await app.waitFor("text:変更を適用しました。完了です。");
+    await app.waitFor("id:send");
+    expect(app.shows("id:todo-list")).toBe(true);
+    expect(app.texts()).toContain("1/3");
+
+    // A new conversation starts without the todo list; switching back to the
+    // session that set it restores the list from the saved session.
+    await app.press("id:new-conversation");
+    await app.waitFor("text:メッセージを入力して、エージェントに依頼してください。");
+    await app.waitFor("id:session-1");
+    expect(app.shows("id:todo-list")).toBe(false);
+    await app.press("id:session-1");
+    await app.waitFor("id:todo-list");
+    expect(app.texts()).toContain("1/3");
+  } finally {
+    await removeWorkspace(dir);
+  }
+});
+

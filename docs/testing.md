@@ -1,4 +1,4 @@
-# テスト方針
+﻿# テスト方針
 
 ## コマンド
 
@@ -26,7 +26,7 @@ cargo run          # Win32 バックエンドで直接起動
 - `core/system_prompt.rs`: 有効なデフォルトセグメント + 有効なユーザーセグメント + `AGENTS.md` + スキルカタログの順序での連結、Chat モード（`CHAT_MODE_SEGMENT` + ユーザーセグメント + `AGENTS.md` のみでスキル・デフォルトセグメントなし）、`default_state` に基づくデフォルトセグメントの既定オン/オフ（全既存セグメントは `true`、`false` のセグメントは既定で無効）と `toggled_defaults` の保存・復元（旧 `disabled_defaults` キーの読み込みを含む）、旧形式（文字列配列）の移行、不正ファイルのフォールバック、空白や必須項目の正規化
 - `agent/mcp/mod.rs`・`agent/mcp/templates.rs`: 接続済み・有効なサーバーのツールだけを `mcp__<server>__<tool>` に変換すること（無効・エラーは除外、名前のサニタイズ・衝突時の `_2` 接尾辞）、公開名の 64 文字切り詰め、MCP 結果の整形（複数テキスト・`is_error` の `Error: `・`structuredContent`・20,000 文字切り詰め）、モックモードでの接続状態イベント・`echo` ツール呼び出し・無効化時の `Disconnected` イベント、追加フォームの環境変数（`KEY=VALUE`）・HTTP ヘッダー（`Name: Value`）行の解析（空行スキップ・trim・複数行・値内の `=`/`:`・行番号付きの不正形式/空キー/不正ヘッダー名・値）、`typed_headers` の `HeaderName`/`HeaderValue` 変換、検索 MCP テンプレート4種の読み込み内容と必須認証の検証（Tavily / Perplexity は `Authorization: Bearer <空でないトークン>` 必須・Exa は不要・Brave Search API は `BRAVE_API_KEY` 必須）、ブラウザ操作テンプレート3種の読み込み内容（Playwright は `npx @playwright/mcp@latest --headless`、Chrome Devtools は `npx -y chrome-devtools-mcp@latest --no-usage-statistics`、Firefox MCP は `npx -y @mozilla/firefox-mcp@latest --headless --viewport 1280x720`、いずれも認証不要・環境変数なし）、テンプレートとカテゴリの対応（`McpTemplate::purpose` / `McpPurpose::templates` / `McpTemplate::ALL` は7種）、登録済みテンプレート判定 `matches` / `is_registered`（名前の大文字小文字無視・Tavily/Exa/Perplexity の URL・Brave とブラウザ3種のコマンド/パッケージ（`@latest` などのバージョン付きも一致）・無効サーバーも対象）、`matches_transport` と `purpose_of`（`for: "search"` / `for: "browseruse"` は構成が変わってもそのカテゴリ・旧設定はエンドポイント/パッケージ一致でカテゴリ判定・未知の `for` タグや通常カスタムは `None`（MCP一覧））、Windows でのシェル経由 stdio 子プロセス起動
 - `core/custom_provider.rs`: テンプレート定義（`TEMPLATES` の 12 件・カテゴリ `cloud` / `gateway` / `local` とラベル・URL 検証・`custom-provider-template-{id}`）、`/models` レスポンス解析（`{data:[...]}` と配列、`id`/`name`、最大コンテキストの優先順 `context_length` / `max_input_tokens` / `context_window` / `max_model_len` / `max_tokens` / `top_provider.context_length` / `limit.context`、数値・数値文字列、`pricing.prompt` / `completion` / `input_cache_read` / `input_cache_write`、フラットな `input_cost_per_token` / `output_cost_per_token` 等の料金エイリアス、新形式の `cost.text.input.price` / `cost.text.output.price` / `cost.text.input.cache.read` / `cost.text.input.cache.write`、フラットな `pricing.prompt` キー、負・非数値・重複・空 ID の除外）、URL 正規化と検証（`models_url` / `genai_endpoint` / `validate_base_url`）、プロバイダーと価格の正規化（trim・空/重複名の先勝ち・負/非有限価格を `None`・0 のコンテキスト除外）、モデルカード表示整形（最大コンテキストの短縮表記、1M トークンあたり料金）、ローカル HTTP サーバーに対する `fetch_models`（`GET /v1/models`・Bearer ヘッダー、トークン空では Authorization なし、HTTP 401 のエラー）
-- `agent/genai_provider.rs`: `AdapterKind` キー変換（大文字小文字・旧プリセット別名 `openrouter` / `opencode-go` / `qwen` / `openairesp`）、`build_client` の API キー上書き（`AuthResolver` が上書きキーを返し、未指定なら環境変数の既定 `AuthData` にフォールバック）、`build_custom_client` の独自エンドポイント解決（末尾スラッシュ付与・トークンまたは空キーの `local` プレースホルダー）、`build_chat_request` の genai メッセージ変換（`Summary`・ツール呼び出し・ツール結果・`AGENTS.md`・ユーザーセグメント・Action のみ9ツール（`ask_user` / `subagent` を含む）+ `ProviderConfig::mcp_tools` の MCP ツール・Chat モードでツール/スキル/MCP ツールなし・`ToolScope::ReadOnly` では読み取り専用4ツールのみ（`ask_user` を含まない）で MCP ツールなし）、OpenCode Go 向け `x-opencode-session` ヘッダーの付与（`with_opencode_go_session` がプロセス内で安定した `ses_...` を `ChatOptions::with_extra_headers` に設定し、ローカル HTTP サーバーで実際に `x-opencode-session: ses_` が送られることを確認。独自プロバイダーのベース URL が `https://opencode.ai/inference/go/v1` のときのストリーミング/補助モデルも対象、OpenAI 側エンドポイントや他ホストでは付かないことを確認）、ローカル互換サーバーからの `all_model_names` 取得（Authorization ヘッダー確認・ソート/重複除去）、SSE ストリーミングでのテキスト差分と `captured_tool_calls` 取得（`GenaiProvider::with_client` でローカルサーバーに向ける）
+- `agent/genai_provider.rs`: `AdapterKind` キー変換（大文字小文字・旧プリセット別名 `openrouter` / `opencode-go` / `qwen` / `openairesp`）、`build_client` の API キー上書き（`AuthResolver` が上書きキーを返し、未指定なら環境変数の既定 `AuthData` にフォールバック）、`build_custom_client` の独自エンドポイント解決（末尾スラッシュ付与・トークンまたは空キーの `local` プレースホルダー）、`build_chat_request` の genai メッセージ変換（`Summary`・ツール呼び出し・ツール結果・`AGENTS.md`・ユーザーセグメント・Action のみ11ツール（`ask_user` / `subagent` を含む）+ `ProviderConfig::mcp_tools` の MCP ツール・Chat モードでツール/スキル/MCP ツールなし・`ToolScope::ReadOnly` では読み取り専用4ツールのみ（`ask_user` を含まない）で MCP ツールなし）、OpenCode Go 向け `x-opencode-session` ヘッダーの付与（`with_opencode_go_session` がプロセス内で安定した `ses_...` を `ChatOptions::with_extra_headers` に設定し、ローカル HTTP サーバーで実際に `x-opencode-session: ses_` が送られることを確認。独自プロバイダーのベース URL が `https://opencode.ai/inference/go/v1` のときのストリーミング/補助モデルも対象、OpenAI 側エンドポイントや他ホストでは付かないことを確認）、ローカル互換サーバーからの `all_model_names` 取得（Authorization ヘッダー確認・ソート/重複除去）、SSE ストリーミングでのテキスト差分と `captured_tool_calls` 取得（`GenaiProvider::with_client` でローカルサーバーに向ける）
 - `agent/helper/approval.rs`: 自動判断のリスク判定プロンプト（ファイルパス・変更前後・コマンド・MCP のサーバー/ツール/引数を含み長大な内容は切り詰め）、`low` / `medium` / `high` の解析（大文字・JSON・句読点付きを許容）、不明な出力の拒否
 - `core/export.rs`: `markdown` がタイトル・ワークスペース・ユーザー発言と `@` 添付・エージェント本文・ツール呼び出し（JSON フェンス、内容にバッククォートがあればフェンスを長くする）・ツール結果・要約を時系列で出力すること、空タイトルのフォールバック、`suggested_file_name` の Windows 禁止文字置換・末尾の空白/ドット除去・80 文字上限・`.md` 付与・空タイトルの `conversation.md`、`default_path` のワークスペース → ホーム → ファイル名の優先順
 - `ui/controller/tests.rs`（と `ui/widgets.rs`）: `parse_font_size` / `format_font_size`（空欄は `None`、`pt` 付き・空白許容、境界 6 / 48pt、範囲外・非数値・`NaN`・`inf` のエラー、整形は末尾ゼロなし）、`apply_font_family`（trim して空なら `None`、カンマ区切りのフォールバックを保つこと）、`notification_preview` が最新のエージェント応答から空白をまとめて先頭120文字+省略記号に切り詰めること（空・ツール結果のみは空）、`collapse_preview` の空白まとめ・切り詰め、`notification_body` のセッションタイトルと抜粋の連結（既定タイトル・空のときのフォールバック）、`parse_questions` が `questions` 配列（trim・空要素除外）と単数 `question` を解析すること、`context_limit_for` が有効な独自プロバイダーのメタデータ付きモデルだけで `Some(max_context_tokens)` を返し、genai キー・未選択・無効プロバイダー・未知モデル・最大コンテキスト未取得モデルでは `None` になること、`notify_response` を `settings.json` に保存・復元すること
@@ -42,7 +42,7 @@ cargo run          # Win32 バックエンドで直接起動
 | ファイル | 内容 |
 |---|---|
 | `tests/approval.test.tsx` | 差分・コマンドの承認と拒否、承認待ち中の停止 |
-| `tests/tools.test.tsx` | `search_files`、連続ツール呼び出しのアコーディオン、`ask_user`、`subagent` |
+| `tests/tools.test.tsx` | `search_files`、連続ツール呼び出しのアコーディオン、`ask_user`、`subagent`、`set_goal` / `set_todo`（TODO リストとセッション復元） |
 | `tests/chat.test.tsx` | Action/Chat モード、承認ポリシー、会話キュー、コピー、エクスポート、`@` メンション、ファイル添付、ヘッダーの作業中ステータス、長文の折り返し |
 | `tests/settings.test.tsx` | 設定フルページのタブ、スキル、情報、システムプロンプト、ミニモデル、自動圧縮、通知、送信キー、テーマ、フォント |
 | `tests/providers.test.tsx` | 「プロバイダー」タブの genai / 独自プロバイダー内タブ、genai 一覧・検索・オン/オフ、独自プロバイダーのテンプレート・管理と `/models` メタデータ保持、モデル選択 |
@@ -58,6 +58,8 @@ cargo run          # Win32 バックエンドで直接起動
 - 正規表現検索: Mock に「検索」を含むメッセージを送ると `search_files` が承認提案なし（`approve` 非表示）で自動実行され、`notes.txt` の一致行が `notes.txt:2: Search Target here` としてツール結果に返る。ツール呼び出しと結果は1つのアコーディオン（`toggle-tool-calls-1`）に格納され既定で折りたたまれ、押すと `ツール: search_files` と一致行が表示される
 
 - 連続するツール呼び出しと結果のグループ化: Mock に「連続検索」を含むメッセージを送ると `search_files` を2ステップ連続実行し、間のエージェント応答（「順番に検索します」「1件目を確認しました」「続けて検索します」）は既定で表示される。2回のツール呼び出しと2件の結果は細切れにならず1つのアコーディオンにまとまり、ヘッダーは「ツール呼び出し・結果（4 件）」1つだけ（`app.texts()` で確認）、既定では引数・結果行とも非表示。`toggle-tool-calls-1` を押すと `ツール: search_files` が2件と `notes.txt:1: first match` / `notes.txt:2: second match` が時系列順に表示される
+
+- TODO リスト: Mock に「TODO」を含むメッセージを送ると `set_goal`（目標は UI 非表示）と `set_todo`（3件: 調査=完了 / 実装=進行中 / テスト=未着手）が承認なしで実行され、ツール結果に `Todo list updated: 3 件 (完了 1 / 進行中 1 / 未着手 1)` が返る。右レビューペイン上部の `todo-list` に見出し `ToDo` と完了数 `1/3`、各行 `todo-item-{index}` と状態ラベル（`完了` / `進行中` / `未着手`）が表示される。`new-conversation` で新しいセッションに移ると `todo-list` は消え、`session-1` に戻すと復元される（セッションごとに保存）
 - ヘッダーのステータス: 作業中だけ `chat-status` に `応答中` / `ツール実行中` を表示し、待機・アイドル時は空になる。「ゆっくり」を含む依頼は Mock がチャンクごとに 400ms 待ってストリームするので `応答中` を観察でき、承認待ち（`approve` 表示中）は `chat-status` を出さない。承認後は `id:send` が戻り `chat-status` が消える。「サブエージェントに待機して調査させて」は `ツール実行中` を観察できる（`tests/chat.test.tsx`）
 - ツール履歴のページング: Mock に「大量検索」を含むメッセージを送ると `search_files` を6回呼び出し、呼び出し6件＋結果6件の「ツール呼び出し・結果（12 件）」アコーディオンになる。展開直後は最新10件（呼び出し3〜6と結果6件）だけが表示され、古い呼び出し1・2は非表示で `show-more-tool-calls-1`「もっと表示」が表示される。押すと古い2件が追加表示され、ボタンが消える。ページ分割の純粋関数 `tool_entry_pages` は `src/ui/chat.rs` の単体テストで最新ページ優先・ページ内時系列・10件境界を確認する
 - 設定フルページ: サイドバー下部の設定ボタン（レイアウト位置）で開く。開くと `settings-dialog` がウィンドウ全体（x/y 0 付近、幅・高さがウィンドウ以上）を占め、`workspace-input` などワークスペース/サイドバーは非表示になる。「全般」タブ（タイトル生成・承認判定モデル）・「インターフェイス」タブ（テーマ・フォント）・「プロバイダー」タブ・「MCP」タブ・「システムプロンプト」タブ・「スキル」タブ・「情報」タブの切替と、`close-settings-dialog`（「戻る」）で閉じる。タブが左側に縦並び（同じ x、下のタブほど y が大きい）で、`settings-content` がタブ列の右側に配置されることを `app.layout` で確認する
@@ -131,6 +133,7 @@ cargo run          # Win32 バックエンドで直接起動
 - ユーザー発言（「MCP」を含む）→ `mcp__mock__echo` を `{ "text": "hello mcp" }` で呼ぶ提案（`MockProvider` は Action モード時のみ）
 - ユーザー発言（「質問して」を含む）→ 途中本文「確認したいことがあります。 質問に答えてください。」の後に `ask_user`（`questions`: 「どのファイルを編集しますか？」「変更の期限や条件はありますか？」）を呼び、`mock-question-1` のツール結果が返ると「回答ありがとうございます。完了です。」を返す
 - コンテキスト圧縮（手動・自動）→ ネットワークを使わず「（Mock の要約）これまでの会話の要約です。」を返す
+- 「TODO」を含む発言 → `set_goal`（`{"goal":"UI を整える"}`）と `set_todo`（調査=completed / 実装=in_progress / テスト=pending）を1ターンで呼ぶ
 - 「ゆっくり」を含む発言 → チャンクごとの遅延を 10ms から 400ms にしてゆっくりストリームし、テストが `応答中` ステータスを観察できる（`tests/chat.test.tsx`）
 - Chat モードのユーザー発言 → ツール呼び出しをせず「了解しました。 Chat モードのためツールは使用しません。」を返して完了
 - ツール結果 → 完了メッセージ
@@ -144,6 +147,7 @@ cargo run          # Win32 バックエンドで直接起動
 ## セレクタ一覧
 
 E2E の `id:` セレクタ一覧は [test-ids.md](test-ids.md) を参照。
+
 
 
 

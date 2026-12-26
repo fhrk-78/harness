@@ -105,6 +105,7 @@ pub fn system_tokens(
 
 /// Like `system_tokens`, also counting `extra_tool_specs` (MCP tools in the
 /// flat tool-spec array shape) when tools are enabled.
+#[cfg(test)]
 pub fn system_tokens_with_tools(
 	settings: &PromptSettings,
 	agents_md: Option<&str>,
@@ -112,7 +113,28 @@ pub fn system_tokens_with_tools(
 	mode: AgentMode,
 	extra_tool_specs: &Value,
 ) -> usize {
-	let prompt = system_prompt::compose(agents_md, skills_catalog, settings, mode);
+	system_tokens_with_state(
+		settings,
+		agents_md,
+		skills_catalog,
+		mode,
+		extra_tool_specs,
+		system_prompt::PromptState::default(),
+	)
+}
+
+/// Like `system_tokens_with_tools`, also counting the session goal and
+/// todo list sections when they are set (Action mode only).
+pub fn system_tokens_with_state(
+	settings: &PromptSettings,
+	agents_md: Option<&str>,
+	skills_catalog: Option<&str>,
+	mode: AgentMode,
+	extra_tool_specs: &Value,
+	state: system_prompt::PromptState<'_>,
+) -> usize {
+	let prompt =
+		system_prompt::compose_with_state(agents_md, skills_catalog, settings, mode, state);
 	if mode.tools_enabled() {
 		let mut tools = crate::agent::tool_specs();
 		if let (Some(tools), Some(extra)) = (tools.as_array_mut(), extra_tool_specs.as_array()) {

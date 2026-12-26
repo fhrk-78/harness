@@ -1,4 +1,4 @@
-# 状態管理と落とし穴
+﻿# 状態管理と落とし穴
 
 ## Controller の構造
 
@@ -158,6 +158,7 @@ fn providers_panel(ctrl: &Controller) -> impl IntoElement + use<> { ... }
 - `data_dir()` はヘッドレステストでは `None`。`save_session()` / `save_settings()` は何もしないのでテスト環境に漏れない（ヘッドレスでもセッションのインメモリ切替は動く）。ヘッドレスでは環境変数によるプロバイダー自動有効化を無視し、API キー上書き入力時のみ有効にする。モデル一覧もモック（`mock_provider_models`）を使う
 - セッションを切り替えるときは必ず `cancel_active()` と現在セッションの `save_session()` を先に行い、`show_session` 後に再度 `save_session()` する。実行中コマンドの完了はアクティブセッションかどうかを確認し、別セッションなら `apply_stored_command_result` でストアだけ更新する
 - サブエージェント（`subagent` ツール）は `src/core/subagent.rs` の `SubagentManager`（`Controller::subagent_manager`）が管理し、`subagents: Signal<Vec<SubagentInfo>>` を `SubagentEvent::Finished` ごとに `refresh_subagents()` で更新する。`Controller::build_provider(ToolScope)` が `ToolScope::All`（通常）と `ToolScope::ReadOnly`（サブエージェント。`agent::genai_provider::tool_definitions` が読み取り専用4ツールだけを返す）を作り分ける。`action=wait` は実行中のサブエージェントがあれば `pending_subagent_waits` に積んで `None` を返し、完了イベントで `answer_finished_subagent_waits()` が `Tool` メッセージを追加して `maybe_continue_turn()` する（`has_pending_subagent_waits()` が真の間は次ターンを始めない）。`stop` / `cancel_active` は `cancel_all()` で実行中のサブエージェントを止め、待機中の呼び出しにキャンセル結果を返す
+- 目標と TODO は `src/core/todo.rs` の `TodoStatus` / `TodoItem` と `parse_goal` / `parse_todos` / `goal_section` / `todo_section` / `summarize` で扱う。`set_goal` / `set_todo` は `Controller::handle_tool_calls` で承認なしに反映して `Controller::goal` / `Controller::todos` を更新し、`save_session` が `SessionData::goal` / `todos` に保存する。Action モードのシステムプロンプトには `system_prompt::compose_with_state`（`PromptState { goal, todos }`）が `# Goal` / `# Todo` を追記し、`context::system_tokens_with_state` も同じ状態を含める。TODO は右レビューペイン上部の `todo_section`（`todo-list`、行は `todo-item-{index}`）で表示し、空なら何も描かない（目標は UI に出さない）
 
 ## 禁止・非推奨
 

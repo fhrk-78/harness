@@ -8,15 +8,22 @@ use crate::core::skills::SkillCatalog;
 use crate::core::workspace::Workspace;
 
 /// The system instructions sent to the model: the enabled built-in
-/// segments, enabled user segments, the workspace's `AGENTS.md` and the
-/// skill catalog.
+/// segments, enabled user segments, the workspace's `AGENTS.md`, the
+/// skill catalog, and (in Action mode) the session goal and todo list.
 pub(crate) fn system_prompt(
 	agents_md: Option<&str>,
 	skills_catalog: Option<&str>,
 	prompt_settings: &crate::core::system_prompt::PromptSettings,
 	mode: AgentMode,
+	state: crate::core::system_prompt::PromptState<'_>,
 ) -> String {
-	crate::core::system_prompt::compose(agents_md, skills_catalog, prompt_settings, mode)
+	crate::core::system_prompt::compose_with_state(
+		agents_md,
+		skills_catalog,
+		prompt_settings,
+		mode,
+		state,
+	)
 }
 
 /// The function tools the agent offers: flat specs (name, description,
@@ -122,6 +129,49 @@ pub(crate) fn tool_specs() -> Value {
 					}
 				},
 				"required": ["action"]
+			}
+		},
+		{
+			"name": "set_goal",
+			"description": "Sets the session's goal: the objective you are working towards. Call it at the start of a multi-step task with a short goal statement and refine it when the objective changes. Pass an empty goal to clear it. The goal is kept for you across turns and is not shown in the UI.",
+			"parameters": {
+				"type": "object",
+				"properties": {
+					"goal": {
+						"type": "string",
+						"description": "The goal to work towards (an empty string clears the goal)."
+					}
+				},
+				"required": ["goal"]
+			}
+		},
+		{
+			"name": "set_todo",
+			"description": "Replaces your todo list with the given items. Use it to plan multi-step work and keep it current: mark the step you are working on in_progress, completed steps completed, and re-pending anything that still needs work. The list is shown to the user in the review pane and repeated in your prompt. Pass an empty list to clear it.",
+			"parameters": {
+				"type": "object",
+				"properties": {
+					"todos": {
+						"type": "array",
+						"description": "The full todo list in order (at most 20 items).",
+						"items": {
+							"type": "object",
+							"properties": {
+								"content": {
+									"type": "string",
+									"description": "What the step is."
+								},
+								"status": {
+									"type": "string",
+									"enum": ["pending", "in_progress", "completed"],
+									"description": "Where the step is: pending, in_progress or completed."
+								}
+							},
+							"required": ["content", "status"]
+						}
+					}
+				},
+				"required": ["todos"]
 			}
 		},
 		{

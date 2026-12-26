@@ -1,4 +1,4 @@
-//! Small helpers shared by the views: icons, captions, status labels.
+﻿//! Small helpers shared by the views: icons, captions, status labels.
 
 use nsh_base::{dialog, theme};
 use nsh_core::prelude::*;
@@ -115,6 +115,8 @@ pub(super) fn tool_icon(name: &str) -> Icon {
 		"list_files" => Tabler::Folder,
 		"search_files" => Tabler::FileSearch,
 		"ask_user" => Tabler::MessageQuestion,
+		"set_goal" => Tabler::Target,
+		"set_todo" => Tabler::ListCheck,
 		_ => Tabler::Code,
 	}
 }

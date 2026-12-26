@@ -1,4 +1,4 @@
-# セッションの保存・復元
+﻿# セッションの保存・復元
 
 ## セッションの永続化
 
@@ -27,7 +27,7 @@
 ### セッションとフォルダの対応
 
 - `sessions/index.json` は `{ active, sessions: [{ id, workspace, title, updated_at }] }`。`id` → ワークスペースフォルダの対応（と表示用タイトル）を保存する
-- `sessions/<session-id>.json` は `SessionData`（`id`, `workspace`, `title`, `selected_provider`, `selected_model`, `mode`, `approval_policy`, `conversation`, `proposals`, `updated_at`）
+- `sessions/<session-id>.json` は `SessionData`（`id`, `workspace`, `title`, `selected_provider`, `selected_model`, `mode`, `approval_policy`, `conversation`, `proposals`, `pending_question`, `queued_messages`, `goal`, `todos`, `updated_at`）
 - 旧 `session.json` が残っていて `sessions/index.json` が無い場合、`session::load_all` が1セッションとして新レイアウトに移行して書き出す
 - セッション削除: サイドバーの `delete-session-{index}` → `Controller::ask_delete_session` が確認用の `session_delete` シグナル（`SessionMeta`）を立て、`confirm-delete-session` ダイアログの確定で `Controller::confirm_delete_session` がストアと `sessions/<id>.json`（`session::delete_one`）を削除する。アクティブなセッションを削除した場合は `cancel_active` の後に残っている最も近いセッションへ切り替え、残りが無ければアクティブ・ワークスペース・会話を空にする。保存先が `None` のヘッドレステストではファイル削除は行わない
 - セッションIDは `s-<millis hex>-<sequence hex>`。ファイル名に使うため英数字・`-`・`_` のみ許可し、それ以外は拒否する。`ProviderMessage::User::attachments`（`@` メンションとファイル添付の添付）もセッションに保存される

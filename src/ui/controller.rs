@@ -35,6 +35,8 @@ use crate::core::skills::SkillCatalog;
 use crate::core::storage;
 use crate::core::subagent::{self, SubagentEvent, SubagentInfo, SubagentManager};
 use crate::core::system_prompt;
+use crate::core::todo;
+use crate::core::todo::TodoItem;
 use crate::core::workspace::{ChangeProposal, ProposalKind, ProposalStatus, Workspace};
 
 use super::widgets::{display_path, truncate};
@@ -162,6 +164,12 @@ pub(crate) struct Controller {
 	pub(super) input_text: Signal<String>,
 	/// Messages queued to run after the current turn.
 	pub(super) queued_messages: Signal<Vec<ProviderMessage>>,
+	/// The session goal the agent set with the `set_goal` tool (kept for the
+	/// agent; not shown in the UI).
+	pub(super) goal: Signal<Option<String>>,
+	/// The todo list the agent maintains with the `set_todo` tool, shown in the
+	/// review pane.
+	pub(super) todos: Signal<Vec<TodoItem>>,
 	immediate_send: Rc<Cell<bool>>,
 	/// Files picked from the composer's attach button, waiting to be sent
 	/// with the next user message (cleared on send and session switch).
@@ -398,6 +406,8 @@ impl Controller {
 			session_delete: signal(None),
 			input_text: signal(String::new()),
 			queued_messages: signal(Vec::new()),
+			goal: signal(None),
+			todos: signal(Vec::new()),
 			immediate_send: Rc::new(Cell::new(false)),
 			pending_attachments: signal(Vec::new()),
 			slash_candidate_index: signal(0),
