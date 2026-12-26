@@ -67,7 +67,8 @@ impl AgentProvider for MockProvider {
 				Some(ProviderMessage::User { content, .. })
 					if tool_scope == ToolScope::ReadOnly =>
 				{
-					for chunk in ["サブエージェントが調査しました。", " 結果を返します。"] {
+					for chunk in ["サブエージェントが調査しました。", " 結果を返します。"]
+					{
 						if !sleep(&cancel) || !send(ProviderEvent::TextDelta(chunk.into())) {
 							return;
 						}
@@ -85,7 +86,8 @@ impl AgentProvider for MockProvider {
 					}
 				}
 				Some(ProviderMessage::User { content, .. }) if content.contains("質問して") => {
-					for chunk in ["確認したいことがあります。", " 質問に答えてください。"] {
+					for chunk in ["確認したいことがあります。", " 質問に答えてください。"]
+					{
 						if !sleep(&cancel) || !send(ProviderEvent::TextDelta(chunk.into())) {
 							return;
 						}
@@ -103,8 +105,11 @@ impl AgentProvider for MockProvider {
 						arguments,
 					}]));
 				}
-				Some(ProviderMessage::User { content, .. }) if content.contains("サブエージェント") => {
-					for chunk in ["了解しました。", " サブエージェントを呼び出します。"] {
+				Some(ProviderMessage::User { content, .. })
+					if content.contains("サブエージェント") =>
+				{
+					for chunk in ["了解しました。", " サブエージェントを呼び出します。"]
+					{
 						if !sleep(&cancel) || !send(ProviderEvent::TextDelta(chunk.into())) {
 							return;
 						}
@@ -147,8 +152,7 @@ impl AgentProvider for MockProvider {
 							return;
 						}
 					}
-					let arguments =
-						serde_json::json!({ "text": "hello mcp" }).to_string();
+					let arguments = serde_json::json!({ "text": "hello mcp" }).to_string();
 					let _ = send(ProviderEvent::ToolCalls(vec![ToolCall {
 						id: "mock-mcp-1".into(),
 						name: "mcp__mock__echo".into(),
@@ -193,8 +197,7 @@ impl AgentProvider for MockProvider {
 							return;
 						}
 					}
-					let arguments =
-						serde_json::json!({ "pattern": "Search Target" }).to_string();
+					let arguments = serde_json::json!({ "pattern": "Search Target" }).to_string();
 					let _ = send(ProviderEvent::ToolCalls(vec![ToolCall {
 						id: "mock-search-1".into(),
 						name: "search_files".into(),
@@ -227,7 +230,8 @@ impl AgentProvider for MockProvider {
 					}
 				}
 				Some(ProviderMessage::Tool { call_id, .. }) if call_id == "mock-chain-1" => {
-					for chunk in ["1件目を確認しました。", " 続けて検索します。"] {
+					for chunk in ["1件目を確認しました。", " 続けて検索します。"]
+					{
 						if !sleep(&cancel) || !send(ProviderEvent::TextDelta(chunk.into())) {
 							return;
 						}
@@ -240,29 +244,37 @@ impl AgentProvider for MockProvider {
 					}]));
 				}
 				Some(ProviderMessage::Tool { call_id, .. }) if call_id == "mock-question-1" => {
-					if send(ProviderEvent::TextDelta("回答ありがとうございます。完了です。".into())) {
+					if send(ProviderEvent::TextDelta(
+						"回答ありがとうございます。完了です。".into(),
+					)) {
 						let _ = send(ProviderEvent::Done);
 					}
 				}
 				Some(ProviderMessage::Tool { call_id, .. }) if call_id == "mock-search-1" => {
-					if send(ProviderEvent::TextDelta("検索しました。完了です。".into())) {
+					if send(ProviderEvent::TextDelta("検索しました。完了です。".into()))
+					{
 						let _ = send(ProviderEvent::Done);
 					}
 				}
-				Some(ProviderMessage::Tool { call_id, .. }) if call_id.starts_with("mock-many-") => {
-					if send(ProviderEvent::TextDelta("大量検索が完了しました。".into())) {
+				Some(ProviderMessage::Tool { call_id, .. })
+					if call_id.starts_with("mock-many-") =>
+				{
+					if send(ProviderEvent::TextDelta("大量検索が完了しました。".into()))
+					{
 						let _ = send(ProviderEvent::Done);
 					}
 				}
 				Some(ProviderMessage::Tool { call_id, .. }) if call_id == "mock-chain-2" => {
-					if send(ProviderEvent::TextDelta("連続検索が完了しました。".into())) {
+					if send(ProviderEvent::TextDelta("連続検索が完了しました。".into()))
+					{
 						let _ = send(ProviderEvent::Done);
 					}
 				}
 				Some(ProviderMessage::Tool { content, .. })
 					if content.starts_with("Started sub-agent") =>
 				{
-					for chunk in ["サブエージェントを開始しました。", " 完了を待ちます。"] {
+					for chunk in ["サブエージェントを開始しました。", " 完了を待ちます。"]
+					{
 						if !sleep(&cancel) || !send(ProviderEvent::TextDelta(chunk.into())) {
 							return;
 						}
@@ -275,9 +287,7 @@ impl AgentProvider for MockProvider {
 						arguments,
 					}]));
 				}
-				Some(ProviderMessage::Tool { content, .. })
-					if content.starts_with("Sub-agent") =>
-				{
+				Some(ProviderMessage::Tool { content, .. }) if content.starts_with("Sub-agent") => {
 					let reply = if content.contains("completed") {
 						"サブエージェントの結果を受け取りました。完了です。"
 					} else {

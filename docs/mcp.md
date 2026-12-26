@@ -15,7 +15,7 @@ rmcp = { version = "3.16", default-features = false, features = [
 ] }
 ```
 
-- **stdio**: `transport-child-process` の `TokioChildProcess` でローカルコマンドを子プロセスとして起動し、stdin/stdout で JSON-RPC を話す。Windows では `src/shell.rs` 経由で `pwsh.exe` → `powershell.exe` → `cmd.exe` の順にシェルを試し（spawn 失敗時のみ次へフォールバック）、`npx` などの `.cmd` ラッパーも解決できる。シェルは process-wrap の `CreationFlags(CREATE_NO_WINDOW)` ラッパー付きで起動し、`npx` が内部で使う `cmd.exe` などのコンソールウィンドウは表示しない。非 Windows はコマンドを直接起動する
+- **stdio**: `transport-child-process` の `TokioChildProcess` でローカルコマンドを子プロセスとして起動し、stdin/stdout で JSON-RPC を話す。Windows では `src/core/shell.rs` 経由で `pwsh.exe` → `powershell.exe` → `cmd.exe` の順にシェルを試し（spawn 失敗時のみ次へフォールバック）、`npx` などの `.cmd` ラッパーも解決できる。シェルは process-wrap の `CreationFlags(CREATE_NO_WINDOW)` ラッパー付きで起動し、`npx` が内部で使う `cmd.exe` などのコンソールウィンドウは表示しない。非 Windows はコマンドを直接起動する
 - **Streamable HTTP**: `transport-streamable-http-client-reqwest` + `reqwest`（rustls）の `StreamableHttpClientTransport::from_uri` で HTTP エンドポイントへ接続する
 - `server` / `macros` は使わない（クライアント専用）
 - 接続は `rmcp::ServiceExt::serve`（クライアントハンドラは `()`）で初期化し、`Peer::list_all_tools` でツール一覧を取得、`Peer::call_tool` で実行する
@@ -23,7 +23,7 @@ rmcp = { version = "3.16", default-features = false, features = [
 
 ## 設定（`settings.json` の `mcp_servers`）
 
-`AppSettings::mcp_servers: Vec<McpServerConfig>`（`src/settings.rs`）として保存する。
+`AppSettings::mcp_servers: Vec<McpServerConfig>`（`src/core/settings.rs`）として保存する。
 
 ```json
 {
@@ -72,7 +72,7 @@ rmcp = { version = "3.16", default-features = false, features = [
 
 ## 設定 UI（「MCP」タブ）
 
-設定フルページのタブ `settings-tab-mcp`（`src/ui/mcp_panel.rs`）:
+設定フルページのタブ `settings-tab-mcp`（`src/ui/settings/mcp/mod.rs`）:
 
 - サーバー表示（`mcp_server_list`、`dynamic`）は3つのカテゴリに分けて表示する:
   - 一番上に **検索プロバイダー** カテゴリ `mcp-search-providers`（`Search` 見出し「検索プロバイダー」）
@@ -115,7 +115,7 @@ rmcp = { version = "3.16", default-features = false, features = [
 
 ### 編集モーダル
 
-追加フォームとは別のモーダルとして、各サーバーカードの `edit-mcp-server-{index}` から `src/ui/mcp_panel.rs` の `edit_mcp_dialog` を開く（`shell()` 直下の子、`modal_frame("MCP サーバーを編集", ...)`）。
+追加フォームとは別のモーダルとして、各サーバーカードの `edit-mcp-server-{index}` から `src/ui/settings/mcp/mod.rs` の `edit_mcp_dialog` を開く（`shell()` 直下の子、`modal_frame("MCP サーバーを編集", ...)`）。
 
 - 開くと `edit_mcp_target` に元のサーバー名を保存し、各ドラフトシグナル（`edit_mcp_name` / `edit_mcp_transport` / `edit_mcp_command` / `edit_mcp_args` / `edit_mcp_env` / `edit_mcp_url` / `edit_mcp_headers`）へ既存値を読み込む。編集モーダルの test_id は:
   - ルート `edit-mcp-server-dialog`、ヘッダーの閉じる `close-edit-mcp-server`（`X`）
@@ -136,7 +136,7 @@ rmcp = { version = "3.16", default-features = false, features = [
 
 ### MCP テンプレート（検索 / ブラウザ操作）
 
-用途別の MCP サーバーは、通常の追加フォームとは別のカードのテンプレートボタンから設定を読み込める（`src/agent/mcp.rs` の `McpPurpose` と `McpTemplate`）。検索側は `mcp-search-templates`、ブラウザ操作側は `mcp-browser-templates` に分かれ、それぞれ `McpPurpose::templates()` の順にボタンが並ぶ。ボタンは名前と必須認証の目安（または「登録済み」）を表示し、選択中は primary 背景＋primary_foreground になる。押すと下の `mcp-add-server-form` に名前・接続方式・URL/コマンド・引数・認証欄の雛形を入れ、不要な側のドラフトはクリアする。テンプレート選択中に追加成功すると、検索テンプレートは `for: "search"`、ブラウザテンプレートは `for: "browseruse"` が付く（接続方式ボタンを手動で押す・クリア・追加成功・設定ページ再オープンでテンプレート選択は解除される）。
+用途別の MCP サーバーは、通常の追加フォームとは別のカードのテンプレートボタンから設定を読み込める（`src/agent/mcp/templates.rs` の `McpPurpose` と `McpTemplate`）。検索側は `mcp-search-templates`、ブラウザ操作側は `mcp-browser-templates` に分かれ、それぞれ `McpPurpose::templates()` の順にボタンが並ぶ。ボタンは名前と必須認証の目安（または「登録済み」）を表示し、選択中は primary 背景＋primary_foreground になる。押すと下の `mcp-add-server-form` に名前・接続方式・URL/コマンド・引数・認証欄の雛形を入れ、不要な側のドラフトはクリアする。テンプレート選択中に追加成功すると、検索テンプレートは `for: "search"`、ブラウザテンプレートは `for: "browseruse"` が付く（接続方式ボタンを手動で押す・クリア・追加成功・設定ページ再オープンでテンプレート選択は解除される）。
 
 - **登録済みテンプレートは選択不可**: `McpTemplate::matches` が名前（大文字小文字無視でテンプレート名と一致）または同じエンドポイント/コマンドパッケージ（Tavily / Exa / Perplexity は URL、Brave はコマンド `npx` かつ引数に `@brave/brave-search-mcp-server`、Playwright は `@playwright/mcp`、Chrome Devtools は `chrome-devtools-mcp`、Firefox は `@mozilla/firefox-mcp`。バージョン付きの `@latest` なども一致する）を持つサーバーを登録済みとみなす（`is_registered`、`enabled` が false でも対象）。1件でも一致すればボタンを `disabled` にし、2行目の表示を「登録済み」、背景を muted にする。`Controller::apply_mcp_template` も登録済みなら無視する。登録済みサーバーを削除すると再び選択できるようになる
 
@@ -158,7 +158,7 @@ rmcp = { version = "3.16", default-features = false, features = [
 - トークン/キーはテンプレート読み込み後に `mcp-headers-input` の `Bearer ` の後ろ、または `mcp-env-input` の `=` の後ろへ追加入力する。不足したまま `add-mcp-server` を押すと `mcp-error` に行番号なしの日本語エラーを表示し、サーバーは追加しない。`clear-mcp-draft` を押すと入力途中の HTTP / stdio のフィールド・エラー・テンプレート選択がすべて初期状態に戻り、未登録のテンプレートを再選択できる
 - テンプレートは検索 MCP 用の4種類とブラウザ操作用の3種類のみで、それ以外の MCP は通常の `mcp-add-server-form` から手動で追加する
 
-## 接続管理（`src/agent/mcp.rs`）
+## 接続管理（`src/agent/mcp/mod.rs`）
 
 NSH に依存しない。専用の tokio マルチスレッドランタイム（`OnceLock`）を持ち、`McpManager` が接続を管理する。
 
@@ -168,7 +168,7 @@ NSH に依存しない。専用の tokio マルチスレッドランタイム（
   - 無効・削除・設定変更（フィンガープリント不一致）の接続は取り除き、`cancellation_token().cancel()` して `waiting()` をランタイムに任せる。状態は `Disconnected` にしてイベント送信
   - 新たに有効になったサーバーは `Connecting` 状態をイベント送信し、ランタイムで接続を開始する
   - 接続処理: トランスポート作成 → `().serve(transport).await` → `peer().list_all_tools().await` → `Connected` とツール一覧を保存してイベント送信。失敗・起動エラー・30 秒タイムアウトは `Error(message)` を保存してイベント送信
-  - stdio は非 Windows では `CommandWrap::with_new` のコマンドに `env` の各項目を `cmd.env(key, value)` で渡す（親プロセスの環境は継承）。Windows では `src/shell.rs` の `program_invocations` が `pwsh.exe` → `powershell.exe` → `cmd.exe` の順に起動コマンドを組み立て（PowerShell は `& 'program' 'arg' ...`、cmd は `/D /S /C` + 引用済みコマンドライン）、`TokioChildProcess::new` の spawn に失敗した候補だけスキップして次のシェルを試す。トランスポートは `CommandWrap::from(tokio_command)` に `CreationFlags(CREATE_NO_WINDOW)` を `wrap` してから渡す（JobObject と併用しても `npx` 内部の `cmd.exe` のコンソールウィンドウを表示しない）。`env` は各シェルプロセスに設定され子へ継承される
+  - stdio は非 Windows では `CommandWrap::with_new` のコマンドに `env` の各項目を `cmd.env(key, value)` で渡す（親プロセスの環境は継承）。Windows では `src/core/shell.rs` の `program_invocations` が `pwsh.exe` → `powershell.exe` → `cmd.exe` の順に起動コマンドを組み立て（PowerShell は `& 'program' 'arg' ...`、cmd は `/D /S /C` + 引用済みコマンドライン）、`TokioChildProcess::new` の spawn に失敗した候補だけスキップして次のシェルを試す。トランスポートは `CommandWrap::from(tokio_command)` に `CreationFlags(CREATE_NO_WINDOW)` を `wrap` してから渡す（JobObject と併用しても `npx` 内部の `cmd.exe` のコンソールウィンドウを表示しない）。`env` は各シェルプロセスに設定され子へ継承される
   - HTTP は `StreamableHttpClientTransport::from_config` に `StreamableHttpClientTransportConfig::custom_headers` を渡し、`headers` をすべてのリクエストへ付与する。ヘッダー名/値は `http::HeaderName` / `HeaderValue` で検証し、不正なら接続エラーにする
   - 接続完了時に設定が変わっていたら（フィンガープリント不一致・削除済み）その接続を破棄する
 - `call_tool(server, tool, arguments)` は同期 API（呼び出し側ワーカースレッドから使う）:
@@ -195,7 +195,7 @@ NSH に依存しない。専用の tokio マルチスレッドランタイム（
 
 ## ツールとしての公開
 
-`collect_tool_specs(servers, states)`（`src/agent/mcp.rs`）が、有効かつ `Connected` なサーバーのツールから `McpToolSpec` を組み立てる。
+`collect_tool_specs(servers, states)`（`src/agent/mcp/mod.rs`）が、有効かつ `Connected` なサーバーのツールから `McpToolSpec` を組み立てる。
 
 - 公開名: `mcp__<server>__<tool>`
   - 各要素は ASCII 英数字・`_`・`-` 以外を `_` に置換し、前後の `_` を除去。空になったら `server` / `tool` にフォールバック
@@ -233,3 +233,6 @@ MCP ツールは外部サーバーが任意の副作用を持つ可能性があ�
 - 接続エラー後の自動リトライは無い（オフ→オン、または削除→追加で再接続）
 - 複数サーバー間で公開名が衝突した場合は `_2` などの接尾辞で回避するが、モデルに見える名前は接続状態・ツール順に依存する
 - stdio サーバーの stderr は継承される（プロセス終了・キャンセル時の後始末は `TokioChildProcess` と `RunningService` のキャンセルに任せる）
+
+
+

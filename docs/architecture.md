@@ -6,41 +6,76 @@
 src/
   lib.rs                # NSH エントリのみ（App コンポーネントと native_module 登録）
   main.rs               # ネイティブバックエンドで直接起動するバイナリ
+  core/                 # NSH 非依存のドメインモジュール（cargo test で検証）
+    mod.rs
+    storage.rs          # 半永続保存ディレクトリ `~/.fhrk78-harness` の解決（main.rs 用）
+    settings.rs         # AppSettings / ModelChoice / SendKey / ThemeMode / フォント設定 / provider_api_keys / provider_enabled / disabled_skills / mcp_servers（McpServerConfig・McpTransport）/ custom_providers と settings.json の保存・復元
+    settings/tests.rs   # settings の単体テスト
+    session.rs          # セッションの保存・復元（sessions/index.json + sessions/<id>.json、旧 session.json 移行、待機中の `ask_user` 質問 PendingQuestion の保存・復元）
+    workspace.rs        # パス検証、読み書き、正規表現検索（search_files の単一/複数ファイル検索）、ChangeProposal、適用・競合検出、コマンド実行
+    workspace/tests.rs  # workspace の単体テスト
+    shell.rs            # Windows のシェル選択（pwsh.exe > powershell.exe > cmd.exe、spawn 失敗時のみフォールバック）と run_command / MCP stdio の起動コマンド組み立て
+    skills.rs           # ~/.agents/skills とワークスペースの .agents/skills の探索・frontmatter 解析・カタログ生成・read_skill 用の読み込み
+    skills/tests.rs     # skills の単体テスト
+    system_prompt.rs    # 基本セグメント（オン/オフ可）+ タイトル・内容付きユーザーセグメント + AGENTS.md + スキルカタログの連結、system_prompt.json の保存
+    context.rs          # コンテキスト使用量の文字数ベース概算（トークン推定・モデルの最大コンテキスト基準の割合・自動圧縮しきい値）
+    mentions.rs         # チャット入力欄の `@` メンション（`@/path` ワークスペースファイル・`@skill-name` スキルの解析、入力末尾の `@` トークン検出）とファイルピッカー添付の UTF-8 読み込み・ラベル付け・20,000 文字切り詰め
+    export.rs           # 会話の Markdown エクスポート（時系列のトランスクリプト、添付・ツール呼び出しのフェンス、タイトルからの安全なファイル名と既定保存先）
+    subagent.rs         # `subagent` ツールの読み取り専用サブエージェント（バックグラウンド実行・状態/結果/キャンセル管理・SubagentManager）
+    custom_provider.rs  # 独自 OpenAI 互換プロバイダーの設定・正規化、テンプレート定義（クラウド/ゲートウェイ/ローカル）、/models からの最大コンテキストと料金メタデータ取得・解析・表示整形（CustomProviderConfig / ModelMetadata）
+    custom_provider/tests.rs # custom_provider の単体テスト
+  agent/
+    mod.rs              # プロバイダ非依存の型・AgentMode・ToolScope・ApprovalPolicy・AgentProvider trait・ProviderConfig・CompletionTarget/CustomEndpoint
+    genai_provider.rs   # genai crate 連携（AdapterKind キー変換、AuthResolver による API キー上書き、モデル一覧、GenaiProvider のチャットストリーミング、補助モデル用 complete_text、独自プロバイダー用の OpenAI エンドポイントクライアント）
+    genai_provider/tests.rs # genai_provider の単体テスト
+    tools.rs            # システムプロンプト連結とフラットなツール定義（組み込み9ツール + MCP ツール変換）、読み取り専用ツールの実行（`run_read_only_tool` / `is_read_only_tool`）
+    mcp/                # rmcp client による MCP 接続管理（stdio / Streamable HTTP）とツール定義
+      mod.rs            # 接続管理・ツール一覧と名前空間付き公開名・結果整形・フォーム解析
+      templates.rs      # 検索/ブラウザテンプレート（McpPurpose / McpTemplate）とサーバー分類
+      tests.rs          # mcp の単体テスト
+    mock.rs             # 決定論的 MockProvider（ヘッドレス E2E 専用。実アプリの UI には表示しない）
+    helper/
+      mod.rs            # 補助モデル用のワンショット Chat モード呼び出しラッパー（complete_text）
+      title.rs          # セッションタイトル生成用ミニモデルの呼び出し（Chat モード・ツールなし）とタイトルの整形
+      approval.rs       # 自動判断用のリスク判定プロンプト・リスクレベル解析・判定モデル呼び出し（Chat モード・ツールなし）
+      compact.rs        # コンテキスト圧縮（古い会話の要約、直近メッセージの保持、要約プロンプト）
+      compact/tests.rs  # compact の単体テスト
   ui/
-    mod.rs              # shell（設定フルページ / ワークスペースレイアウトの切替、削除確認ダイアログ）と main_pane
-    controller.rs       # Controller（シグナル状態、セッション/プロバイダ/ツール/承認フロー）
-    controller/helpers.rs # Controller の純粋関数（スラッシュコマンド候補、メンション候補、通知プレビュー、コンテキスト上限解決、コマンド結果整形、MCP フォーム変換）
+    mod.rs              # shell（設定フルページ / ワークスペースレイアウトの切替、削除確認・MCP 編集・エクスポートの各モーダル）と main_pane
+    controller.rs       # Controller（シグナル状態と new()）
+    controller/
+      helpers.rs        # Controller の純粋関数（スラッシュコマンド候補、メンション候補、通知プレビュー、コンテキスト上限解決、コマンド結果整形、MCP フォーム変換）
+      providers.rs      # genai プロバイダーの有効判定・モデル一覧・選択・API キー上書き
+      custom_providers.rs # 独自プロバイダーの追加・削除・オン/オフ・モデル取得
+      sessions.rs       # セッションとワークスペースの切替・保存・削除
+      app_settings.rs   # 設定（モード・承認ポリシー・テーマ・フォント・スキル・ミニモデル・プロンプトセグメント）
+      input.rs          # コンポーザー（入力・候補・添付・エクスポート・質問・ツールグループ）
+      mcp_servers.rs    # MCP サーバーの追加・編集・削除・接続状態イベント
+      subagents.rs      # サブエージェントのイベント・状態・`subagent` ツール呼び出し
+      turns.rs          # プロバイダ生成・コンテキスト使用量・圧縮・通知・キャンセル
+      sending.rs        # 送信・キュー・ストリーミング・セッションタイトル・停止
+      proposals.rs      # 提案の承認・拒否・リスク判定・ターン継続
+      tests.rs          # controller の純粋関数の単体テスト
     sidebar.rs          # サイドバー（ワークスペース入力、セッション一覧、エラー表示、下部に固定した設定ボタン）
-    settings_dialog.rs  # 設定フルページ（全般・インターフェイス・プロバイダー・MCP・システムプロンプト・スキル・情報タブ、nsh_base の Tabs、スクロール内容）
-    providers_panel.rs  # 設定「プロバイダー」タブ（genai と独自プロバイダーの内側タブ、genai 一覧、独自プロバイダーのテンプレート・追加フォーム・一覧・モデル一覧）
-    mcp_panel.rs        # 設定「MCP」タブ（MCP サーバー一覧・接続状態・ツール一覧、追加フォーム）
     chat.rs             # チャット欄（スレッド、メッセージ描画、コンポーザーとモデル選択・Action/Chat 切替、送信/停止の切替）
     chat/composer.rs    # コンポーザー部品（メンション/スラッシュ候補パネル、ファイル添付、モード・承認ポリシー・モデル選択）
     chat/export.rs      # 会話エクスポートのボタンとモーダル
     review.rs           # レビューペイン（DiffView / コマンド / MCP 提案、承認・拒否、`ask_user` の質問パネル、コンテキスト使用量フッター）
+    settings/
+      mod.rs            # 設定フルページの骨組み（全般〜情報タブの縦タブ、ヘッダー、スクロール内容、タブ切替、segment_toggle_button）
+      general.rs        # 「全般」タブ（ミニモデル、送信キー、自動圧縮、レスポンス通知）
+      interface.rs      # 「インターフェイス」タブ（テーマ、UI / コードのフォントと文字サイズ）
+      providers/        # 「プロバイダー」タブ（内側タブで genai と独自プロバイダーを切替）
+        mod.rs          # 内側タブ（genai / 独自プロバイダー）
+        genai.rs        # genai プロバイダー一覧（検索・カード・API キー・モデル一覧）
+        custom.rs       # 独自プロバイダー（テンプレート・追加フォーム・カード・モデル一覧）
+      mcp/              # 「MCP」タブ
+        mod.rs          # サーバー一覧・接続状態・ツール一覧・編集モーダル
+        templates.rs    # 検索/ブラウザ MCP テンプレートのカードと追加フォーム
+      system_prompt.rs  # 「システムプロンプト」タブ（デフォルトセグメントの切替、追加セグメント）
+      skills.rs         # 「スキル」タブ（認識しているスキルのオン/オフ）
+      about.rs          # 「情報」タブ（アプリ名、バージョン、作者、リンク）
     widgets.rs          # 共通ヘルパー（icon_label, label, field_caption, tool_icon, truncate, modal_frame 等。modal_frame はセッション削除確認用）
-  agent/
-    mod.rs              # プロバイダ非依存の型・AgentMode・ToolScope・ApprovalPolicy・AgentProvider trait・ProviderConfig・CompletionTarget/CustomEndpoint（NSH 非依存）
-    genai_provider.rs   # genai crate 連携（AdapterKind キー変換、AuthResolver による API キー上書き、モデル一覧、GenaiProvider のチャットストリーミング、補助モデル用 complete_text、独自プロバイダー用の OpenAI エンドポイントクライアント。NSH 非依存）
-    complete.rs         # 補助モデル用のワンショット Chat モード呼び出しラッパー（genai_provider::complete_text、NSH 非依存）
-    tools.rs            # システムプロンプト連結とフラットなツール定義（組み込み9ツール + MCP ツール変換）、読み取り専用ツールの実行（`run_read_only_tool` / `is_read_only_tool`、NSH 非依存）
-    mcp.rs              # rmcp client による MCP 接続管理（stdio / Streamable HTTP）、ツール一覧・名前空間付き公開名・呼び出し結果整形（NSH 非依存）
-    mock.rs             # 決定論的 MockProvider（ヘッドレス E2E 専用。実アプリの UI には表示しない）
-  storage.rs            # 半永続保存ディレクトリ `~/.fhrk78-harness` の解決（main.rs 用、NSH 非依存）
-  settings.rs           # AppSettings / ModelChoice / SendKey / ThemeMode / auto_compact / ui_font_family / ui_font_size / code_font_family / code_font_size / provider_api_keys / provider_enabled / disabled_skills / mcp_servers（McpServerConfig・McpTransport）/ custom_providers（独自プロバイダーとモデルメタデータ）と settings.json の保存・復元（NSH 非依存）
-  custom_provider.rs    # 独自 OpenAI 互換プロバイダーの設定・正規化、テンプレート定義（クラウド/ゲートウェイ/ローカル）、/models からの最大コンテキストと料金メタデータ取得・解析・表示整形（CustomProviderConfig / ModelMetadata / NSH 非依存）
-  shell.rs              # Windows のシェル選択（pwsh.exe > powershell.exe > cmd.exe、spawn 失敗時のみフォールバック）と run_command / MCP stdio の起動コマンド組み立て（NSH 非依存）
-  compact.rs            # コンテキスト圧縮（古い会話の要約、直近メッセージの保持、要約プロンプト、NSH 非依存）
-  export.rs             # 会話の Markdown エクスポート（時系列のトランスクリプト、添付・ツール呼び出しのフェンス、タイトルからの安全なファイル名と既定保存先、NSH 非依存）
-  title.rs              # セッションタイトル生成用ミニモデルの呼び出し（Chat モード・ツールなし）とタイトルの整形（NSH 非依存）
-  approval.rs           # 自動判断用のリスク判定プロンプト・リスクレベル解析・判定モデル呼び出し（Chat モード・ツールなし、NSH 非依存）
-  context.rs            # コンテキスト使用量の文字数ベース概算（トークン推定・モデルの最大コンテキスト基準の割合・自動圧縮しきい値、NSH 非依存）
-  mentions.rs           # チャット入力欄の `@` メンション（`@/path` ワークスペースファイル・`@skill-name` スキルの解析、入力末尾の `@` トークン検出）とファイルピッカー添付の UTF-8 読み込み・ラベル付け・20,000 文字切り詰め（NSH 非依存）
-  skills.rs             # ~/.agents/skills とワークスペースの .agents/skills の探索・frontmatter 解析・カタログ生成・read_skill 用の読み込み（NSH 非依存）
-  subagent.rs           # `subagent` ツールの読み取り専用サブエージェント（バックグラウンド実行・状態/結果/キャンセル管理・SubagentManager、NSH 非依存）
-  system_prompt.rs      # 基本セグメント（オン/オフ可）+ タイトル・内容付きユーザーセグメント + AGENTS.md + スキルカタログの連結、system_prompt.json の保存（NSH 非依存）
-  workspace.rs          # パス検証、読み書き、正規表現検索（search_files の単一/複数ファイル検索）、ChangeProposal、適用・競合検出、コマンド実行（NSH 非依存）
-  session.rs            # セッションの保存・復元（sessions/index.json + sessions/<id>.json、旧 session.json 移行、待機中の `ask_user` 質問 `PendingQuestion` の保存・復元、NSH 非依存）
 tests/                  # ヘッドレス E2E テスト（nsh test、`*.test.tsx` と共有の `helpers.ts`）
 docs/                   # このドキュメント群
 AGENTS.md               # エージェント向けの入口（読むべき docs の案内）
@@ -48,8 +83,9 @@ AGENTS.md               # エージェント向けの入口（読むべき docs 
 
 ## 依存の向きと可視性
 
-- `agent/`・`approval.rs`・`compact.rs`・`context.rs`・`custom_provider.rs`・`export.rs`・`mentions.rs`・`settings.rs`・`shell.rs`・`title.rs`・`skills.rs`・`subagent.rs`・`system_prompt.rs`・`storage.rs`・`workspace.rs`・`session.rs` は NSH UI に依存させない（`cargo test` で検証するため）。`agent/genai_provider.rs` は genai crate に、`agent/mcp.rs` は rmcp crate に、`custom_provider.rs` は reqwest crate に依存するが NSH には依存しない
-- `ui/controller.rs` は状態とアクションだけを持ち、NSH のウィジェット（`button` / `input` / `diff_view` など）は描画しない。各 view モジュールは `Controller` のシグナルを読み、`pub(super)` のアクションメソッドを呼ぶ。`ui/mod.rs` の `shell` は `show_settings` が true の間、ワークスペース（サイドバー + チャット + レビュー）の代わりに設定フルページ（`settings_dialog::settings_page`）を `dynamic` で表示し、閉じると元のワークスペース表示へ戻る。設定ページのタブは `nsh_base` の `Tabs` / `Tab`（`tabs()` / `tab()`）を使い、`Tab` の `selected` と `on_press` を `Controller::settings_tab` に接続する
+- `core/`・`agent/`（`agent/helper/` を含む）は NSH UI に依存させない（`cargo test` で検証するため）。`agent/genai_provider.rs` は genai crate に、`agent/mcp/mod.rs` は rmcp crate に、`core/custom_provider.rs` は reqwest crate に依存するが NSH には依存しない
+- `core/` は設定・セッション・ワークスペース・スキル・プロンプトなど NSH 非依存のドメインを、`agent/` はプロバイダ抽象とその実装・MCP・補助モデル（`agent/helper/`）を置く。`agent/helper/` の各モジュールは `complete_text` を通じて Chat モードのワンショット呼び出しだけを行う
+- `ui/controller.rs` は状態（シグナル）と `Controller::new` を持ち、アクションは `ui/controller/` のトピック別サブモジュール（`providers` / `custom_providers` / `sessions` / `app_settings` / `input` / `mcp_servers` / `subagents` / `turns` / `sending` / `proposals`）へ `impl Controller` で分けて実装する。NSH のウィジェット（`button` / `input` / `diff_view` など）は描画しない。各 view モジュールは `Controller` のシグナルを読み、`pub(super)` のアクションメソッドを呼ぶ。`ui/mod.rs` の `shell` は `show_settings` が true の間、ワークスペース（サイドバー + チャット + レビュー）の代わりに設定フルページ（`settings::settings_page`）を `dynamic` で表示し、閉じると元のワークスペース表示へ戻る。設定ページのタブは `nsh_base` の `Tabs` / `Tab`（`tabs()` / `tab()`）を使い、`Tab` の `selected` と `on_press` を `Controller::settings_tab` に接続する。設定ページの各タブは `ui/settings/` の 1 ファイル 1 タブ（`general` / `interface` / `providers` / `mcp` / `system_prompt` / `skills` / `about`）に分かれ、`mod.rs` はタブの縦並びとパネルの切替だけを持つ
 - `Controller` のフィールドと UI から使うメソッドは `pub(super)`（`ui` サブツリー内で共有）、`Controller::new` と `ui::shell` は `pub(crate)`（`lib.rs` から利用）
 - UI（`src/ui/`）は `Controller` 経由で状態を更新し、プロバイダ固有の実装（genai の型）をビューに持ち込まない（プロバイダー一覧のラベルや環境変数名は `agent::genai_provider` のヘルパー経由）
 - 組み込みプロバイダーは genai の `AdapterKind` をそのまま使う。アプリ独自の `ProviderProfile` / プリセット / 旧 `providers.json` は廃止し、組み込み設定は `settings.json` の `provider_api_keys`（上書きキー）と `provider_enabled`（明示的なオン/オフ）を持つ。既定の有効判定は「上書きキーがある → 有効」「環境変数がある → 有効」「それ以外は無効（ヘッドレステストは環境変数を無視）」で、オフのプロバイダーは選択肢・補助モデル・送信から除外する。`Controller` の `toggle_provider` / `set_provider_api_key` / `refresh_provider_models` / `select_provider_model` が状態を更新し、genai による送信・モデル取得・補助モデル呼び出しは `agent/genai_provider.rs` に集約する。別のバックエンドを足す場合は `AgentProvider` trait を実装し、`Controller::active_provider` に追加する
@@ -76,10 +112,10 @@ UI とコアは `AgentProvider` trait と共通イベント（`TextDelta` / `Too
 - システムプロンプトは `system_prompt::compose` がセグメント単位で組み立てる。有効なデフォルトセグメント（`DEFAULT_SEGMENTS` の `default_state` と `PromptSettings::toggled_defaults` による反転でオン/オフ）→ 有効なユーザーセグメント（`PromptSegment { title, content, enabled }`、`Controller::prompt_settings` で毎ターン渡す）→ ワークスペースの `AGENTS.md` → スキルカタログの順に空行で区切って連結し、genai の `ChatRequest::with_system`（`instructions` 相当）に渡す（[providers.md](providers.md) 参照）
 - ワークスペース直下の `AGENTS.md` は `Controller::active_provider` が毎ターン読み込み（`Workspace::agents_md`、20,000 文字で切り詰め）、`ProviderConfig::agents_md` として渡す（[providers.md](providers.md) 参照）
 - スキルも `Controller::active_provider` が毎ターン探索する（`SkillCatalog::discover`）。`~/.agents/skills/<name>/SKILL.md` とワークスペースの `.agents/skills/<name>/SKILL.md` を読み、設定「スキル」タブでオフにしたスキル名（`Controller::disabled_skills`、`settings.json` の `disabled_skills`、既定は空）を `SkillCatalog::without` で除外し、`# Skills` セクションを `ProviderConfig::skills_catalog` として追記する。本文の読み込みは `read_skill` ツールが `SkillCatalog::read` で行い、ここでもオフのスキルは除外される（[tools-and-safety.md](tools-and-safety.md) 参照）
-- `@` メンションは `src/mentions.rs`（NSH 非依存）が解析する。`Controller::send` が送信前に `Controller::resolve_mentions` で `@/path` を `Workspace::read`、`@skill-name` を `SkillCatalog::doc_body`（frontmatter を除いた `SKILL.md` 本文、オフのスキルは除外）で解決し、`ProviderMessage::User::attachments` に添付する（20,000 文字上限）。解決できないメンションは無視して `エラー: ...` に表示する。添付は `agent::message_with_attachments` が user メッセージ本文に連結してプロバイダへ送り、`context::messages_tokens` の推定と `compact::transcript`（ラベルと文字数のみ）にも含まれる。入力中の候補は `Controller::mention_candidates` が返し、`@/...` は `Workspace::list` のファイル一覧、それ以外は `SkillCatalog` のスキル名を部分一致で絞り込む（最大 20 件）
+- `@` メンションは `src/core/mentions.rs`（NSH 非依存）が解析する。`Controller::send` が送信前に `Controller::resolve_mentions` で `@/path` を `Workspace::read`、`@skill-name` を `SkillCatalog::doc_body`（frontmatter を除いた `SKILL.md` 本文、オフのスキルは除外）で解決し、`ProviderMessage::User::attachments` に添付する（20,000 文字上限）。解決できないメンションは無視して `エラー: ...` に表示する。添付は `agent::message_with_attachments` が user メッセージ本文に連結してプロバイダへ送り、`context::messages_tokens` の推定と `compact::transcript`（ラベルと文字数のみ）にも含まれる。入力中の候補は `Controller::mention_candidates` が返し、`@/...` は `Workspace::list` のファイル一覧、それ以外は `SkillCatalog` のスキル名を部分一致で絞り込む（最大 20 件）
 - ファイルピッカー添付は `Controller::pick_attachments` が `nsh_core::element::pick_files`（`FilePickRequest`、複数選択・最大 20 件・1 MiB、NSH の `capabilities.picker` が必要）で選ばせ、結果の `PickedFile` を `mentions::attachment_from_bytes` に渡して UTF-8 テキストのみ `Controller::pending_attachments`（`Vec<ContextAttachment>`、ラベルはファイル名）に保持する。`PickedStatus::TooLarge` や非 UTF-8 は `エラー` にしてスキップする。`Controller::remove_pending_attachment` で個別削除でき、`send` は pending を `@` メンションの添付と合わせて `ProviderMessage::User::attachments` に渡し（本文空でも添付があれば送信可、pending があるときはスラッシュコマンドにしない）、セッション切替・最後のセッション削除で pending をクリアする。`chat.rs` の `attach-file` ボタンと `pending-attachments` パネルが表示を担当する
-- コンテキスト使用量の推定は `src/context.rs` の文字数ベース概算（非 ASCII は1文字/トークン、ASCII の単語文字は連続4文字ごとに1トークン、句読点・改行・タブは1文字/トークン）。`Controller::system_prompt_tokens` が有効なセグメント・`AGENTS.md`・スキルカタログ（オフのスキルを除く）・ツール定義のトークン数を計算し、右レビューペイン下部の `context_footer` が会話履歴のトークン数を足して割合とプログレスバーを表示する。上限は `Controller::context_limit_tokens`（`context_limit_for`）が選択中の独自プロバイダーモデルの `max_context_tokens` から解決し、genai プロバイダー・プロバイダー未選択・未取得のモデルでは `None`（フッターは `context-usage-disabled` の「無効」表示のみで、割合・バー・サマリーを出さない）。手動の上限設定・`context_limit_tokens` 設定は持たない
-- コンテキスト圧縮は `src/compact.rs` が会話の古い接頭辞を現在のチャットモデル（Chat モード・ツールなし）で要約し、`ProviderMessage::Summary` 1件 + 直近 `KEEP_RECENT_MESSAGES`（4）件のメッセージに置き換える。分割位置はツール結果やツール呼び出しの途中にならない安全な境界に調整する。`Controller::compact_context` が手動、`maybe_auto_compact` がターン終了時の自動圧縮（`AppSettings::auto_compact` がオンでコンテキスト上限が有効、かつ推定使用率が `AUTO_COMPACT_PERCENT`（80%）以上）を担当する（上限が無効なら自動圧縮しない、[providers.md](providers.md) 参照）
+- コンテキスト使用量の推定は `src/core/context.rs` の文字数ベース概算（非 ASCII は1文字/トークン、ASCII の単語文字は連続4文字ごとに1トークン、句読点・改行・タブは1文字/トークン）。`Controller::system_prompt_tokens` が有効なセグメント・`AGENTS.md`・スキルカタログ（オフのスキルを除く）・ツール定義のトークン数を計算し、右レビューペイン下部の `context_footer` が会話履歴のトークン数を足して割合とプログレスバーを表示する。上限は `Controller::context_limit_tokens`（`context_limit_for`）が選択中の独自プロバイダーモデルの `max_context_tokens` から解決し、genai プロバイダー・プロバイダー未選択・未取得のモデルでは `None`（フッターは `context-usage-disabled` の「無効」表示のみで、割合・バー・サマリーを出さない）。手動の上限設定・`context_limit_tokens` 設定は持たない
+- コンテキスト圧縮は `src/agent/helper/compact.rs` が会話の古い接頭辞を現在のチャットモデル（Chat モード・ツールなし）で要約し、`ProviderMessage::Summary` 1件 + 直近 `KEEP_RECENT_MESSAGES`（4）件のメッセージに置き換える。分割位置はツール結果やツール呼び出しの途中にならない安全な境界に調整する。`Controller::compact_context` が手動、`maybe_auto_compact` がターン終了時の自動圧縮（`AppSettings::auto_compact` がオンでコンテキスト上限が有効、かつ推定使用率が `AUTO_COMPACT_PERCENT`（80%）以上）を担当する（上限が無効なら自動圧縮しない、[providers.md](providers.md) 参照）
 - `AgentMode` はセッションごとの実行モード。`Action` はツールカタログ付き（現在のエージェント動作）、`Chat` はツール定義・ツール用プロンプトセグメント・スキルカタログを送らない通常チャット。Chat モードのシステムプロンプトは `CHAT_MODE_SEGMENT` + ユーザー追加セグメント + `AGENTS.md` になる。モードは `Controller::mode` に保持し、`SessionData::mode` として保存・復元する（旧セッションファイルは `Action`）
 
 ## 非同期・スレッドモデルと NSH の作法（`src/ui/`）
@@ -97,3 +133,5 @@ UI とコアは `AgentProvider` trait と共通イベント（`TextDelta` / `Too
 ## セッション永続化の詳細
 
 保存先、ファイル形式、復元・切替・削除の手順は [sessions.md](sessions.md) を参照。
+
+

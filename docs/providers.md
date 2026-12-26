@@ -106,7 +106,7 @@
 
 ### 補助モデル（タイトル生成・承認判定・コンテキスト圧縮）
 
-- `src/agent/complete.rs` の `complete_text` → `genai_provider::complete_text` が `CompletionTarget { provider_key, model, api_keys, custom_endpoint }` を受け取り、genai なら `Client::exec_chat(ModelIden::new(kind, model), ...)`、独自なら `build_custom_client` の OpenAI クライアントで `ChatRequest::from_user(prompt).with_system(chat用システムプロンプト)` を実行し、`into_first_text()` を返す（非ストリーミング、ツールなし）
+- `src/agent/helper/mod.rs` の `complete_text` → `genai_provider::complete_text` が `CompletionTarget { provider_key, model, api_keys, custom_endpoint }` を受け取り、genai なら `Client::exec_chat(ModelIden::new(kind, model), ...)`、独自なら `build_custom_client` の OpenAI クライアントで `ChatRequest::from_user(prompt).with_system(chat用システムプロンプト)` を実行し、`into_first_text()` を返す（非ストリーミング、ツールなし）
 - `title::generate_title` / `approval::judge_action` / `compact::summarize` は `CompletionTarget` を受け取る（`Controller::make_completion_target` が `custom:<id>` を独自エンドポイントへ、genai キーをアダプターと API キー上書きへ解決する）
 - セッションタイトル: 最初のユーザーメッセージ送信時に、設定の `title_model`（有効なプロバイダーのみ）があればバックグラウンドで `generate_title` を呼ぶ。返答は `clean_title` で整形し、`apply_generated_title` がセッション ID で保存先を探して更新する。未設定・失敗時は先頭メッセージ由来のタイトルのまま
 - 承認判定: `ApprovalPolicy::Auto` は `judge_model` があれば `judge_action` をバックグラウンド実行し、`low` のときだけ提案を自動承認する。`medium` / `high`・失敗・未設定時は手動確認に残す
@@ -131,7 +131,7 @@
 
 ## 設定ファイル
 
-`settings.json`（`AppSettings`、`src/settings.rs`）の例:
+`settings.json`（`AppSettings`、`src/core/settings.rs`）の例:
 
 ```json
 {
@@ -194,8 +194,11 @@ nsh run
 
 ## ダイアログ UI の実装メモ
 
-- 設定フルページ（`settings_dialog`）はモーダルではなく、`shell()` の `show_settings` による表示切替でワークスペースと入れ替える。ヘッダー右上の `close-settings-dialog`（`ArrowLeft`「戻る」）で閉じる。セッション削除確認モーダル（`sidebar::confirm_delete_session_dialog`）、MCP 編集モーダル（`mcp_panel::edit_mcp_dialog`）、会話エクスポートモーダル（`chat::export_dialog`）は共通の `modal_frame(label, panel)`（`src/ui/widgets.rs`）を使い、`shell()` ルートの子として並べる
+- 設定フルページ（`settings`）はモーダルではなく、`shell()` の `show_settings` による表示切替でワークスペースと入れ替える。ヘッダー右上の `close-settings-dialog`（`ArrowLeft`「戻る」）で閉じる。セッション削除確認モーダル（`sidebar::confirm_delete_session_dialog`）、MCP 編集モーダル（`mcp_panel::edit_mcp_dialog`）、会話エクスポートモーダル（`chat::export_dialog`）は共通の `modal_frame(label, panel)`（`src/ui/widgets.rs`）を使い、`shell()` ルートの子として並べる
 - プロバイダー登録/編集/削除ダイアログ（`register_dialog.rs`）は genai 移行に伴い削除した
-- プロバイダー一覧は `src/ui/providers_panel.rs`、MCP サーバー一覧・追加フォーム・編集モーダルは `src/ui/mcp_panel.rs` に分離している。各プロバイダーのカードは外側を静的なツリーで組み、オン/オフ・取得状態・選択中カードのモデルドロップダウンだけを内側の `dynamic` にする（API キー入力欄を `dynamic` の外に置くことで、1文字入力するたびに再構築されてフォーカスが外れるのを防ぐ）
+- プロバイダー一覧は `src/ui/settings/providers/mod.rs`、MCP サーバー一覧・追加フォーム・編集モーダルは `src/ui/settings/mcp/mod.rs` に分離している。各プロバイダーのカードは外側を静的なツリーで組み、オン/オフ・取得状態・選択中カードのモデルドロップダウンだけを内側の `dynamic` にする（API キー入力欄を `dynamic` の外に置くことで、1文字入力するたびに再構築されてフォーカスが外れるのを防ぐ）
 - モデルのドロップダウンは `nsh_base::select()` を `searchable(true)`・`search_test_id("provider-model-search")` で使い、`value` は選択中プロバイダーが一致し `selected_model` が空でないときだけ `Some(...)`、それ以外は `None` を返す（トリガーも同じ条件でモデル名を表示し、未選択時は空にする）
-- 独自プロバイダー一覧は `src/ui/providers_panel.rs` にあり、プロバイダータブ内の内側タブで genai と分ける。genai タブは `provider-genai-panel`（説明・`provider-search-input`・genai カード）、独自プロバイダータブは `provider-custom-panel` / `custom-providers-section`（説明・テンプレート・追加フォーム・カード一覧）を表示する。テンプレートは `custom-provider-templates` に3カテゴリ（`custom-template-category-cloud` / `gateway` / `local`、`Cloud` / `Network` / `DeviceDesktop` アイコン）でボタン `custom-provider-template-{id}` を並べ、押すと `Controller::apply_custom_provider_template` が名前と URL を埋める（API キーは保持）。追加フォームは `custom-provider-name-input` / `custom-provider-url-input` / `custom-provider-key-input` と `add-custom-provider` / `clear-custom-provider-draft`、エラーは `custom-provider-add-error`。カードは登録順の `custom-provider-{index}`・`toggle-custom-provider-{index}`・`custom-provider-key-input-{index}`・`refresh-custom-provider-{index}`・`remove-custom-provider-{index}`、選択中カードにはモデル一覧のアコーディオン `custom-provider-models`（トリガー `toggle-custom-provider-models-{index}`、既定で折りたたみ）と各モデル `custom-model-{index}`（最大コンテキスト・1M トークンあたり料金を表示し、押すとそのモデルを選択）を表示する。展開状態は `Controller::custom_provider_models_expanded`（プロバイダ ID ごと）に持ち、設定を開き直すとリセットされる
+- 独自プロバイダー一覧は `src/ui/settings/providers/mod.rs` にあり、プロバイダータブ内の内側タブで genai と分ける。genai タブは `provider-genai-panel`（説明・`provider-search-input`・genai カード）、独自プロバイダータブは `provider-custom-panel` / `custom-providers-section`（説明・テンプレート・追加フォーム・カード一覧）を表示する。テンプレートは `custom-provider-templates` に3カテゴリ（`custom-template-category-cloud` / `gateway` / `local`、`Cloud` / `Network` / `DeviceDesktop` アイコン）でボタン `custom-provider-template-{id}` を並べ、押すと `Controller::apply_custom_provider_template` が名前と URL を埋める（API キーは保持）。追加フォームは `custom-provider-name-input` / `custom-provider-url-input` / `custom-provider-key-input` と `add-custom-provider` / `clear-custom-provider-draft`、エラーは `custom-provider-add-error`。カードは登録順の `custom-provider-{index}`・`toggle-custom-provider-{index}`・`custom-provider-key-input-{index}`・`refresh-custom-provider-{index}`・`remove-custom-provider-{index}`、選択中カードにはモデル一覧のアコーディオン `custom-provider-models`（トリガー `toggle-custom-provider-models-{index}`、既定で折りたたみ）と各モデル `custom-model-{index}`（最大コンテキスト・1M トークンあたり料金を表示し、押すとそのモデルを選択）を表示する。展開状態は `Controller::custom_provider_models_expanded`（プロバイダ ID ごと）に持ち、設定を開き直すとリセットされる
+
+
+

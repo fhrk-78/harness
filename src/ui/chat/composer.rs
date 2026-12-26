@@ -71,16 +71,13 @@ pub(super) fn pending_attachments_panel(ctrl: &Controller) -> AnyElement {
 						.text_color(move || theme().muted_foreground),
 				)
 				.child(
-					view()
-						.flex_1()
-						.min_w_0()
-						.child(
-							text(attachment.label)
-								.w_full()
-								.truncate()
-								.text_size(px(12.0))
-								.text_color(move || theme().foreground),
-						),
+					view().flex_1().min_w_0().child(
+						text(attachment.label)
+							.w_full()
+							.truncate()
+							.text_size(px(12.0))
+							.text_color(move || theme().foreground),
+					),
 				)
 				.child(
 					button()
@@ -202,17 +199,13 @@ pub(super) fn mention_candidates(ctrl: &Controller, input_ref: ElementRef) -> An
 								}
 							}),
 					)
-					.child(
-						text(kind)
-							.text_size(px(10.0))
-							.text_color(move || {
-								if highlighted {
-									theme().primary_foreground
-								} else {
-									theme().muted_foreground
-								}
-							}),
-					),
+					.child(text(kind).text_size(px(10.0)).text_color(move || {
+						if highlighted {
+							theme().primary_foreground
+						} else {
+							theme().muted_foreground
+						}
+					})),
 			);
 		if let Some(description) = description {
 			row = row.child(
@@ -510,9 +503,7 @@ pub(super) fn model_selector(ctrl: &Controller) -> AnyElement {
 		options_width = options_width.max(text_width(label, 11.0) + 32.0);
 		for model in &provider.models {
 			options_width = options_width.max(text_width(model, 12.0) + 40.0);
-			items.push(
-				SelectItem::new(model_key(key, model), model.clone()).group(label.clone()),
-			);
+			items.push(SelectItem::new(model_key(key, model), model.clone()).group(label.clone()));
 		}
 	}
 	if items.is_empty() {

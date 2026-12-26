@@ -9,8 +9,8 @@ use nsh_core::prelude::*;
 use nsh_icon_tabler::{Icon, Tabler, icon, labeled_icon};
 
 use crate::agent::{ProviderMessage, ToolCall};
-use crate::settings::SendKey;
-use crate::workspace::ProposalStatus;
+use crate::core::settings::SendKey;
+use crate::core::workspace::ProposalStatus;
 
 use super::controller::{Controller, matching_slash_commands};
 use super::widgets::{
@@ -22,7 +22,6 @@ mod export;
 use composer::*;
 use export::export_button;
 pub(super) use export::export_dialog;
-
 
 /// The chat column: thread, composer and controls.
 pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
@@ -179,12 +178,7 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 					let ctrl = ctrl.clone();
 					move || {
 						let messages = ctrl.conversation.get();
-						let column = view()
-							.selectable(true)
-							.flex_col()
-							.gap_3()
-							.p_4()
-							.w_full();
+						let column = view().selectable(true).flex_col().gap_3().p_4().w_full();
 						if messages.is_empty() {
 							return column.child(
 								text("メッセージを入力して、エージェントに依頼してください。")
@@ -211,9 +205,9 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 							.on_change({
 								let change_ctrl = ctrl.clone();
 								move |next: &Vec<SharedString>| {
-									change_ctrl.expanded_tool_groups.set(
-										next.iter().map(|key| key.to_string()).collect(),
-									);
+									change_ctrl
+										.expanded_tool_groups
+										.set(next.iter().map(|key| key.to_string()).collect());
 								}
 							});
 						let mut index = 0;
@@ -335,25 +329,122 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 								.child(dynamic({
 									let ctrl = ctrl.clone();
 									move || {
-						if ctrl.busy.get() {
-							view().flex_row().gap_1()
-								.child(button().test_id("queue-message").px_3().py_2().rounded_md().border_1().border_color(move || theme().border).bg(move || theme().card).on_press({ let ctrl = ctrl.clone(); move || ctrl.queue_message() }).child(icon_label(Tabler::List, "キュー", move || theme().foreground)))
-								.child(button().test_id("immediate-send").px_3().py_2().rounded_md().bg(move || theme().primary).on_press({ let ctrl = ctrl.clone(); move || ctrl.interrupt_send() }).child(icon_label(Tabler::Bolt, "即時送信", move || theme().primary_foreground)))
-								.child(button().test_id("stop").px_3().py_2().rounded_md().border_1().border_color(move || theme().border).bg(move || theme().card).on_press({ let ctrl = ctrl.clone(); move || ctrl.stop() }).child(icon_label(Tabler::PlayerStop, "停止", move || theme().foreground)))
-								.into_element()
-						} else {
-							view().flex_row().gap_1()
-								.child(button().test_id("send").px_4().py_2().rounded_md().bg(move || theme().primary).on_press({ let ctrl = ctrl.clone(); move || ctrl.send() }).child(icon_label(Tabler::Send, "送信", move || theme().primary_foreground)))
-								.child(dynamic({
-									let ctrl = ctrl.clone();
-									move || {
-										let count = ctrl.queued_messages.get().len();
-										if count == 0 { view().into_element() }
-										else { button().test_id("resume-queue").px_3().py_2().rounded_md().border_1().border_color(move || theme().border).bg(move || theme().card).on_press({ let ctrl = ctrl.clone(); move || ctrl.resume_queue() }).child(icon_label(Tabler::ListDetails, &format!("キュー再開 ({count})"), move || theme().foreground)).into_element() }
-									}
-								}))
-								.into_element()
-						}
+										if ctrl.busy.get() {
+											view()
+												.flex_row()
+												.gap_1()
+												.child(
+													button()
+														.test_id("queue-message")
+														.px_3()
+														.py_2()
+														.rounded_md()
+														.border_1()
+														.border_color(move || theme().border)
+														.bg(move || theme().card)
+														.on_press({
+															let ctrl = ctrl.clone();
+															move || ctrl.queue_message()
+														})
+														.child(icon_label(
+															Tabler::List,
+															"キュー",
+															move || theme().foreground,
+														)),
+												)
+												.child(
+													button()
+														.test_id("immediate-send")
+														.px_3()
+														.py_2()
+														.rounded_md()
+														.bg(move || theme().primary)
+														.on_press({
+															let ctrl = ctrl.clone();
+															move || ctrl.interrupt_send()
+														})
+														.child(icon_label(
+															Tabler::Bolt,
+															"即時送信",
+															move || theme().primary_foreground,
+														)),
+												)
+												.child(
+													button()
+														.test_id("stop")
+														.px_3()
+														.py_2()
+														.rounded_md()
+														.border_1()
+														.border_color(move || theme().border)
+														.bg(move || theme().card)
+														.on_press({
+															let ctrl = ctrl.clone();
+															move || ctrl.stop()
+														})
+														.child(icon_label(
+															Tabler::PlayerStop,
+															"停止",
+															move || theme().foreground,
+														)),
+												)
+												.into_element()
+										} else {
+											view()
+												.flex_row()
+												.gap_1()
+												.child(
+													button()
+														.test_id("send")
+														.px_4()
+														.py_2()
+														.rounded_md()
+														.bg(move || theme().primary)
+														.on_press({
+															let ctrl = ctrl.clone();
+															move || ctrl.send()
+														})
+														.child(icon_label(
+															Tabler::Send,
+															"送信",
+															move || theme().primary_foreground,
+														)),
+												)
+												.child(dynamic({
+													let ctrl = ctrl.clone();
+													move || {
+														let count =
+															ctrl.queued_messages.get().len();
+														if count == 0 {
+															view().into_element()
+														} else {
+															button()
+																.test_id("resume-queue")
+																.px_3()
+																.py_2()
+																.rounded_md()
+																.border_1()
+																.border_color(move || {
+																	theme().border
+																})
+																.bg(move || theme().card)
+																.on_press({
+																	let ctrl = ctrl.clone();
+																	move || ctrl.resume_queue()
+																})
+																.child(icon_label(
+																	Tabler::ListDetails,
+																	&format!(
+																		"キュー再開 ({count})"
+																	),
+																	move || theme().foreground,
+																))
+																.into_element()
+														}
+													}
+												}))
+												.into_element()
+										}
 									}
 								})),
 						),
@@ -379,7 +470,6 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 				),
 		)
 }
-
 
 /// A small icon button that copies one chat message to the clipboard.
 fn copy_message_button(
@@ -495,7 +585,7 @@ fn code_text_view_parts(ctrl: &Controller) -> TextViewParts {
 			let ctrl = size_ctrl.clone();
 			s.text_size(move || {
 				code_view_font_size(
-					crate::settings::code_font_size(ctrl.code_font_size.get()),
+					crate::core::settings::code_font_size(ctrl.code_font_size.get()),
 					text_scale(),
 				)
 			})
@@ -504,7 +594,7 @@ fn code_text_view_parts(ctrl: &Controller) -> TextViewParts {
 			let ctrl = keyboard_ctrl.clone();
 			s.text_size(move || {
 				code_view_font_size(
-					crate::settings::code_font_size(ctrl.code_font_size.get()),
+					crate::core::settings::code_font_size(ctrl.code_font_size.get()),
 					text_scale(),
 				)
 			})
@@ -513,7 +603,7 @@ fn code_text_view_parts(ctrl: &Controller) -> TextViewParts {
 			let ctrl = block_ctrl.clone();
 			s.line_height(move || {
 				nsh_core::LineHeight::Points(code_view_line_height(
-					crate::settings::code_font_size(ctrl.code_font_size.get()),
+					crate::core::settings::code_font_size(ctrl.code_font_size.get()),
 					text_scale(),
 				))
 			})
@@ -523,13 +613,13 @@ fn code_text_view_parts(ctrl: &Controller) -> TextViewParts {
 			let line_ctrl = body_line_ctrl.clone();
 			s.text_size(move || {
 				code_view_font_size(
-					crate::settings::code_font_size(size_ctrl.code_font_size.get()),
+					crate::core::settings::code_font_size(size_ctrl.code_font_size.get()),
 					text_scale(),
 				)
 			})
 			.line_height(move || {
 				nsh_core::LineHeight::Points(code_view_line_height(
-					crate::settings::code_font_size(line_ctrl.code_font_size.get()),
+					crate::core::settings::code_font_size(line_ctrl.code_font_size.get()),
 					text_scale(),
 				))
 			})
@@ -656,9 +746,11 @@ fn render_tool_group(ctrl: &Controller, index: usize, entries: Vec<ToolEntry>) -
 				.border_color(move || theme().border)
 				.bg(move || theme().card)
 				.on_press(move || more_ctrl.show_more_tool_group(&more_key))
-				.child(icon_label(Tabler::ChevronDown, "もっと表示", move || {
-					theme().foreground
-				})),
+				.child(icon_label(
+					Tabler::ChevronDown,
+					"もっと表示",
+					move || theme().foreground,
+				)),
 		);
 	}
 	view()
@@ -666,15 +758,13 @@ fn render_tool_group(ctrl: &Controller, index: usize, entries: Vec<ToolEntry>) -
 		.child(
 			accordion_item()
 				.value(SharedString::from(key.clone()))
-				.child(
-					accordion_header().child(thread_trigger(
-						ctrl,
-						&key,
-						&format!("toggle-tool-calls-{index}"),
-						first_glyph,
-						format!("ツール呼び出し・結果（{total} 件）"),
-					)),
-				)
+				.child(accordion_header().child(thread_trigger(
+					ctrl,
+					&key,
+					&format!("toggle-tool-calls-{index}"),
+					first_glyph,
+					format!("ツール呼び出し・結果（{total} 件）"),
+				)))
 				.child(
 					accordion_panel()
 						.accessibility_label("ツール呼び出し・結果")

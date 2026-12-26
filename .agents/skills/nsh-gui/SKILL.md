@@ -17,7 +17,7 @@ description: >-
 
 1. `AGENTS.md` と `docs/ui.md`（必須）
 2. 変更対象に応じて `docs/architecture.md` / `docs/providers.md` / `docs/testing.md`
-3. `src/ui/mod.rs` と触るビュー（`sidebar.rs` / `chat.rs` / `review.rs` / `settings_dialog.rs` / `register_dialog.rs` / `widgets.rs`）
+3. `src/ui/mod.rs` と触るビュー（`sidebar.rs` / `chat.rs` / `review.rs` / `settings/<tab>.rs` / `widgets.rs`）
 4. 似た UI が既にあるなら、その実装をそのまま踏襲する（新しい見た目を発明しない）
 
 ## 変更は4層に分ける
@@ -63,7 +63,7 @@ description: >-
 - チャットの自動スクロールは `element_ref()` + `effect(move || { signal.get(); ref.scroll_to_end(false); })`
 - モーダルは必ず `widgets::modal_frame("タイトル", panel)` を使う（フェードイン・背景ブラー・中央寄せ・背面クリック遮断を内包）。`dialog()` の外に `overlay()` や `absolute()` を置くと左上 (0,0) に寄るのでやらない
 - モーダルのパネルは `test_id("...-dialog")` を付け、閉じる操作は1箇所にまとめる。基本はヘッダー右上に×ボタン（`close-...-dialog`、`labeled_icon(Tabler::X, "閉じる")`）。フッターに主操作がある場合も閉じるボタンを重複させない。対象が情報表示だけのモーダルならフッターに副ボタンの「閉じる」だけでもよい。閉じる用途に `Tabler::Check` や primary ボタンを使わない
-- 設定ダイアログに設定項目を足すときは `src/ui/settings_dialog.rs` の `general_panel`（全般タブ）、`providers_panel`（プロバイダータブ）、`system_prompt_panel`（システムプロンプトタブ）へ追加し、状態は `Controller` に置く。タブは `SettingsTab` enum
+- 設定ダイアログに設定項目を足すときは `src/ui/settings/` のタブ別ファイル（`general.rs` の `general_panel`（全般タブ）、`interface.rs` の `interface_panel`（インターフェイスタブ）、`providers.rs` の `providers_panel`（プロバイダータブ）、`mcp.rs` の `mcp_panel`（MCP タブ）、`system_prompt.rs` の `system_prompt_panel`（システムプロンプトタブ）、`skills.rs` の `skills_panel`（スキルタブ））へ追加し、状態は `Controller` に置く。タブは `SettingsTab` enum（`src/ui/controller.rs`）
 - 既定値が指定されていない新設定は、既存の挙動から自然な既定（例: 自動保存なら ON）を選び、docs とテストで明記する
 
 ## リアクティビティの落とし穴（重要）
@@ -71,7 +71,7 @@ description: >-
 - `move` クロージャごとに `Controller` を clone してからキャプチャする。外側の関数先頭でも `let ctrl = ctrl.clone();` しておく
 - アクション内の読み取りは `get_untracked()`、バインディング内は `get()` を使い分ける（`Signal` は `Copy`）
 - **`spawn` は現在の owner に紐づく**。`dynamic` 区域内のボタン等から直接 `spawn` せず、`Controller` が持つ App ルートの `owner` を使って `self.owner.run(|| spawn(async move { ... }))` とする（終了時にキャンセルされないように）
-- ヘルパーが色クロージャを受け取る汎用関数を返すときは `-> impl IntoElement + use<T>` を付ける（`icon_label` 参照）。不要な場合は `-> impl IntoElement + use<>`（`providers_panel` 参照）
+- ヘルパーが色クロージャを受け取る汎用関数を返すときは `-> impl IntoElement + use<T>` を付ける（`icon_label` 参照）。不要な場合は `-> impl IntoElement + use<>`（`providers.rs` の `providers_panel` 参照）
 - 詳細と実際のコードは [references/state-and-pitfalls.md](references/state-and-pitfalls.md)
 
 ## 検証とドキュメント
@@ -119,3 +119,6 @@ cargo test                             # UI 以外の純 Rust の単体テスト
 - [references/recipes.md](references/recipes.md) — ボタン・入力・モーダル・タブ・一覧選択・サイドバー固定フッター・ヘルパーのコードレシピ
 - [references/state-and-pitfalls.md](references/state-and-pitfalls.md) — Controller の書き方、シグナル操作、spawn/owner、ライフタイム、非同期処理
 - [references/testing-and-docs.md](references/testing-and-docs.md) — E2E の書き方、レイアウト検証、test_id 一覧、docs 更新の詳細
+
+
+

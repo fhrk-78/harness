@@ -7,7 +7,7 @@ use nsh_icon_tabler::{Tabler, labeled_icon};
 
 use super::controller::Controller;
 use super::widgets::{display_path, icon_label, label, modal_frame};
-use crate::session::SessionMeta;
+use crate::core::session::SessionMeta;
 
 /// The left sidebar: workspace picker and status on a scrollable body, with
 /// the settings button pinned to the bottom.
@@ -103,14 +103,11 @@ pub(super) fn sidebar(ctrl: &Controller) -> impl IntoElement {
 					.text_color(move || theme().sidebar_foreground)
 					// Header
 					.child(
-						view()
-							.flex_col()
-							.gap_1()
-							.child(
-								text("fhrk-78/harness")
-									.text_size(px(20.0))
-									.font_weight(FontWeight::SEMIBOLD),
-							),
+						view().flex_col().gap_1().child(
+							text("fhrk-78/harness")
+								.text_size(px(20.0))
+								.font_weight(FontWeight::SEMIBOLD),
+						),
 					)
 					// Workspace
 					.child(
@@ -157,9 +154,8 @@ pub(super) fn sidebar(ctrl: &Controller) -> impl IntoElement {
 											.as_deref()
 											.map(folder_name)
 											.unwrap_or_else(|| "フォルダ未選択".into());
-										if let Some((_, _, items)) = groups
-											.iter_mut()
-											.find(|(key, _, _)| *key == group_key)
+										if let Some((_, _, items)) =
+											groups.iter_mut().find(|(key, _, _)| *key == group_key)
 										{
 											items.push((index, session));
 										} else {
@@ -200,7 +196,9 @@ pub(super) fn sidebar(ctrl: &Controller) -> impl IntoElement {
 													.child(
 														view().flex_1().min_w_0().child(
 															button()
-																.test_id(&format!("session-{index}"))
+																.test_id(&format!(
+																	"session-{index}"
+																))
 																.w_full()
 																.flex_col()
 																.items_start()
@@ -209,7 +207,9 @@ pub(super) fn sidebar(ctrl: &Controller) -> impl IntoElement {
 																.py_2()
 																.rounded_md()
 																.border_1()
-																.border_color(move || theme().border)
+																.border_color(move || {
+																	theme().border
+																})
 																.bg(move || {
 																	if selected {
 																		theme().primary
@@ -225,7 +225,9 @@ pub(super) fn sidebar(ctrl: &Controller) -> impl IntoElement {
 																		.w_full()
 																		.truncate()
 																		.text_size(px(12.0))
-																		.font_weight(FontWeight::SEMIBOLD)
+																		.font_weight(
+																			FontWeight::SEMIBOLD,
+																		)
 																		.text_color(move || {
 																			if selected {
 																				theme()

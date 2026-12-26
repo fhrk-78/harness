@@ -15,7 +15,7 @@
 ```
 ~/.fhrk78-harness/
   settings.json               # ミニモデル、テーマ、UI/コードのフォント（ファミリー・文字サイズ）、送信キー、自動圧縮、プロバイダーのオン/オフと API キー上書き、オフにしたスキル（disabled_skills）、MCP サーバー設定（mcp_servers）
-  system_prompt.json          # デフォルトのオン/オフと、タイトル・内容付き追加セグメント（system_prompt.rs）
+  system_prompt.json          # デフォルトのオン/オフと、タイトル・内容付き追加セグメント（`src/core/system_prompt.rs`）
   sessions/
     index.json                # active なセッションIDと全セッションの対応表
     <session-id>.json         # 各セッションの会話・提案・選択プロバイダー/モデル・Action/Chat モード・承認ポリシー
@@ -43,3 +43,4 @@
 - 永続化: `settings.json`（`schema_version`）/ `system_prompt.json`（`schema_version`）/ `sessions/index.json`・`sessions/<id>.json`（`schema_version`）は `storage::write_atomic`（同一フォルダの一時ファイル + rename）で書き込み、セッション保存の失敗も `error` signal に表示する。読み込み時に JSON が壊れていれば `*.corrupt` に退避してからフォールバックする
 - 設定画面（`show_settings`）はモーダルではなくフルページで、`open_settings()` で `settings_tab = General` に戻し、`close_settings()` で `show_settings = false` にする。表示中はワークスペースのサイドバーや入力欄は描画されない
 - プロバイダー設定（API キー上書き・オン/オフ上書き）は `settings.json` に保存する。プロバイダーをオフにしたときは選択解除時にセッションも保存し、キー入力やトグルでは `save_settings` を呼ぶ（[providers.md](providers.md) 参照）
+

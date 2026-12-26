@@ -3,16 +3,13 @@
 //! Nothing here depends on NSH: the UI talks only in these types and events.
 
 pub mod genai_provider;
+pub mod helper;
 pub mod mcp;
 pub mod mock;
 mod tools;
 
-mod complete;
-
-pub(crate) use complete::complete_text;
-pub(crate) use tools::{
-	is_read_only_tool, mcp_tool_specs, run_read_only_tool, tool_specs,
-};
+pub(crate) use helper::complete_text;
+pub(crate) use tools::{is_read_only_tool, mcp_tool_specs, run_read_only_tool, tool_specs};
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -22,8 +19,8 @@ use genai::adapter::AdapterKind;
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::UnboundedSender;
 
-use crate::mentions::ContextAttachment;
-use crate::system_prompt::PromptSettings;
+use crate::core::mentions::ContextAttachment;
+use crate::core::system_prompt::PromptSettings;
 
 /// One message of the conversation, in the provider-independent form.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,7 +54,7 @@ pub(crate) fn summary_prompt(content: &str) -> String {
 /// to a provider as: the message followed by the attached context.
 pub(crate) fn message_with_attachments(
 	content: &str,
-	attachments: &[crate::mentions::ContextAttachment],
+	attachments: &[crate::core::mentions::ContextAttachment],
 ) -> String {
 	if attachments.is_empty() {
 		return content.to_string();
@@ -227,11 +224,7 @@ pub struct CompletionTarget {
 impl CompletionTarget {
 	/// A genai provider target (no custom endpoint); used by tests.
 	#[cfg(test)]
-	pub fn genai(
-		provider_key: &str,
-		model: &str,
-		api_keys: &BTreeMap<String, String>,
-	) -> Self {
+	pub fn genai(provider_key: &str, model: &str, api_keys: &BTreeMap<String, String>) -> Self {
 		Self {
 			provider_key: provider_key.to_string(),
 			model: model.to_string(),

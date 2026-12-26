@@ -4,8 +4,8 @@ use serde_json::{Value, json};
 
 use super::AgentMode;
 use super::mcp::McpToolSpec;
-use crate::skills::SkillCatalog;
-use crate::workspace::Workspace;
+use crate::core::skills::SkillCatalog;
+use crate::core::workspace::Workspace;
 
 /// The system instructions sent to the model: the enabled built-in
 /// segments, enabled user segments, the workspace's `AGENTS.md` and the
@@ -13,10 +13,10 @@ use crate::workspace::Workspace;
 pub(crate) fn system_prompt(
 	agents_md: Option<&str>,
 	skills_catalog: Option<&str>,
-	prompt_settings: &crate::system_prompt::PromptSettings,
+	prompt_settings: &crate::core::system_prompt::PromptSettings,
 	mode: AgentMode,
 ) -> String {
-	crate::system_prompt::compose(agents_md, skills_catalog, prompt_settings, mode)
+	crate::core::system_prompt::compose(agents_md, skills_catalog, prompt_settings, mode)
 }
 
 /// The function tools the agent offers: flat specs (name, description,

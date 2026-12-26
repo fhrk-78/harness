@@ -145,17 +145,17 @@ if (settingsButton) {
 
 - ヘッドレスエンジンでは `data_dir()` が `None`。セッション/`settings.json` の保存はテスト間で共有されない
 - `nsh.json` の `capabilities`（`homeDir` と `${homeDir}` の fs read/write）は、テストが `fs/promises` で一時ワークスペースを作るためのもの。`clipboard: true` はチャットのコピー（`set_clipboard_text`）に、`picker: true` はチャットのファイル添付（`pick_files`）に、`notifications: true` はレスポンス通知（応答完了・`ask_user` の質問、`show_notification`）に必要。Rust 側のファイルアクセスは capability の対象外
-- 実アプリの保存先は `~/.fhrk78-harness`（`nsh.json` の `dataDir`、`src/storage.rs`）。ヘッドレスでは `data_dir()` が `None` だが、セッションの一覧・切替と設定（`settings.json` 等）はインメモリで動く
-- スキル（`~/.agents/skills` / ワークスペースの `.agents/skills`）の探索は `src/skills.rs` の `SkillCatalog`。単体テストは一時フォルダを渡して検証し、実ユーザーのホームには依存しない。E2E の Mock はプロンプトを使わないため、テスト環境の実スキルの有無で結果が変わらない
-- システムプロンプトの設定は `src/system_prompt.rs`。`data_dir() == None` のヘッドレスでは `system_prompt.json` に保存されず、`Controller::prompt_settings` のインメモリ状態だけが残る（設定フルページ再オープンでは保持、アプリ再起動では消える）
+- 実アプリの保存先は `~/.fhrk78-harness`（`nsh.json` の `dataDir`、`src/core/storage.rs`）。ヘッドレスでは `data_dir()` が `None` だが、セッションの一覧・切替と設定（`settings.json` 等）はインメモリで動く
+- スキル（`~/.agents/skills` / ワークスペースの `.agents/skills`）の探索は `src/core/skills.rs` の `SkillCatalog`。単体テストは一時フォルダを渡して検証し、実ユーザーのホームには依存しない。E2E の Mock はプロンプトを使わないため、テスト環境の実スキルの有無で結果が変わらない
+- システムプロンプトの設定は `src/core/system_prompt.rs`。`data_dir() == None` のヘッドレスでは `system_prompt.json` に保存されず、`Controller::prompt_settings` のインメモリ状態だけが残る（設定フルページ再オープンでは保持、アプリ再起動では消える）
 - ヘッドレステストではプロバイダーの選択状態は既定で未選択（Mock）。環境変数 `OPENAI_API_KEY` があってもヘッドレスでは自動有効化せず、Mock 前提のテストには影響しない。実アプリでは環境変数/上書きキーがあるプロバイダーが既定で有効になる
 - ヘッドレスでは独自プロバイダーの `/models` 取得もネットワークを使わず、`custom_provider::mock_models()`（`custom-model-a` / `custom-model-b` と料金・最大コンテキスト）を返す。実 HTTP 取得とメタデータ解析は `custom_provider.rs` の単体テスト（ローカル TCP サーバー）で確認する
 - ヘッドレスでは MCP サーバーもモック接続（実プロセス・HTTP なし）。有効な設定サーバーは即座に接続済みになりモックツール `echo` を公開する。設定はインメモリで、ダイアログ再オープンでは保持される
 - ビルドがデバッグだと、チャットの自動スクロール effect により
   `a signal was written in an effect...` の警告がテストログに出ることがある（テスト結果には影響しない）
 - テスト環境では実際の OpenAPI などネットワークに繋がない。genai の待ち受けは単体テスト（`agent::genai_provider` / `title` / `compact` のローカル TCP サーバー）で確認する
-- スキル探索・カタログ注入・`read_skill` は `src/skills.rs` と `agent::genai_provider` の単体テストで確認する。E2E は Mock のためスキル本文を消費しない
-- 正規表現検索 `search_files` は `src/workspace.rs` の単体テスト（単一ファイル・フォルダ再帰・`include`・除外・上限・エラー）と、Mock に「検索」を含む発言を送る E2E（承認なしの自動実行と折りたたみ/展開の確認）で検証する
+- スキル探索・カタログ注入・`read_skill` は `src/core/skills.rs` と `agent::genai_provider` の単体テストで確認する。E2E は Mock のためスキル本文を消費しない
+- 正規表現検索 `search_files` は `src/core/workspace.rs` の単体テスト（単一ファイル・フォルダ再帰・`include`・除外・上限・エラー）と、Mock に「検索」を含む発言を送る E2E（承認なしの自動実行と折りたたみ/展開の確認）で検証する
 - スラッシュコマンドは E2E で検証する: 入力欄に `/` を入力すると `slash-command-candidates` に `/compact` と `/exit` の候補と「↑↓ 選択 / Enter・Tab 決定」が表示され、文字入力で前方一致絞り込み、候補押下で入力欄にコマンドが入る（候補は消える）。`/` の状態で ↓ → Enter は `/exit`、Tab は `/compact`、↑ → Tab は `/exit` を補完し、送信はしない。文字を足すとハイライトが先頭へ戻る。`/compact` は会話が短いときエラー、2ターン分の会話では要約カード、入力欄クリア、会話に追加されないこと。`/exit` は `nsh.json` の `application: true` が必要で、`app.quit()` を確認するため `open("..", { ...WINDOW, platform: "windows" })` とデスクトップウィンドウ付きで開く（既定の `open("..", WINDOW)` は iOS 扱いで `app.quit()` が常に false）
 
 ## 典型的なテスト失敗と対処
@@ -183,3 +183,4 @@ if (settingsButton) {
 - ドキュメントは日本語で、既存の見出し・表・箇条書きのトーンに合わせる
 - コードと docs が食い違ったらコードを確認して docs を更新する
 - コミットメッセージは既存に倣い `feat:`, `enhance:`, `docs:` など英語の短い要約（履歴参照）
+

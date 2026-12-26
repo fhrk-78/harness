@@ -4,7 +4,7 @@ use nsh_base::{dialog, theme};
 use nsh_core::prelude::*;
 use nsh_icon_tabler::{Icon, Tabler, icon};
 
-use crate::workspace::ProposalKind;
+use crate::core::workspace::ProposalKind;
 
 /// Default line height of a `DiffView` row, in points (its `line_height`
 /// prop's default, 20pt at the default code size 13pt).
@@ -45,7 +45,10 @@ pub(super) fn diff_font_size(target: f32, scale: f32) -> Points {
 /// The `DiffView` row height to match [`diff_font_size`]: its default 20pt
 /// row scaled with the code size, divided by `scale`.
 pub(super) fn diff_line_height(target: f32, scale: f32) -> Points {
-	px(target * (DIFF_DEFAULT_LINE_HEIGHT_PT / crate::settings::CODE_DEFAULT_FONT_SIZE_PT) / scale)
+	px(
+		target * (DIFF_DEFAULT_LINE_HEIGHT_PT / crate::core::settings::CODE_DEFAULT_FONT_SIZE_PT)
+			/ scale,
+	)
 }
 
 pub(super) fn truncate(text: &str, max_chars: usize) -> String {

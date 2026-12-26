@@ -2,7 +2,7 @@
 
 ## 設定と管理
 
-- `src/custom_provider.rs`（NSH 非依存）が型・正規化・`/models` 取得・解析を担当する
+- `src/core/custom_provider.rs`（NSH 非依存）が型・正規化・`/models` 取得・解析を担当する
 - `settings.json` の `custom_providers` は `CustomProviderConfig` の配列:
   - `id`: 安定した内部 ID（`custom-1`, `custom-2`, ...）。セッションやミニモデル選択では `custom:<id>` をプロバイダキーとして保存する
   - `name`: 一意の表示名（大文字小文字を無視して重複拒否）
@@ -47,3 +47,4 @@
 - `Controller::build_provider` は独自プロバイダ選択時に `ProviderConfig { kind: AdapterKind::OpenAI, custom_endpoint: Some(CustomEndpoint { base_url, api_key }), .. }` を作る
 - `genai_provider::build_custom_client` が `Client::builder().append_provider_config(AdapterKind::OpenAI, (Endpoint::from_owned("{base_url}/"), AuthData::from_single(key)))` でクライアントを作り、通常チャット・サブエージェント・補助モデル（`CompletionTarget::custom_endpoint`）が同じ OpenAI アダプタ経由で `{base_url}/chat/completions` を呼ぶ
 - テスト用の `build_custom_client` 単体テストで、エンドポイント末尾スラッシュとトークン（空なら `local`）を確認する
+

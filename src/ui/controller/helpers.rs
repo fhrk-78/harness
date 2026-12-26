@@ -12,13 +12,13 @@ use nsh_core::prelude::Appearance;
 
 use crate::agent::ProviderMessage;
 use crate::agent::mcp;
-use crate::custom_provider::{self, CustomProviderConfig};
-use crate::mentions;
-use crate::session;
-use crate::settings::{self, McpTransport, ThemeMode};
-use crate::skills::SkillCatalog;
+use crate::core::custom_provider::{self, CustomProviderConfig};
+use crate::core::mentions;
+use crate::core::session;
+use crate::core::settings::{self, McpTransport, ThemeMode};
+use crate::core::skills::SkillCatalog;
+use crate::core::workspace::{CommandOutput, ProposalStatus, Workspace};
 use crate::ui::widgets::truncate;
-use crate::workspace::{CommandOutput, ProposalStatus, Workspace};
 
 use super::McpDraftTransport;
 
@@ -200,11 +200,7 @@ pub(in crate::ui) fn build_mcp_transport(
 			}
 			let args = args.split_whitespace().map(str::to_string).collect();
 			let env = mcp::parse_env_lines(env_text)?;
-			Ok(McpTransport::Stdio {
-				command,
-				args,
-				env,
-			})
+			Ok(McpTransport::Stdio { command, args, env })
 		}
 		McpDraftTransport::Http => {
 			let url = url.trim().to_string();
@@ -256,7 +252,11 @@ pub(in crate::ui) fn collapse_preview(text: &str, max_chars: usize) -> String {
 
 /// Builds a notification body from the session title and preview, omitting
 /// the default title and using `fallback` when both are empty.
-pub(in crate::ui) fn notification_body(session_title: &str, preview: String, fallback: &str) -> String {
+pub(in crate::ui) fn notification_body(
+	session_title: &str,
+	preview: String,
+	fallback: &str,
+) -> String {
 	match (
 		session_title.is_empty() || session_title == session::DEFAULT_TITLE,
 		preview.is_empty(),

@@ -5,8 +5,8 @@ use nsh_base::{DiffLayout, button, diff_view, input, theme};
 use nsh_core::prelude::*;
 use nsh_icon_tabler::{Tabler, icon};
 
-use crate::context;
-use crate::workspace::{ProposalKind, ProposalStatus};
+use crate::core::context;
+use crate::core::workspace::{ProposalKind, ProposalStatus};
 
 use super::controller::Controller;
 use super::widgets::{
@@ -71,17 +71,25 @@ pub(super) fn review_pane(ctrl: &Controller) -> impl IntoElement {
 						.iter()
 						.find(|p| p.status == ProposalStatus::Running)
 					{
-						return view().flex_1().p_4().child(icon_label(
-							Tabler::Loader2,
-							&format!("実行中: {}", proposal_title(&running.kind)),
-							move || theme().muted_foreground,
-						)).into_element();
+						return view()
+							.flex_1()
+							.p_4()
+							.child(icon_label(
+								Tabler::Loader2,
+								&format!("実行中: {}", proposal_title(&running.kind)),
+								move || theme().muted_foreground,
+							))
+							.into_element();
 					}
-					return view().flex_1().p_4().child(icon_label(
-						Tabler::CircleCheck,
-						"承認待ちの変更はありません。",
-						move || theme().muted_foreground,
-					)).into_element();
+					return view()
+						.flex_1()
+						.p_4()
+						.child(icon_label(
+							Tabler::CircleCheck,
+							"承認待ちの変更はありません。",
+							move || theme().muted_foreground,
+						))
+						.into_element();
 				};
 				let id = proposal.id;
 				let (title, note, approve_label) = match &proposal.kind {
@@ -123,13 +131,17 @@ pub(super) fn review_pane(ctrl: &Controller) -> impl IntoElement {
 									.layout(DiffLayout::Unified)
 									.font_size(move || {
 										diff_font_size(
-											crate::settings::code_font_size(size_ctrl.code_font_size.get()),
+											crate::core::settings::code_font_size(
+												size_ctrl.code_font_size.get(),
+											),
 											text_scale(),
 										)
 									})
 									.line_height(move || {
 										diff_line_height(
-											crate::settings::code_font_size(line_ctrl.code_font_size.get()),
+											crate::core::settings::code_font_size(
+												line_ctrl.code_font_size.get(),
+											),
 											text_scale(),
 										)
 									})
@@ -357,57 +369,58 @@ fn subagent_section(ctrl: &Controller) -> AnyElement {
 		.py_3()
 		.border_t_1()
 		.border_color(move || theme().border)
-		.child(icon_label(Tabler::Robot, "サブエージェント", move || {
-			theme().card_foreground
-		}));
+		.child(icon_label(
+			Tabler::Robot,
+			"サブエージェント",
+			move || theme().card_foreground,
+		));
 	for agent in agents {
 		let id = agent.id.clone();
 		let name = agent.name.clone();
 		let status = agent.status.label();
-		let running = agent.status == crate::subagent::SubagentStatus::Running;
+		let running = agent.status == crate::core::subagent::SubagentStatus::Running;
 		let detail = match &agent.status {
-			crate::subagent::SubagentStatus::Completed(text) => truncate(text, 400),
-			crate::subagent::SubagentStatus::Failed(error) => truncate(error, 400),
+			crate::core::subagent::SubagentStatus::Completed(text) => truncate(text, 400),
+			crate::core::subagent::SubagentStatus::Failed(error) => truncate(error, 400),
 			_ => agent.prompt.clone(),
 		};
 		let cancel_ctrl = ctrl.clone();
-		let mut row = view()
-			.test_id(&format!("subagent-{id}"))
-			.w_full()
-			.flex_col()
-			.gap_1()
-			.p_2()
-			.rounded_md()
-			.bg(move || theme().muted)
-			.child(
-				view()
-					.flex_row()
-					.items_center()
-					.justify_between()
-					.gap_2()
-					.child(
-						text(format!("{name} ({id})"))
-							.text_size(px(12.0))
-							.font_weight(FontWeight::SEMIBOLD)
-							.text_color(move || theme().card_foreground),
-					)
-					.child(
-						text(status.to_string())
-							.text_size(px(11.0))
-							.text_color(move || {
+		let mut row =
+			view()
+				.test_id(&format!("subagent-{id}"))
+				.w_full()
+				.flex_col()
+				.gap_1()
+				.p_2()
+				.rounded_md()
+				.bg(move || theme().muted)
+				.child(
+					view()
+						.flex_row()
+						.items_center()
+						.justify_between()
+						.gap_2()
+						.child(
+							text(format!("{name} ({id})"))
+								.text_size(px(12.0))
+								.font_weight(FontWeight::SEMIBOLD)
+								.text_color(move || theme().card_foreground),
+						)
+						.child(text(status.to_string()).text_size(px(11.0)).text_color(
+							move || {
 								if running {
 									theme().muted_foreground
 								} else {
 									theme().card_foreground
 								}
-							}),
-					),
-			)
-			.child(
-				text(detail)
-					.text_size(px(11.0))
-					.text_color(move || theme().muted_foreground),
-			);
+							},
+						)),
+				)
+				.child(
+					text(detail)
+						.text_size(px(11.0))
+						.text_color(move || theme().muted_foreground),
+				);
 		if running {
 			row = row.child(
 				button()
@@ -449,45 +462,14 @@ fn context_footer(ctrl: &Controller) -> impl IntoElement + use<> {
 				let system_tokens =
 					ctrl.system_prompt_tokens(workspace.as_deref(), &settings, mode);
 				let limit = ctrl.context_limit_tokens();
-				view().flex_col().gap_1().child(dynamic({
-					let ctrl = ctrl.clone();
-					move || {
-						let Some(limit) = limit else {
-							return view()
-								.flex_row()
-								.items_center()
-								.justify_between()
-								.child(icon_label(
-									Tabler::Gauge,
-									"コンテキスト",
-									move || theme().muted_foreground,
-								))
-								.child(
-									view()
-										.flex_row()
-										.items_center()
-										.gap_2()
-										.child(
-											text("無効")
-												.test_id("context-usage-disabled")
-												.text_size(px(12.0))
-												.font_weight(FontWeight::SEMIBOLD)
-												.text_color(move || theme().muted_foreground),
-										)
-										.child(compact_context_button(&ctrl)),
-								)
-								.into_element();
-						};
-						let used = system_tokens
-							.saturating_add(context::messages_tokens(&ctrl.conversation.get()));
-						let percent = context::percent(used, limit);
-						let fraction = (used as f32 / limit.max(1) as f32).clamp(0.0, 1.0);
-						let danger = percent >= 90;
-						view()
-							.flex_col()
-							.gap_1()
-							.child(
-								view()
+				view()
+					.flex_col()
+					.gap_1()
+					.child(dynamic({
+						let ctrl = ctrl.clone();
+						move || {
+							let Some(limit) = limit else {
+								return view()
 									.flex_row()
 									.items_center()
 									.justify_between()
@@ -502,54 +484,89 @@ fn context_footer(ctrl: &Controller) -> impl IntoElement + use<> {
 											.items_center()
 											.gap_2()
 											.child(
-												text(format!("{percent}%"))
+												text("無効")
+													.test_id("context-usage-disabled")
 													.text_size(px(12.0))
 													.font_weight(FontWeight::SEMIBOLD)
-													.text_color(move || {
-														if danger {
-															theme().destructive
-														} else {
-															theme().card_foreground
-														}
-													}),
+													.text_color(move || theme().muted_foreground),
 											)
 											.child(compact_context_button(&ctrl)),
+									)
+									.into_element();
+							};
+							let used = system_tokens
+								.saturating_add(context::messages_tokens(&ctrl.conversation.get()));
+							let percent = context::percent(used, limit);
+							let fraction = (used as f32 / limit.max(1) as f32).clamp(0.0, 1.0);
+							let danger = percent >= 90;
+							view()
+								.flex_col()
+								.gap_1()
+								.child(
+									view()
+										.flex_row()
+										.items_center()
+										.justify_between()
+										.child(icon_label(
+											Tabler::Gauge,
+											"コンテキスト",
+											move || theme().muted_foreground,
+										))
+										.child(
+											view()
+												.flex_row()
+												.items_center()
+												.gap_2()
+												.child(
+													text(format!("{percent}%"))
+														.text_size(px(12.0))
+														.font_weight(FontWeight::SEMIBOLD)
+														.text_color(move || {
+															if danger {
+																theme().destructive
+															} else {
+																theme().card_foreground
+															}
+														}),
+												)
+												.child(compact_context_button(&ctrl)),
+										),
+								)
+								.child(
+									view()
+										.w_full()
+										.h(px(6.0))
+										.rounded_md()
+										.bg(move || theme().muted)
+										.overflow_hidden()
+										.child(
+											view()
+												.h_full()
+												.w(move || Length::from(relative(fraction)))
+												.bg(move || {
+													if danger {
+														theme().destructive
+													} else {
+														theme().primary
+													}
+												}),
+										),
+								)
+								.child(
+									view().test_id("context-usage-summary").child(
+										text(format!(
+											"推定 {} / {} トークン",
+											context::format_tokens(used),
+											context::format_tokens(limit)
+										))
+										.text_size(px(11.0))
+										.text_color(move || theme().muted_foreground),
 									),
-							)
-							.child(
-								view()
-									.w_full()
-									.h(px(6.0))
-									.rounded_md()
-									.bg(move || theme().muted)
-									.overflow_hidden()
-									.child(
-										view()
-											.h_full()
-											.w(move || Length::from(relative(fraction)))
-											.bg(move || {
-												if danger {
-													theme().destructive
-												} else {
-													theme().primary
-												}
-											}),
-									),
-							)
-							.child(
-								view().test_id("context-usage-summary").child(
-									text(format!(
-										"推定 {} / {} トークン",
-										context::format_tokens(used),
-										context::format_tokens(limit)
-									))
-									.text_size(px(11.0))
-									.text_color(move || theme().muted_foreground),
-								),
-							)
-							.into_element()
-					}
-				})).into_element()
+								)
+								.into_element()
+						}
+					}))
+					.into_element()
 			}
 		}))
 }

@@ -4,10 +4,8 @@
 
 mod chat;
 pub(crate) mod controller;
-mod mcp_panel;
-mod providers_panel;
 mod review;
-mod settings_dialog;
+mod settings;
 mod sidebar;
 mod widgets;
 
@@ -36,14 +34,14 @@ pub(crate) fn shell(ctrl: &Controller) -> impl IntoElement + use<> {
 			let ctrl = ctrl.clone();
 			move || {
 				if ctrl.show_settings.get() {
-					settings_dialog::settings_page(&ctrl).into_element()
+					settings::settings_page(&ctrl).into_element()
 				} else {
 					app_layout(&ctrl).into_element()
 				}
 			}
 		}))
 		.child(sidebar::confirm_delete_session_dialog(&ctrl))
-		.child(mcp_panel::edit_mcp_dialog(&ctrl))
+		.child(settings::edit_mcp_dialog(&ctrl))
 		.child(chat::export_dialog(&ctrl))
 		.child(copy_notice(&ctrl))
 }
@@ -96,7 +94,7 @@ fn app_layout(ctrl: &Controller) -> impl IntoElement + use<> {
 }
 
 /// The middle column (chat) and the right review pane.
-fn main_pane(ctrl: &Controller) -> impl IntoElement {
+fn main_pane(ctrl: &Controller) -> impl IntoElement + use<> {
 	view()
 		.flex_1()
 		.h_full()

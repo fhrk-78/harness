@@ -110,9 +110,9 @@ button()
 
 ### 選択状態を持つボタン（プロバイダ選択・モデル選択・タブ）
 
-「選択中は primary 背景＋primary_foreground、非選択は card 背景＋border＋foreground」。`ctrl.signal.get()` を各クロージャで読むため、クロージャごとに `Controller` を clone する。genai プロバイダーの例は `src/ui/providers_panel.rs` の `provider_card` を参照（`AdapterKind` をキーにし、`provider_enabled(kind)` と `selected_provider` で背景・文字色を切り替える）。プロバイダータブの内側タブは `provider_tab_item`（`provider_tab` の `Genai` / `Custom`）を参照。
+「選択中は primary 背景＋primary_foreground、非選択は card 背景＋border＋foreground」。`ctrl.signal.get()` を各クロージャで読むため、クロージャごとに `Controller` を clone する。genai プロバイダーの例は `src/ui/settings/providers/genai.rs` の `provider_card` を参照（`AdapterKind` をキーにし、`provider_enabled(kind)` と `selected_provider` で背景・文字色を切り替える）。プロバイダータブの内側タブは `provider_tab_item`（`provider_tab` の `Genai` / `Custom`）を参照。
 
-タブボタン（`settings_dialog.rs` の `tab_item`）は `nsh_base` の `tab()` を使い、`.selected(move || ctrl.settings_tab.get() == tab)` と `.on_press(move |_: &()| ctrl.settings_tab.set(tab))` で選択状態と切替を接続する。`tab` は `Copy` の enum（`SettingsTab`）。背景の primary と文字色の primary_foreground は `Tabs` の `indicator_style` と選択タブの `icon_label` の色クロージャで切り替える。
+タブボタン（`settings/mod.rs` の `tab_item`）は `nsh_base` の `tab()` を使い、`.selected(move || ctrl.settings_tab.get() == tab)` と `.on_press(move |_: &()| ctrl.settings_tab.set(tab))` で選択状態と切替を接続する。`tab` は `Copy` の enum（`SettingsTab`）。背景の primary と文字色の primary_foreground は `Tabs` の `indicator_style` と選択タブの `icon_label` の色クロージャで切り替える。
 
 ## 入力欄
 
@@ -189,10 +189,10 @@ when(
 
 - 設定フルページのパネルは `show_settings` 中のワークスペースと入れ替わる `view().test_id("settings-dialog").flex_1().min_h_0().w_full().flex_col()`。ヘッダー（`px_6().py_3().border_b_1()`、左に `icon_label(Tabler::Settings, "設定", ...)`、右に `close-settings-dialog` の `icon_label(Tabler::ArrowLeft, "戻る", ...)`）の下は `view().flex_1().min_h_0().w_full().flex_row()` にし、左に幅 220 の card 背景のナビゲーション列（`view().w(px(220.0)).h_full().flex_col().gap_2().p_3().border_r_1().bg(theme().card)`、`label(Tabler::ListDetails, "カテゴリ")` の下に `tabs().orientation(Axis::Vertical).flex_col().gap_1().w_full()`）、右に `view().flex_1().min_w_0().min_h_0().h_full().flex_col().role(AccessibilityRole::TabPanel)` と `scroll().test_id("settings-content").flex_1().min_h_0().w_full()` を置く。スクロール内容は `items_center().p_6()`、内側は `max_w(px(760.0)).flex_col().gap_4()`
 - タブ項目は `tab().selected(|| ctrl.settings_tab.get() == tab).on_press(move |_: &()| ctrl.settings_tab.set(tab))`（テスト用に `.test_id("settings-tab-...")`）。選択インジケータは `tabs()` の `.indicator_style(|s| s.left(px(0.0)).right(px(0.0)).top(px(2.0)).bottom(px(2.0)).rounded_md().bg(theme().primary))`。タブの文字色は選択状態で `primary_foreground` / 通常 `foreground` を返す `icon_label` にする
-- 設定フルページへの項目追加は `src/ui/settings_dialog.rs` のパネル関数へ: 全般タブは `general_panel(ctrl)`、プロバイダータブは `src/ui/providers_panel.rs` の `providers_panel(ctrl)`、MCP タブは `src/ui/mcp_panel.rs` の `mcp_panel(ctrl)`、システムプロンプトタブは `system_prompt_panel(ctrl)`。各パネルは `impl IntoElement + use<>`（または `AnyElement`）にし、中は `view().flex_col().gap_2()` に設定行を並べる。タブの enum は `controller::SettingsTab`
-- 設定フルページは `src/ui/mod.rs` の `shell()` 内の `dynamic` で `show_settings` を見て `settings_dialog::settings_page(&ctrl)` と `app_layout(&ctrl)` を `.into_element()` で切り替える。モーダルではないので `modal_frame` は使わない（`modal_frame` はセッション削除確認や `mcp_panel::edit_mcp_dialog` の編集モーダル、`chat::export_dialog` のエクスポートモーダルなど、`shell()` 直下の子として重ねるダイアログ用）
+- 設定フルページへの項目追加は タブごとのファイルのパネル関数へ: 全般タブは `src/ui/settings/general.rs` の `general_panel(ctrl)`、インターフェイスタブは `interface.rs` の `interface_panel(ctrl)`、プロバイダータブは `src/ui/settings/providers/mod.rs` の `providers_panel(ctrl)`（genai 側は `providers/genai.rs`、独自プロバイダー側は `providers/custom.rs`）、MCP タブは `src/ui/settings/mcp/mod.rs` の `mcp_panel(ctrl)`、システムプロンプトタブは `system_prompt.rs` の `system_prompt_panel(ctrl)`、スキルタブは `skills.rs` の `skills_panel(ctrl)`。各パネルは `impl IntoElement + use<>`（または `AnyElement`）にし、中は `view().flex_col().gap_2()` に設定行を並べる。タブの enum は `controller::SettingsTab`
+- 設定フルページは `src/ui/mod.rs` の `shell()` 内の `dynamic` で `show_settings` を見て `settings::settings_page(&ctrl)` と `app_layout(&ctrl)` を `.into_element()` で切り替える。モーダルではないので `modal_frame` は使わない（`modal_frame` はセッション削除確認や `mcp_panel::edit_mcp_dialog` の編集モーダル、`chat::export_dialog` のエクスポートモーダルなど、`shell()` 直下の子として重ねるダイアログ用）
 - 開閉状態は `Controller` の `Signal<bool>`（例: `show_settings`）と `Signal<Option<...>>`（削除確認対象 `session_delete` など）。開くメソッドで状態をセットし、閉じるメソッドで後始末する
-- genai のプロバイダー一覧は独自登録ダイアログを持たない。`providers_panel.rs` の `provider_card` は外側のカードを静的に組み、オン/オフ・取得状態・選択中モデル一覧だけを内側の `dynamic` にする（API キー入力欄を `dynamic` の外に置き、入力のたびにフォーカスが外れないようにする）
+- genai のプロバイダー一覧は独自登録ダイアログを持たない。`settings/providers/genai.rs` の `provider_card` は外側のカードを静的に組み、オン/オフ・取得状態・選択中モデル一覧だけを内側の `dynamic` にする（API キー入力欄を `dynamic` の外に置き、入力のたびにフォーカスが外れないようにする）
 
 ### モーダルの閉じるボタン
 
@@ -235,7 +235,7 @@ pub(super) enum SettingsTab {
 - 内容: 右の `view().flex_1().min_w_0().min_h_0().h_full().flex_col().role(AccessibilityRole::TabPanel).child(scroll().test_id("settings-content").flex_1().min_h_0().w_full().child(...))`
 - `when` の条件は `let ctrl = ctrl.clone(); move || ctrl.settings_tab.get() == SettingsTab::Providers` のように毎回 clone する
 - 開くたびに先頭タブへ戻したいなら `open_settings()` で `self.settings_tab.set(SettingsTab::General)` する
-- `shell()` は `show_settings` が true の間 `settings_dialog::settings_page(&ctrl)` を `dynamic` でワークスペースと入れ替える
+- `shell()` は `show_settings` が true の間 `settings::settings_page(&ctrl)` を `dynamic` でワークスペースと入れ替える
 
 ## アコーディオンや折りたたみではなく「条件表示」
 
@@ -288,8 +288,8 @@ view()
 
 ## チャット欄・レビューペインのレイアウト
 
-- チャット欄: `view().flex_1().h_full().flex_col().min_w_0()`。ヘッダーは `border_b_1`、スレッドは `scroll().flex_1().w_full().min_h_0()`。コンポーザーは `border_t_1` の2段構成で、上段は `候補パネル（composer_candidates） → 入力欄 → 送信/停止`、下段は `Action/Chat 切替（chat-mode-toggle） → 承認ポリシー選択（approval-policy-select） → モデル選択` を並べる（どちらも `flex_row`、上段は `w_full`）。`Controller::send` は送信前に trim した入力欄を判定し、`/exit` で `nsh_core::element::desktop::quit()`、`/compact` で `compact_context()` を実行して入力欄を空にし、会話には追加しない。入力が `/...` の途中なら、入力欄の上に `slash_command_candidates`（`slash-command-candidates`、`slash-candidate-compact` / `slash-candidate-exit`）を `dynamic` で表示し、押すと入力欄へ補完して `input_ref.focus()` する（入力欄は `dynamic` の外に置いてフォーカスを保つ）。`@` メンションは `src/mentions.rs`（NSH 非依存）が解析し、`composer_candidates` が `mention-candidates` パネル（候補ボタン `mention-candidate-{name}`）をスラッシュコマンド候補と排他で表示する。送信時に `Controller::resolve_mentions` が `@/path` を `Workspace::read`、`@skill-name` を `SkillCatalog::doc_body` で解決して `ProviderMessage::User::attachments` に添付し（解決できないものは `エラー:` に表示）、`agent::message_with_attachments` がプロバイダ送信用の本文に `[Attached context: ...]` 見出し付きで連結する
-- 送信キーが `Enter+Ctrlで送信` のとき、`chat.rs` は `ctrl+enter` を `on_key_with(..., When::Always)` で束縛し、`composer_focused` のときだけ `Controller::send` を呼ぶ。ただし `Controller::effective_send_key` は TUI（`nsh_core::element::idiom() == Idiom::Terminal`）では常に `SendKey::Enter` を返すため、TUI では `submit_behavior` が `Submit` になり `ctrl+enter` 束縛も張られない（`src/settings.rs::SendKey::effective` / `available_in_terminal`）。TUI の設定画面では「Enter+Ctrlで送信（TUI では利用不可）」を disabled 表示し、注記を出す
+- チャット欄: `view().flex_1().h_full().flex_col().min_w_0()`。ヘッダーは `border_b_1`、スレッドは `scroll().flex_1().w_full().min_h_0()`。コンポーザーは `border_t_1` の2段構成で、上段は `候補パネル（composer_candidates） → 入力欄 → 送信/停止`、下段は `Action/Chat 切替（chat-mode-toggle） → 承認ポリシー選択（approval-policy-select） → モデル選択` を並べる（どちらも `flex_row`、上段は `w_full`）。`Controller::send` は送信前に trim した入力欄を判定し、`/exit` で `nsh_core::element::desktop::quit()`、`/compact` で `compact_context()` を実行して入力欄を空にし、会話には追加しない。入力が `/...` の途中なら、入力欄の上に `slash_command_candidates`（`slash-command-candidates`、`slash-candidate-compact` / `slash-candidate-exit`）を `dynamic` で表示し、押すと入力欄へ補完して `input_ref.focus()` する（入力欄は `dynamic` の外に置いてフォーカスを保つ）。`@` メンションは `src/core/mentions.rs`（NSH 非依存）が解析し、`composer_candidates` が `mention-candidates` パネル（候補ボタン `mention-candidate-{name}`）をスラッシュコマンド候補と排他で表示する。送信時に `Controller::resolve_mentions` が `@/path` を `Workspace::read`、`@skill-name` を `SkillCatalog::doc_body` で解決して `ProviderMessage::User::attachments` に添付し（解決できないものは `エラー:` に表示）、`agent::message_with_attachments` がプロバイダ送信用の本文に `[Attached context: ...]` 見出し付きで連結する
+- 送信キーが `Enter+Ctrlで送信` のとき、`chat.rs` は `ctrl+enter` を `on_key_with(..., When::Always)` で束縛し、`composer_focused` のときだけ `Controller::send` を呼ぶ。ただし `Controller::effective_send_key` は TUI（`nsh_core::element::idiom() == Idiom::Terminal`）では常に `SendKey::Enter` を返すため、TUI では `submit_behavior` が `Submit` になり `ctrl+enter` 束縛も張られない（`src/core/settings.rs::SendKey::effective` / `available_in_terminal`）。TUI の設定画面では「Enter+Ctrlで送信（TUI では利用不可）」を disabled 表示し、注記を出す
 - レビューペイン: `view().w(px(420.0)).h_full().flex_col().flex_shrink_0().bg(move || theme().card).border_l_1().border_color(move || theme().border)`。TUI では `review_pane_width(window().width.0, true)` で幅をウィンドウの 29%・184〜420 に可変し、サイドバーも `sidebar_width`（22%・168〜280）で狭い端末でもチャット欄が潰れないようにする。ヘッダーは `px_4().py_3().border_b_1()`、最下部のコンテキスト使用量フッター（`context-usage`）は `border_t_1()` で区切る。提案が無いときもフッターが最下部に来るよう、提案領域は `flex_1` で伸ばす。決定済み提案の履歴一覧は表示しない
 - `DiffView` を入れる枠は `view().flex_1().min_h_0().rounded_md().border_1().border_color(...).overflow_hidden()` にして `.child(diff_view().old_value(...).new_value(...).layout(DiffLayout::Unified).flex_1())`
 - ユーザーメッセージは `view().w_full().flex_col().items_end()` に `view().max_w(px(560.0)).rounded_lg().px_4().py_3().bg(move || theme().secondary)`、文字は `px(14.0)` + `secondary_foreground`。コピーボタン `copy-message-{index}` はメッセージの横に並べず、下に置く（横に並べると本文の折り返しが壊れる）。コピー後の通知 `copy-notice` は `shell()` の子として `overlay().left_0().right_0().top_0()` に中央寄せし、`pointer_events(PointerEvents::None)` を付けて数秒で消す（`set_timeout`）。ユーザーメッセージとエージェントのメッセージ（`ProviderMessage::Assistant` の Markdown 本文・コピーボタン）は折りたたまず常に表示する
@@ -322,3 +322,11 @@ labeled_icon(Tabler::FolderSearch, "フォルダを選択") // アイコンだ�
 - 実在するか迷ったら `~/.cargo/registry/src/*/nsh-icon-tabler-0.2.5/src/icons.rs` を検索する。無い名前はコンパイルエラーになる
 - アイコンの色だけ変えたいときは `icon(...).text_color(move || theme().muted_foreground)`、ラベルと同じ色なら `icon_label` を使う（親の `.text_color` を継承するため、ラベルだけに色を付けるとアイコンと別色になる）
 - アイコンはテキストノードを増やさないので `app.texts()` による E2E には影響しない
+
+
+
+
+
+
+
+
