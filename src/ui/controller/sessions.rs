@@ -1,4 +1,4 @@
-//! Sessions and workspace switching: load/save, open workspace, switch, delete.
+﻿//! Sessions and workspace switching: load/save, open workspace, switch, delete.
 
 use super::*;
 
@@ -142,11 +142,52 @@ impl Controller {
 			.position(|session| predicate(session))
 	}
 
+	/// The folder for the default workspace (`<data_dir>/defaultworkspace`),
+	/// created when missing. `None` in headless runs without a data directory.
+	fn default_workspace(&self) -> Option<Result<PathBuf, String>> {
+		let dir = self.data_dir.as_deref()?;
+		Some(storage::ensure_default_workspace(dir))
+	}
+
 	/// Opens the folder typed in the workspace input: selects the session
-	/// already linked to that folder (if any) or creates a new one.
+	/// already linked to that folder (if any) or creates a new one. An empty
+	/// input uses the default workspace under the data directory.
 	pub(in crate::ui) fn open_workspace(&self) {
 		let raw = self.workspace_input.get_untracked();
-		match Workspace::open(raw.trim()) {
+		let path = if raw.trim().is_empty() {
+			match self.default_workspace() {
+				Some(Ok(path)) => path,
+				Some(Err(error)) => {
+					self.error.set(Some(error));
+					return;
+				}
+				None => PathBuf::from(raw.trim()),
+			}
+		} else {
+			PathBuf::from(raw.trim())
+		};
+		self.open_workspace_path(&path);
+	}
+
+	/// Opens the default workspace (`<data_dir>/defaultworkspace`, created when
+	/// missing) at startup: reuses the session already linked to it, or
+	/// creates one. Does nothing in headless runs without a data directory.
+	pub(super) fn open_default_workspace(&self) {
+		match self.default_workspace() {
+			Some(Ok(path)) => {
+				self.workspace_input
+					.set(display_path(&path.to_string_lossy()));
+				self.open_workspace_path(&path);
+			}
+			Some(Err(error)) => self.error.set(Some(error)),
+			None => {}
+		}
+	}
+
+	/// Opens `path` as the workspace: selects the session already linked to
+	/// that folder or creates a new one.
+	fn open_workspace_path(&self, path: &Path) {
+		match Workspace::open(path) {
 			Ok(workspace) => {
 				self.cancel_active();
 				// Keep the current session's state before switching.
@@ -347,8 +388,14 @@ impl Controller {
 	}
 
 	/// Starts a new empty session for the open workspace (a no-op when the
-	/// active session is still empty).
+	/// active session is still empty). With no workspace open, the default
+	/// workspace is opened first so the new session has one.
 	pub(in crate::ui) fn new_conversation(&self) {
+		if self.workspace.get_untracked().is_none() {
+			// No workspace open yet: open the default one (which creates a
+			// session for it if there is none).
+			self.open_default_workspace();
+		}
 		self.cancel_active();
 		self.save_session();
 		let workspace = self.workspace.get_untracked();

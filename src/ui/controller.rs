@@ -1,4 +1,4 @@
-//! The controller: all state of one app instance and the actions that change it.
+﻿//! The controller: all state of one app instance and the actions that change it.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
@@ -492,7 +492,10 @@ impl Controller {
 		ctrl.start_mcp_events(mcp_events_rx);
 		ctrl.start_subagent_events(subagent_events_rx);
 		ctrl.sync_mcp_servers();
-		// Restore the active session when its workspace still exists.
+		// Restore the active session when its workspace still exists. On a
+		// first launch (or when no saved session can be restored) open the
+		// default workspace so the app starts ready to use.
+		let mut restored = false;
 		if let Some(active_id) = &active_on_disk {
 			let saved = ctrl
 				.store
@@ -508,8 +511,12 @@ impl Controller {
 					.unwrap_or(false);
 				if workspace_ok {
 					ctrl.show_session(&saved);
+					restored = true;
 				}
 			}
+		}
+		if !restored {
+			ctrl.open_default_workspace();
 		}
 		ctrl.refresh_enabled_provider_models();
 		ctrl.refresh_enabled_custom_provider_models();

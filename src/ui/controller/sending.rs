@@ -81,6 +81,10 @@ impl Controller {
 			return;
 		}
 		if self.workspace.get_untracked().is_none() {
+			// An empty workspace path falls back to the default workspace.
+			self.open_default_workspace();
+		}
+		if self.workspace.get_untracked().is_none() {
 			self.error
 				.set(Some("先にワークスペースを開いてください。".into()));
 			return;

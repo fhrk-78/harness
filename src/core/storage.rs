@@ -1,4 +1,4 @@
-//! The app's semi-persistent storage directory.
+﻿//! The app's semi-persistent storage directory.
 //!
 //! The data directory is decided as `~/.fhrk78-harness` (on Windows
 //! `%USERPROFILE%\.fhrk78-harness`, matching `nsh.json` `"dataDir":
@@ -15,6 +15,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The directory name under the user's home used for `nsh.json` `"dataDir"`.
 pub const DATA_DIR_NAME: &str = ".fhrk78-harness";
+
+/// The folder under the data directory used as the default workspace when
+/// the workspace path is empty or no session exists yet.
+pub const DEFAULT_WORKSPACE_NAME: &str = "defaultworkspace";
 
 /// Upper bound for text files read into memory by tools and mentions.
 pub(crate) const MAX_READ_BYTES: u64 = 1_048_576;
@@ -93,6 +97,30 @@ pub fn default_data_dir() -> Option<PathBuf> {
 	Some(home_dir()?.join(DATA_DIR_NAME))
 }
 
+/// The default workspace folder under `data_dir`
+/// (`<data_dir>/defaultworkspace`). The caller creates it when missing.
+pub fn default_workspace_dir(data_dir: &Path) -> PathBuf {
+	data_dir.join(DEFAULT_WORKSPACE_NAME)
+}
+
+/// Creates the default workspace folder under `data_dir` when missing and
+/// returns its canonical path.
+pub fn ensure_default_workspace(data_dir: &Path) -> Result<PathBuf, String> {
+	let dir = default_workspace_dir(data_dir);
+	std::fs::create_dir_all(&dir).map_err(|error| {
+		format!(
+			"デフォルトワークスペースを作れません ({}): {error}",
+			dir.display()
+		)
+	})?;
+	std::fs::canonicalize(&dir).map_err(|error| {
+		format!(
+			"デフォルトワークスペースを開けません ({}): {error}",
+			dir.display()
+		)
+	})
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -149,5 +177,26 @@ mod tests {
 		let dir = default_data_dir().expect("USERPROFILE or HOME is set");
 		assert!(dir.is_absolute());
 		assert!(dir.ends_with(DATA_DIR_NAME));
+	}
+
+	#[test]
+	fn resolves_and_creates_the_default_workspace_under_the_data_dir() {
+		let dir = std::env::temp_dir().join(format!(
+			"harness-storage-default-ws-{}-{}",
+			std::process::id(),
+			std::time::SystemTime::now()
+				.duration_since(std::time::UNIX_EPOCH)
+				.unwrap()
+				.as_nanos()
+		));
+		let expected = dir.join(DEFAULT_WORKSPACE_NAME);
+		assert_eq!(default_workspace_dir(&dir), expected);
+		assert!(expected.ends_with("defaultworkspace"));
+		// The folder is created on demand and returned canonicalized.
+		let created = ensure_default_workspace(&dir).unwrap();
+		assert!(created.is_dir());
+		assert_eq!(created, std::fs::canonicalize(&expected).unwrap());
+		assert_eq!(ensure_default_workspace(&dir).unwrap(), created);
+		let _ = std::fs::remove_dir_all(&dir);
 	}
 }
