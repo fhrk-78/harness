@@ -1,5 +1,7 @@
 ﻿# 26.beta-2
 
+- Enhance: Linux GUI の配布を `.tar.gz` から AppImage（`fhrk78-harness-x86_64.AppImage`）と Flatpak（`fhrk78-harness.flatpak`）に変更し、リリースワークフローを `nsh package --target linux --format appimage` / `--format flatpak` でビルドするように（`appimagetool` 1.9.1 を SHA-256 検証付きで導入し、`flatpak` / `flatpak-builder` と Flathub の GNOME ランタイムを用意）
+- Enhance: `nsh.json` に `store`（AppStream の summary / description / ライセンス / 開発者 / ホームページ / カテゴリ / キーワード）と `linux.flatpak.finishArgs`（既定の権限 + `--filesystem=home` + `--talk-name=org.freedesktop.Notifications`）を追加
 - Enhance: ワークスペース欄が空のときと初回起動など復元できるセッションが無いとき、`~/.fhrk78-harness/defaultworkspace` をデフォルトワークスペースとして自動作成して開くように（「新しい会話」や送信時も空なら同じ場所を使う）
 - Enhance: エージェントがセッションの目標を設定する `set_goal` ツールと TODO リストを管理する `set_todo` ツール（`pending` / `in_progress` / `completed`）を追加。TODO は右レビューペイン上部に表示し、目標と TODO は Action モードのシステムプロンプトに載せてセッションごとに保存する（目標は UI に表示しない）
 - Enhance: チャットヘッダーの「承認待ち: n 件」表示を削除し、作業中だけ表示するステータス（`応答中` / `ツール実行中`、空き時は非表示）を追加

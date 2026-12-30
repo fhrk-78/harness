@@ -2,7 +2,7 @@
 
 **fhrk-78/harness** は、AI コーディングエージェントとチャットし、ファイル変更やコマンド実行を**差分・内容で確認して承認してから適用**できるデスクトップアプリです。Rust + [NSH](https://nsh.dev) で書かれており、UI は Rust（`src/lib.rs` の `App` と `src/ui/`）です。
 
-現在は **Windows 向け MVP** として、以下を実装しています。
+現在は **Windows / Linux 向け MVP** として、以下を実装しています。
 
 - [genai](https://github.com/jeremychone/rust-genai) crate（0.7）によるマルチプロバイダ対応。OpenAI / OpenAI Responses / Anthropic / Gemini / xAI / Groq / Qwen Cloud / OpenRouter / Ollama / OpenCode Go など `AdapterKind` の各プロバイダーを利用でき、ストリーミング表示・ツール呼び出し・補助モデル呼び出しに対応
 - プロバイダー: 設定の「プロバイダー」タブに genai のプロバイダー一覧を表示し、一覧上部の検索欄でプロバイダーを絞り込める。各プロバイダーのオン/オフと API キー上書きを設定できる。API キーは既定で genai 標準の環境変数（`OPENAI_API_KEY` / `GROQ_API_KEY` / `XAI_API_KEY` / `OPEN_ROUTER_API_KEY` など）を使い、入力した上書きキーがあれば優先する。オフのプロバイダーはモデル選択肢・補助モデル・送信から除外される
@@ -47,7 +47,7 @@
 
 ## 必要なもの
 
-- Windows
+- Windows または Linux（Linux の GUI は GTK 4 / WebKitGTK が必要。AppImage はシステムのものを使い、Flatpak は GNOME ランタイムに含まれる）
 - [nsh](https://nsh.dev) 0.10.1（`nsh --version` で確認）
 - Rust ツールチェーン（`nsh` / `cargo` がビルドに使う）
 - 利用するプロバイダーの API キー（環境変数、または設定の「プロバイダー」タブでの上書き）
@@ -99,7 +99,8 @@ genai ベースのプロバイダー管理・モデル切替・独自プロバ�
 
 ## 現時点の制限
 
-- 対応 OS は Windows のみ（MVP）
+- 対応 OS は Windows と Linux（MVP）。Linux GUI の配布は AppImage（システムの GTK 4 / WebKitGTK を使う）と Flatpak（GNOME ランタイム同梱）の2形式。Windows での利用が中心で、Linux は動作検証中
+- Flatpak 版のサンドボックスでは `--filesystem=home` が見えているだけで、ホストのツール（`git` / `node` / `cargo` など）はランタイムに入っていない。`run_command` と MCP stdio はランタイム内の `sh` で動くため、ホストのツールを使うタスクは AppImage 版で実行する
 - プロバイダーは genai 0.7 の組み込みアダプター（`AdapterKind`）に加え、設定「プロバイダー」タブの「独自プロバイダー」内タブで OpenAI 互換エンドポイントを登録できる（旧 `providers.json`・プリセット一覧は持たない。genai のカスタムアダプターや ServiceTargetResolver は未使用）
 - ハンク単位の採否、実行中コマンドのキャンセル、履歴からのロールバックは未実装
 - セッションのリネーム・検索は未実装
@@ -121,14 +122,22 @@ genai ベースのプロバイダー管理・モデル切替・独自プロバ�
 
 ## リリース
 
-`*.alpha-*` / `*.beta-*` / `*.release-*`（例: `26.beta-2`）のタグを push すると、`.github/workflows/release.yml` が windows-latest と ubuntu-latest でパッケージをビルドし、GitHub Release を作成して以下の 4 ファイルを添付する。`alpha` / `beta` は prerelease として作成される。
+`*.alpha-*` / `*.beta-*` / `*.release-*`（例: `26.beta-2`）のタグを push すると、`.github/workflows/release.yml` が windows-latest と ubuntu-latest でパッケージをビルドし、GitHub Release を作成して以下の 5 ファイルを添付する。`alpha` / `beta` は prerelease として作成される。
 
 最初にタグのバージョン（`<year>.<alpha|beta|release>-<n>`）が `Cargo.toml` と `nsh.json` の `version` に一致するか検証する（例: `26.beta-2` は `26.1.1` が必須）。一致しない場合はビルドせず失敗する。
 
 - Windows GUI: `fhrk78-harness-setup.exe`
 - Windows TUI: `fhrk78-harness-tui-windows.zip`
-- Linux GUI: `fhrk78-harness-linux.tar.gz`
+- Linux GUI: `fhrk78-harness-x86_64.AppImage`（`nsh package --target linux --format appimage`）
+- Linux GUI: `fhrk78-harness.flatpak`（`nsh package --target linux --format flatpak`。マニフェストは `out/linux-flatpak/flatpak/dev.hapichan.harness.yml` に書かれるがリリースには添付しない）
 - Linux TUI: `fhrk78-harness-tui-linux.tar.gz`
+
+Linux GUI の `.tar.gz`（`out/linux/fhrk78-harness.tar.gz`）はリリースに含めない。
+
+- `--format appimage` は `appimagetool` を必要とする（`PATH` か `NSH_APPIMAGETOOL`）。ワークフローは `AppImage/appimagetool` 1.9.1（x86_64、SHA-256 検証付き）を入れてから実行する
+- `--format flatpak` は `flatpak-builder` と `flatpak` があり Flathub の GNOME ランタイム（`nsh` 0.10.1 の既定はバージョン 49）を取得できる場合に `.flatpak` バンドルまで作る。無ければマニフェストだけ書いて警告する。ワークフローは `apt-get` で `flatpak` / `flatpak-builder` を入れ、`flatpak remote-add --user flathub ...` と `sysctl kernel.apparmor_restrict_unprivileged_userns=0`（Ubuntu 24.04 の AppArmor が bubblewrap の user namespace を止めないように）を設定してから `--format appimage` と `--format flatpak` を別々に実行する
+- Flatpak のサンドボックス権限は `nsh.json` の `linux.flatpak.finishArgs` で、既定の 5 つ（`--share=ipc` / `--socket=wayland` / `--socket=fallback-x11` / `--device=dri` / `--share=network`）に `--filesystem=home`（`~/.fhrk78-harness`・ワークスペース・スキル・`AGENTS.md` の読み書き）と `--talk-name=org.freedesktop.Notifications`（レスポンス通知）を足している。ホストのツール（`git` / `node` / `cargo` など）は Flatpak ランタイムに入っていないため、`run_command` と MCP stdio はランタイム内の `sh` で動く。ホストのツールを使いたいときは AppImage を使う
+- Flatpak / AppStream の掲載情報（summary・description・ライセンス・開発者・カテゴリ・キーワード）は `nsh.json` の `store` セクションに置く。`nsh publish doctor linux` で検証できる（スクリーンショットは Flathub 向けのため未設定）
 
 `nsh` は `native-shell/setup-nsh@v1` で `v0.10.1` に固定し、Windows は Inno Setup を使ってセットアップ exe を作る（未導入なら winget でインストール）。`nsh package --target tui` の前に、バンドルされる `nsh-icon` / `nsh-icon-tabler` の `nsh-core >= 0.7` 依存が新しい `nsh-core` を解決しないよう `=0.10.1` に固定する（`nshms` 配下の各バージョンフォルダを探索して置換する）。
 

@@ -11,6 +11,41 @@
     "nsh-icon": "^0.2.5",
     "nsh-icon-tabler": "^0.2.5"
   },
+  "store": {
+    "locales": {
+      "en-US": {
+        "name": "fhrk-78/harness",
+        "subtitle": "Approve AI edits before they apply",
+        "description": "fhrk-78/harness is a desktop AI coding agent that shows file changes and commands as proposals, and applies or runs them only after you approve.\n\nIt talks to genai providers such as OpenAI, Anthropic, Gemini and Ollama, OpenAI-compatible custom providers, and MCP servers. Sessions, settings and prompts are saved in ~/.fhrk78-harness.",
+        "keywords": "AI,agent,coding,chat,MCP"
+      },
+      "ja-JP": {
+        "name": "fhrk-78/harness",
+        "subtitle": "AI の変更を承認してから適用する",
+        "description": "fhrk-78/harness は、AI コーディングエージェントのファイル変更やコマンド実行を提案として表示し、承認してから適用・実行するデスクトップアプリです。\n\nOpenAI / Anthropic / Gemini / Ollama などの genai プロバイダー、OpenAI 互換の独自プロバイダー、MCP サーバーに対応します。セッション・設定・プロンプトは ~/.fhrk78-harness に保存されます。",
+        "keywords": "AI,エージェント,コーディング,チャット,MCP"
+      }
+    },
+    "linux": {
+      "license": "MIT",
+      "developer": "春原はぴ",
+      "homepage": "https://github.com/fhrk-78/harness",
+      "categories": ["Development", "Utility"]
+    }
+  },
+  "linux": {
+    "flatpak": {
+      "finishArgs": [
+        "--share=ipc",
+        "--socket=wayland",
+        "--socket=fallback-x11",
+        "--device=dri",
+        "--share=network",
+        "--filesystem=home",
+        "--talk-name=org.freedesktop.Notifications"
+      ]
+    }
+  },
   "capabilities": {
     "homeDir": true,
     "windows": true,
