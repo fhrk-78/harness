@@ -1,7 +1,11 @@
-﻿# 26.beta-2
+﻿# v26.2.0
 
+- Enhance: バージョン方式を `<year>.<alpha|beta|release>-<n>` から一般的な `major.minor.patch`（semver）に変更し、リリースタグを `v26.2.0` のような `v*` 形式にした（タグから先頭の `v` を除いた文字列が `Cargo.toml` と `nsh.json` の `version` に一致するか検証し、`-` を含むタグは prerelease として作成する）
 - Enhance: Linux GUI の配布を `.tar.gz` から AppImage（`fhrk78-harness-x86_64.AppImage`）と Flatpak（`fhrk78-harness.flatpak`）に変更し、リリースワークフローを `nsh package --target linux --format appimage` / `--format flatpak` でビルドするように（`appimagetool` 1.9.1 を SHA-256 検証付きで導入し、`flatpak` / `flatpak-builder` と Flathub の GNOME ランタイムを用意）
 - Enhance: `nsh.json` に `store`（AppStream の summary / description / ライセンス / 開発者 / ホームページ / カテゴリ / キーワード）と `linux.flatpak.finishArgs`（既定の権限 + `--filesystem=home` + `--talk-name=org.freedesktop.Notifications`）を追加
+
+# 26.beta-2
+
 - Enhance: ワークスペース欄が空のときと初回起動など復元できるセッションが無いとき、`~/.fhrk78-harness/defaultworkspace` をデフォルトワークスペースとして自動作成して開くように（「新しい会話」や送信時も空なら同じ場所を使う）
 - Enhance: エージェントがセッションの目標を設定する `set_goal` ツールと TODO リストを管理する `set_todo` ツール（`pending` / `in_progress` / `completed`）を追加。TODO は右レビューペイン上部に表示し、目標と TODO は Action モードのシステムプロンプトに載せてセッションごとに保存する（目標は UI に表示しない）
 - Enhance: チャットヘッダーの「承認待ち: n 件」表示を削除し、作業中だけ表示するステータス（`応答中` / `ツール実行中`、空き時は非表示）を追加

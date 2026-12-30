@@ -122,9 +122,9 @@ genai ベースのプロバイダー管理・モデル切替・独自プロバ�
 
 ## リリース
 
-`*.alpha-*` / `*.beta-*` / `*.release-*`（例: `26.beta-2`）のタグを push すると、`.github/workflows/release.yml` が windows-latest と ubuntu-latest でパッケージをビルドし、GitHub Release を作成して以下の 5 ファイルを添付する。`alpha` / `beta` は prerelease として作成される。
+`v26.2.0` のような **semver の `v*` タグ**（`v<major>.<minor>.<patch>`、任意で `-<prerelease>` を付けた `v26.3.0-beta.1` など）を push すると、`.github/workflows/release.yml` が windows-latest と ubuntu-latest でパッケージをビルドし、GitHub Release を作成して以下の 5 ファイルを添付する。`-` を含むタグは prerelease として作成される。
 
-最初にタグのバージョン（`<year>.<alpha|beta|release>-<n>`）が `Cargo.toml` と `nsh.json` の `version` に一致するか検証する（例: `26.beta-2` は `26.1.1` が必須）。一致しない場合はビルドせず失敗する。
+最初にタグのバージョン（先頭の `v` を除いた文字列）が `Cargo.toml` と `nsh.json` の `version` に一致するか検証する（例: `v26.2.0` は `26.2.0` が必須）。一致しない場合はビルドせず失敗する。
 
 - Windows GUI: `fhrk78-harness-setup.exe`
 - Windows TUI: `fhrk78-harness-tui-windows.zip`
