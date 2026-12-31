@@ -432,15 +432,11 @@ pub fn parse_models_response(body: &Value) -> Result<Vec<ModelMetadata>, String>
 		let max_context_tokens = first_u64(
 			object,
 			&[
-				&["context_length"], // OpenRouter, xAI, and many more
-				&["max_input_tokens"], // Anthropic
-				&["context_window"], // DeepSeek
-				&["max_model_len"], // vLLM
-				&["max_tokens"], // Anthropic
+				&["context_length"], // OpenRouter, xAI, Groq, Inworld AI, and many more
+				&["context_window"], // DeepSeek, Vercel AI Gateway
 				&["top_provider", "context_length"], // OpenRouter?
-				&["limit", "context"], // OpenCode?
+				&["limit", "context"], // OpenCode
 				&["model_info", "context_window"], // Alibaba Cloud
-				&["inputTokenLimit"], // Gemini
 				&["max_context_length"], // Mistral AI
 			],
 		);
@@ -448,31 +444,31 @@ pub fn parse_models_response(body: &Value) -> Result<Vec<ModelMetadata>, String>
 			input: first_price(
 				object,
 				&[
-					&["pricing", "prompt"], // OpenRouter
-					&["pricing", "input"],
+					&["pricing", "prompt"], // OpenRouter, Groq, Inworld AI
+					&["pricing", "input"], // Vercel AI Gateway
 					&["input_cost_per_token"],
 					&["prompt_cost_per_token"],
 					&["prompt_token_cost"],
-					&["cost", "text", "input", "price"],
+					&["cost", "text", "input", "price"], // OpenCode
 					&["prompt_text_token_price"], // xAI
 				],
 			),
 			output: first_price(
 				object,
 				&[
-					&["pricing", "completion"], // OpenRouter
-					&["pricing", "output"],
+					&["pricing", "completion"], // OpenRouter, Groq, Inworld AI
+					&["pricing", "output"], // Vercel AI Gateway
 					&["output_cost_per_token"],
 					&["completion_cost_per_token"],
 					&["completion_token_cost"],
-					&["cost", "text", "output", "price"],
+					&["cost", "text", "output", "price"], // OpenCode
 					&["completion_text_token_price"], // xAI
 				],
 			),
 			cache_read: first_price(
 				object,
 				&[
-					&["pricing", "input_cache_read"],
+					&["pricing", "input_cache_read"], // Vercel AI Gateway
 					&["pricing", "cache_read"],
 					&["input_cache_read"],
 					&["cache_read"],
@@ -485,7 +481,7 @@ pub fn parse_models_response(body: &Value) -> Result<Vec<ModelMetadata>, String>
 			cache_write: first_price(
 				object,
 				&[
-					&["pricing", "input_cache_write"],
+					&["pricing", "input_cache_write"], // Vercel AI Gateway
 					&["pricing", "cache_write"],
 					&["input_cache_write"],
 					&["cache_write"],
