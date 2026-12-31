@@ -1,4 +1,4 @@
-﻿# セッションの保存・復元
+# セッションの保存・復元
 
 ## セッションの永続化
 
@@ -20,6 +20,7 @@
     index.json                # active なセッションIDと全セッションの対応表
     <session-id>.json         # 各セッションの会話・提案・選択プロバイダー/モデル・Action/Chat モード・承認ポリシー
   session.json                # 旧形式（初回起動時に自動移行。以後は使わない）
+  storage.json                # NSH のキーバリューストレージ（オンボーディング完了の記録 `onboarding`）
 ```
 
 旧 `providers.json` は genai 移行に伴い読み書きしない（残っていても無視される）。
@@ -33,6 +34,7 @@
 - セッションIDは `s-<millis hex>-<sequence hex>`。ファイル名に使うため英数字・`-`・`_` のみ許可し、それ以外は拒否する。`ProviderMessage::User::attachments`（`@` メンションとファイル添付の添付）もセッションに保存される
 - `Controller` は `sessions: Signal<Vec<SessionMeta>>`（サイドバー表示用、新しい順）、`active_session: Signal<Option<String>>`、全セッションの `store: Rc<RefCell<Vec<SessionData>>>` を持つ。サイドバーはこの一覧を `SessionMeta::workspace` のフォルダでグループ化し（初出順、Windows は大文字小文字を無視）、各グループを `session-group-{index}` / `session-group-header-{index}` の見出しと配下の `session-{index}`（一覧内の通し番号）で描画する
 - アクティブなセッションのライブ状態は従来どおり信号（workspace / conversation / proposals / selected_provider / selected_model / mode / approval_policy）に置き、`save_session()` でストアへ同期して `sessions/<active>.json` と `sessions/index.json` を書き、`sessions` シグナルを更新する
+- 起動時: `nsh/storage` の `onboarding` エントリが無ければ、ワークスペースや保存済みセッションより先に初回起動のオンボーディング画面（テーマ・送信キー・レスポンス通知の 3 ステップ）を表示する。オンボーディングを完了すると `onboarding`（`theme_mode` / `send_key` / `notify_response` の JSON）を保存し、同じ `settings.json` へも書き出す。以降の起動ではオンボーディングを表示せず、保存されたテーマ・送信キー・通知の値を反映してメイン画面から始まる
 - 起動時: 保存された `active` セッションのワークスペースが存在すれば復元する。承認待ち（または実行中）の提案が残っていれば `busy` を立てて復帰する。復元できないとき（初回起動やワークスペースが消えたとき）は**デフォルトワークスペース**を開き、それに紐づくセッションがあれば再利用し、無ければ新しく作る（`Controller::open_default_workspace`）
 - デフォルトワークスペース: `<data_dir>/defaultworkspace`（Windows は `%USERPROFILE%\.fhrk78-harness\defaultworkspace`、他 OS は `~/.fhrk78-harness/defaultworkspace`）。存在しなければ起動時に作成する（`storage::ensure_default_workspace`）
 - ワークスペースを開く（`open_workspace`）: そのフォルダに紐づく既存セッションがあればそれを選択し、無ければ新しいセッションを作って先頭に追加する。**入力が空のときはデフォルトワークスペースを開く**

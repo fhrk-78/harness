@@ -426,6 +426,55 @@ impl Controller {
 		});
 	}
 
+	/// Advances the first-launch onboarding screen to its next step, or
+	/// finishes it after the last one. Finishing writes the chosen theme,
+	/// send key and response notifications to the app's storage so later
+	/// launches skip the screen, and saves the settings file too.
+	pub(in crate::ui) fn onboarding_next(&self) {
+		let Some(step) = self.onboarding.get_untracked() else {
+			return;
+		};
+		match step.next() {
+			Some(next) => self.onboarding.set(Some(next)),
+			None => self.finish_onboarding(),
+		}
+	}
+
+	/// Steps the onboarding screen back to the previous step; ignored on the
+	/// first step.
+	pub(in crate::ui) fn onboarding_back(&self) {
+		let Some(step) = self.onboarding.get_untracked() else {
+			return;
+		};
+		let previous = OnboardingStep::ALL
+			.iter()
+			.position(|candidate| *candidate == step)
+			.and_then(|index| index.checked_sub(1))
+			.and_then(|index| OnboardingStep::ALL.get(index))
+			.copied();
+		if let Some(previous) = previous {
+			self.onboarding.set(Some(previous));
+		}
+	}
+
+	/// Leaves the onboarding screen from its final step, keeping the choices
+	/// made so far (the theme, send key and response notifications already
+	/// applied as they were picked).
+	pub(in crate::ui) fn finish_onboarding(&self) {
+		let choices = settings::OnboardingSettings {
+			theme_mode: self.theme_mode.get_untracked(),
+			send_key: self.send_key.get_untracked(),
+			notify_response: self.notify_response.get_untracked(),
+			..Default::default()
+		};
+		let _ = nsh_core::storage::Storage::set_item(
+			settings::ONBOARDING_STORAGE_KEY,
+			settings::onboarding_to_json(&choices),
+		);
+		self.save_settings();
+		self.onboarding.set(None);
+	}
+
 	/// Appends a new user system prompt segment (title + content) and saves it.
 	pub(in crate::ui) fn add_prompt_segment(&self) {
 		let Some(segment) = system_prompt::new_segment(

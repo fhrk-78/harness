@@ -11,6 +11,8 @@ mod providers;
 mod skills;
 mod system_prompt;
 
+pub(in crate::ui) use general::send_key_select;
+pub(in crate::ui) use interface::theme_select;
 pub(in crate::ui) use mcp::edit_mcp_dialog;
 
 use nsh_base::{button, tab, tabs, theme};

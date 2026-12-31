@@ -1,10 +1,10 @@
 // E2E tests of context usage, compaction and the configurable context limit.
 import { expect, open, test } from "nsh/test";
 import { mkdir } from "fs/promises";
-import { makeWorkspace, removeWorkspace, WINDOW } from "./helpers";
+import { makeWorkspace, removeWorkspace, WINDOW, WINDOW_READY } from "./helpers";
 
 test("disables context usage without a custom model context", async () => {
-  const app = await open("..", WINDOW);
+  const app = await open("..", WINDOW_READY);
   await app.waitFor("id:context-usage");
   await app.waitFor("id:context-usage-disabled");
   expect(app.texts()).toContain("コンテキスト");
@@ -34,7 +34,7 @@ test("disables context usage without a custom model context", async () => {
 });
 
 test("uses the selected custom model context in the review pane footer", async () => {
-  const app = await open("..", WINDOW);
+  const app = await open("..", WINDOW_READY);
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
   await app.press("id:settings-tab-providers");
@@ -84,7 +84,7 @@ test("compresses older messages into a summary and keeps recent ones", async () 
   const dir = makeWorkspace("compact");
   await mkdir(dir, { recursive: true });
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     await app.type("id:workspace-input", dir);
     await app.submit("id:workspace-input");
 
@@ -123,7 +123,7 @@ test("compresses older messages into a summary and keeps recent ones", async () 
 });
 
 test("reports when there is nothing to compress", async () => {
-  const app = await open("..", WINDOW);
+  const app = await open("..", WINDOW_READY);
   await app.press("id:compact-context");
   await app.waitFor("text:エラー: 圧縮できる会話がありません。");
 });

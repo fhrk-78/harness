@@ -363,3 +363,35 @@ fn legacy_mcp_transports_default_to_empty_env_and_headers() {
 	);
 	let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn round_trips_and_rejects_onboarding_entries() {
+	// Missing or unreadable entries mean: show the onboarding screen.
+	assert!(parse_onboarding(None).is_none());
+	assert!(parse_onboarding(Some("not json")).is_none());
+	assert!(parse_onboarding(Some("{}")).is_none());
+
+	let choices = OnboardingSettings {
+		schema_version: SCHEMA_VERSION,
+		theme_mode: ThemeMode::Dark,
+		send_key: SendKey::CtrlEnter,
+		notify_response: true,
+	};
+	let raw = onboarding_to_json(&choices);
+	let parsed = parse_onboarding(Some(&raw)).unwrap();
+	assert_eq!(parsed.theme_mode, ThemeMode::Dark);
+	assert_eq!(parsed.send_key, SendKey::CtrlEnter);
+	assert!(parsed.notify_response);
+
+	// The stored choices put theme, send key and notifications into settings.
+	let settings = AppSettings::default().with_onboarding(&parsed);
+	assert_eq!(settings.theme_mode, ThemeMode::Dark);
+	assert_eq!(settings.send_key, SendKey::CtrlEnter);
+	assert!(settings.notify_response);
+
+	// Defaults round-trip too (system theme, Enter to send, notifications off).
+	let defaults = parse_onboarding(Some(&onboarding_to_json(&OnboardingSettings::default()))).unwrap();
+	assert_eq!(defaults.theme_mode, ThemeMode::System);
+	assert_eq!(defaults.send_key, SendKey::Enter);
+	assert!(!defaults.notify_response);
+}

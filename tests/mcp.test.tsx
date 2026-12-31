@@ -1,13 +1,13 @@
 // E2E tests of the MCP settings tab and MCP tool call proposals.
 import { expect, open, test } from "nsh/test";
 import { mkdir } from "fs/promises";
-import { makeWorkspace, removeWorkspace, WINDOW } from "./helpers";
+import { makeWorkspace, removeWorkspace, WINDOW_READY } from "./helpers";
 
 test("configures MCP servers and approves discovered MCP tool calls", async () => {
   const dir = makeWorkspace("mcp");
   await mkdir(dir, { recursive: true });
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     await app.press("id:open-settings-dialog");
     await app.waitFor("id:settings-dialog");
     await app.press("id:settings-tab-mcp");
@@ -154,7 +154,7 @@ test("configures MCP servers and approves discovered MCP tool calls", async () =
 });
 
 test("uses search MCP templates with required credentials", async () => {
-  const app = await open("..", WINDOW);
+  const app = await open("..", WINDOW_READY);
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
   await app.press("id:settings-tab-mcp");
@@ -348,7 +348,7 @@ test("uses search MCP templates with required credentials", async () => {
 });
 
 test("adds browser automation MCP templates and lists them under ブラウザ操作", async () => {
-  const app = await open("..", WINDOW);
+  const app = await open("..", WINDOW_READY);
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
   await app.press("id:settings-tab-mcp");
@@ -507,7 +507,7 @@ test("adds browser automation MCP templates and lists them under ブラウザ操
 });
 
 test("clears MCP add-server fields with the clear button", async () => {
-  const app = await open("..", WINDOW);
+  const app = await open("..", WINDOW_READY);
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
   await app.press("id:settings-tab-mcp");
@@ -559,7 +559,7 @@ test("clears MCP add-server fields with the clear button", async () => {
 });
 
 test("edits an MCP server in a modal and updates template registration", async () => {
-  const app = await open("..", WINDOW);
+  const app = await open("..", WINDOW_READY);
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
   await app.press("id:settings-tab-mcp");
@@ -664,7 +664,7 @@ test("edits an MCP server in a modal and updates template registration", async (
 });
 
 test("validates MCP edits and preserves the disabled state", async () => {
-  const app = await open("..", WINDOW);
+  const app = await open("..", WINDOW_READY);
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
   await app.press("id:settings-tab-mcp");
@@ -730,7 +730,7 @@ test("validates MCP edits and preserves the disabled state", async () => {
 });
 
 test("separates search providers from the general MCP server list", async () => {
-  const app = await open("..", WINDOW);
+  const app = await open("..", WINDOW_READY);
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
   await app.press("id:settings-tab-mcp");

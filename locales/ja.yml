@@ -45,6 +45,7 @@ chat:
   queue: キュー
   response_timeout: 応答がタイムアウトしました (300秒)
   resume_queue: "キュー再開 (%{count})"
+  scroll_to_latest: 最新のメッセージを表示する
   send: 送信
   send_now: 即時送信
   send_now_unavailable: ツールや確認の処理中は即時送信できません。キューに追加してください。
@@ -311,3 +312,16 @@ enum:
   mcp_purpose_browseruse: ブラウザ操作
   mcp_purpose_search_empty: 登録済みの検索プロバイダーはありません。
   mcp_purpose_browseruse_empty: 登録済みのブラウザ操作プロバイダーはありません。
+onboarding:
+  back: 戻る
+  description: 使い始める前に、テーマ・送信キー・レスポンス通知を設定します。
+  next: 次へ
+  notify_response_description: エージェントの応答が完了したとき、OS の通知で知らせます。TUI では通知されません。
+  notify_response_title: レスポンス通知
+  send_key_description: メッセージを送信するキーを選択します（Shift+Enter で改行）。TUI では Enter で送信します。
+  send_key_title: 送信キー
+  start: はじめる
+  step: "ステップ %{current} / %{total}"
+  theme_description: アプリの外観を選択します。システムは OS のライト/ダーク設定に従います。
+  theme_title: テーマ
+  title: fhrk-78/harness へようこそ

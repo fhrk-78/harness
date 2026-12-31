@@ -1,13 +1,13 @@
 // E2E tests of the sidebar sessions: switching, deleting and clearing.
 import { expect, open, test } from "nsh/test";
 import { mkdir } from "fs/promises";
-import { makeWorkspace, removeWorkspace, WINDOW } from "./helpers";
+import { makeWorkspace, removeWorkspace, WINDOW_READY } from "./helpers";
 
 test("deletes sessions with confirmation", async () => {
   const dir = makeWorkspace("delete-session");
   await mkdir(dir, { recursive: true });
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     await app.type("id:workspace-input", dir);
     await app.submit("id:workspace-input");
     await app.waitFor("id:session-0");
@@ -76,7 +76,7 @@ test("deletes sessions with confirmation", async () => {
 });
 
 test("asks for a workspace before sending", async () => {
-  const app = await open("..", WINDOW);
+  const app = await open("..", WINDOW_READY);
   await app.type("id:message-input", "こんにちは");
   await app.press("id:send");
   await app.waitFor("text:エラー: 先にワークスペースを開いてください。");
@@ -90,7 +90,7 @@ test("lists sessions in the sidebar and switches folders and sessions", async ()
   const folderA = dirA.split("/").pop()!;
   const folderB = dirB.split("/").pop()!;
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     expect(app.texts()).toContain("まだセッションがありません");
 
     // Opening a workspace creates a session linked to that folder.
@@ -153,7 +153,7 @@ test("groups sessions under their workspace folder headers", async () => {
   const folderA = dirA.split("/").pop()!;
   const folderB = dirB.split("/").pop()!;
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     await app.type("id:workspace-input", dirA);
     await app.submit("id:workspace-input");
     await app.waitFor("id:session-0");
@@ -201,7 +201,7 @@ test("new conversation clears the thread and proposals", async () => {
   const dir = makeWorkspace("new");
   await mkdir(dir, { recursive: true });
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     await app.type("id:workspace-input", dir);
     await app.submit("id:workspace-input");
     await app.type("id:message-input", "hello.txt を作成して");

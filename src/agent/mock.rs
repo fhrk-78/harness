@@ -211,6 +211,26 @@ impl AgentProvider for MockProvider {
 						arguments,
 					}]));
 				}
+				Some(ProviderMessage::User { content, .. }) if content.contains("TODO 完了") => {
+					for chunk in ["了解しました。", " TODO をすべて完了にします。"]
+					{
+						if !sleep(&cancel) || !send(ProviderEvent::TextDelta(chunk.into())) {
+							return;
+						}
+					}
+					let todo_arguments = serde_json::json!({
+						"todos": [
+							{ "content": "調査", "status": "completed" },
+							{ "content": "実装", "status": "completed" }
+						]
+					})
+					.to_string();
+					let _ = send(ProviderEvent::ToolCalls(vec![ToolCall {
+						id: "mock-todo-all-1".into(),
+						name: "set_todo".into(),
+						arguments: todo_arguments,
+					}]));
+				}
 				Some(ProviderMessage::User { content, .. }) if content.contains("TODO") => {
 					for chunk in ["了解しました。", " 目標と TODO を設定します。"]
 					{
@@ -332,6 +352,15 @@ impl AgentProvider for MockProvider {
 					if send(ProviderEvent::TextDelta(reply.into())) {
 						let _ = send(ProviderEvent::Done);
 					}
+				}
+				Some(ProviderMessage::Tool { call_id, .. }) if call_id == "mock-todo-all-1" => {
+					for chunk in ["TODO をすべて完了にしました。", " 完了です。"]
+					{
+						if !sleep(&cancel) || !send(ProviderEvent::TextDelta(chunk.into())) {
+							return;
+						}
+					}
+					let _ = send(ProviderEvent::Done);
 				}
 				Some(ProviderMessage::Tool { call_id, .. }) if call_id == "mock-todo-1" => {
 					for chunk in ["目標と TODO を設定しました。", " 完了です。"] {

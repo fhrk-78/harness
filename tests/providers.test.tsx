@@ -1,10 +1,10 @@
 // E2E tests of the provider settings tab: genai adapter list, API key
 // overrides, search and model selection.
 import { expect, open, test } from "nsh/test";
-import { WINDOW } from "./helpers";
+import { WINDOW_READY } from "./helpers";
 
 test("manages genai providers and switches models", async () => {
-  const app = await open("..", WINDOW);
+  const app = await open("..", WINDOW_READY);
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
   await app.press("id:settings-tab-providers");
@@ -62,7 +62,7 @@ test("manages genai providers and switches models", async () => {
 });
 
 test("manages custom providers and retains model pricing and context", async () => {
-  const app = await open("..", WINDOW);
+  const app = await open("..", WINDOW_READY);
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
   await app.press("id:settings-tab-providers");
@@ -198,7 +198,7 @@ test("manages custom providers and retains model pricing and context", async () 
 });
 
 test("shows model lists for two custom providers when each is selected", async () => {
-  const app = await open("..", WINDOW);
+  const app = await open("..", WINDOW_READY);
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
   await app.press("id:settings-tab-providers");
@@ -232,7 +232,7 @@ test("shows model lists for two custom providers when each is selected", async (
 });
 
 test("fills custom provider templates grouped by category", async () => {
-  const app = await open("..", WINDOW);
+  const app = await open("..", WINDOW_READY);
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
   await app.press("id:settings-tab-providers");
@@ -295,7 +295,7 @@ test("fills custom provider templates grouped by category", async () => {
 });
 
 test("lists genai providers with environment hints", async () => {
-  const app = await open("..", WINDOW);
+  const app = await open("..", WINDOW_READY);
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
   await app.press("id:settings-tab-providers");
@@ -310,7 +310,7 @@ test("lists genai providers with environment hints", async () => {
 });
 
 test("filters the provider list by text", async () => {
-  const app = await open("..", WINDOW);
+  const app = await open("..", WINDOW_READY);
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
   await app.press("id:settings-tab-providers");
@@ -359,7 +359,7 @@ test("filters the provider list by text", async () => {
 });
 
 test("changes the model below the message input with provider groups", async () => {
-  const app = await open("..", WINDOW);
+  const app = await open("..", WINDOW_READY);
   // No enabled provider has models yet, so the selector is hidden.
   expect(app.shows("id:chat-model-select")).toBe(false);
 
@@ -445,7 +445,7 @@ test("changes the model below the message input with provider groups", async () 
 });
 
 test("toggles genai providers on and off", async () => {
-  const app = await open("..", WINDOW);
+  const app = await open("..", WINDOW_READY);
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
   await app.press("id:settings-tab-providers");
@@ -536,7 +536,7 @@ test("toggles genai providers on and off", async () => {
 });
 
 test("filters model choices by text in chat and settings", async () => {
-  const app = await open("..", WINDOW);
+  const app = await open("..", WINDOW_READY);
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
   await app.press("id:settings-tab-providers");

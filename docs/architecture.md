@@ -9,7 +9,7 @@ src/
   core/                 # NSH 非依存のドメインモジュール（cargo test で検証）
     mod.rs
     storage.rs          # 半永続保存ディレクトリ `~/.fhrk78-harness` の解決（main.rs 用）
-    settings.rs         # AppSettings / ModelChoice / SendKey / ThemeMode / フォント設定 / language（表示言語の保存値）/ provider_api_keys / provider_enabled / disabled_skills / mcp_servers（McpServerConfig・McpTransport）/ custom_providers と settings.json の保存・復元
+    settings.rs         # AppSettings / ModelChoice / SendKey / ThemeMode / フォント設定 / language（表示言語の保存値）/ provider_api_keys / provider_enabled / disabled_skills / mcp_servers（McpServerConfig・McpTransport）/ custom_providers と settings.json の保存・復元、OnboardingSettings（オンボーディングの選択の JSON 化・解析、onboarding ストレージキー）
     settings/tests.rs   # settings の単体テスト
     session.rs          # セッションの保存・復元（sessions/index.json + sessions/<id>.json、旧 session.json 移行、待機中の `ask_user` 質問 PendingQuestion の保存・復元）
     workspace.rs        # パス検証、読み書き、正規表現検索（search_files の単一/複数ファイル検索）、ChangeProposal、適用・競合検出、コマンド実行
@@ -43,7 +43,8 @@ src/
       compact.rs        # コンテキスト圧縮（古い会話の要約、直近メッセージの保持、要約プロンプト）
       compact/tests.rs  # compact の単体テスト
   ui/
-    mod.rs              # shell（設定フルページ / ワークスペースレイアウトの切替、削除確認・MCP 編集・エクスポートの各モーダル）と main_pane
+    mod.rs              # shell（オンボーディング / 設定フルページ / ワークスペースレイアウトの切替、削除確認・MCP 編集・エクスポートの各モーダル）と main_pane
+    onboarding.rs       # 初回起動のオンボーディング画面（テーマ・送信キー・レスポンス通知の 3 ステップ）
     controller.rs       # Controller（シグナル状態と new()）
     controller/
       helpers.rs        # Controller の純粋関数（スラッシュコマンド候補、メンション候補、通知プレビュー、コンテキスト上限解決、コマンド結果整形、MCP フォーム変換）
@@ -87,6 +88,7 @@ AGENTS.md               # エージェント向けの入口（読むべき docs 
 
 - `core/`・`agent/`（`agent/helper/` を含む）は NSH UI に依存させない（`cargo test` で検証するため）。`agent/genai_provider.rs` は genai crate に、`agent/mcp/mod.rs` は rmcp crate に、`core/custom_provider.rs` は reqwest crate に依存するが NSH には依存しない
 - `core/` は設定・セッション・ワークスペース・スキル・プロンプトなど NSH 非依存のドメインを、`agent/` はプロバイダ抽象とその実装・MCP・補助モデル（`agent/helper/`）を置く。`agent/helper/` の各モジュールは `complete_text` を通じて Chat モードのワンショット呼び出しだけを行う
+- オンボーディング: `Controller::onboarding: Signal<Option<OnboardingStep>>`（`Theme` / `SendKey` / `NotifyResponse`）が `Some` の間、`ui/mod.rs` の `shell` は `onboarding::onboarding_page` をワークスペースと設定ページの代わりに表示する。`Controller::new` は `nsh_core::storage::Storage::get_item(ONBOARDING_STORAGE_KEY)` を `settings::parse_onboarding` で読み、無ければ最初のステップから表示し、あればテーマ・送信キー・通知の保存値を `AppSettings::with_onboarding` で反映して起動する（ヘッドレステストは `open` の `storage` オプションがこのストレージを初期化する）。`Controller::onboarding_next` / `onboarding_back` がステップを進め・戻し、最後の `onboarding_next`（`finish_onboarding`）が選択を `Storage::set_item` で保存して `onboarding` を閉じる
 - `ui/controller.rs` は状態（シグナル）と `Controller::new` を持ち、アクションは `ui/controller/` のトピック別サブモジュール（`providers` / `custom_providers` / `sessions` / `app_settings` / `input` / `mcp_servers` / `subagents` / `turns` / `sending` / `proposals`）へ `impl Controller` で分けて実装する。NSH のウィジェット（`button` / `input` / `diff_view` など）は描画しない。各 view モジュールは `Controller` のシグナルを読み、`pub(super)` のアクションメソッドを呼ぶ。`ui/mod.rs` の `shell` は `show_settings` が true の間、ワークスペース（サイドバー + チャット + レビュー）の代わりに設定フルページ（`settings::settings_page`）を `dynamic` で表示し、閉じると元のワークスペース表示へ戻る。設定ページのタブは `nsh_base` の `Tabs` / `Tab`（`tabs()` / `tab()`）を使い、`Tab` の `selected` と `on_press` を `Controller::settings_tab` に接続する。設定ページの各タブは `ui/settings/` の 1 ファイル 1 タブ（`general` / `interface` / `providers` / `mcp` / `system_prompt` / `skills` / `about`）に分かれ、`mod.rs` はタブの縦並びとパネルの切替だけを持つ
 - `Controller` のフィールドと UI から使うメソッドは `pub(super)`（`ui` サブツリー内で共有）、`Controller::new` と `ui::shell` は `pub(crate)`（`lib.rs` から利用）
 - UI（`src/ui/`）は `Controller` 経由で状態を更新し、プロバイダ固有の実装（genai の型）をビューに持ち込まない（プロバイダー一覧のラベルや環境変数名は `agent::genai_provider` のヘルパー経由）

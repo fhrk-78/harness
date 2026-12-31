@@ -4,6 +4,7 @@
 
 mod chat;
 pub(crate) mod controller;
+mod onboarding;
 mod review;
 mod settings;
 mod sidebar;
@@ -33,7 +34,9 @@ pub(crate) fn shell(ctrl: &Controller) -> impl IntoElement + use<> {
 		.child(dynamic({
 			let ctrl = ctrl.clone();
 			move || {
-				if ctrl.show_settings.get() {
+				if ctrl.onboarding.get().is_some() {
+					onboarding::onboarding_page(&ctrl).into_element()
+				} else if ctrl.show_settings.get() {
 					settings::settings_page(&ctrl).into_element()
 				} else {
 					app_layout(&ctrl).into_element()

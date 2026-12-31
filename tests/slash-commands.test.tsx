@@ -1,10 +1,10 @@
 // E2E tests of the composer's slash commands (/compact and /exit).
 import { expect, open, test } from "nsh/test";
 import { mkdir } from "fs/promises";
-import { makeWorkspace, removeWorkspace, WINDOW } from "./helpers";
+import { makeWorkspace, removeWorkspace, WINDOW, WINDOW_READY } from "./helpers";
 
 test("/compact reports when there is nothing to compress and clears the input", async () => {
-  const app = await open("..", WINDOW);
+  const app = await open("..", WINDOW_READY);
   await app.type("id:message-input", "/compact");
   await app.press("id:send");
   await app.waitFor("text:エラー: 圧縮できる会話がありません。");
@@ -12,7 +12,7 @@ test("/compact reports when there is nothing to compress and clears the input", 
 });
 
 test("shows slash command candidates in the composer", async () => {
-  const app = await open("..", WINDOW);
+  const app = await open("..", WINDOW_READY);
   expect(app.shows("id:slash-command-candidates")).toBe(false);
 
   // Typing `/` lists both commands; typing more filters them.
@@ -53,7 +53,7 @@ test("shows slash command candidates in the composer", async () => {
 });
 
 test("selects slash command candidates with arrow keys and Enter or Tab", async () => {
-  const app = await open("..", WINDOW);
+  const app = await open("..", WINDOW_READY);
 
   // Down highlights /exit, then Enter completes the composer without sending.
   await app.type("id:message-input", "/");
@@ -96,7 +96,7 @@ test("compresses context with the /compact slash command", async () => {
   const dir = makeWorkspace("compact-slash");
   await mkdir(dir, { recursive: true });
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     await app.type("id:workspace-input", dir);
     await app.submit("id:workspace-input");
 
@@ -138,7 +138,7 @@ test("compresses context with the /compact slash command", async () => {
 });
 
 test("exits the app with the /exit slash command", async () => {
-  const app = await open("..", { ...WINDOW, platform: "windows" });
+  const app = await open("..", { ...WINDOW_READY, platform: "windows" });
   expect(app.quit()).toBe(false);
   await app.type("id:message-input", "/exit");
   expect(app.value("id:message-input")).toBe("/exit");
