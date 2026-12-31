@@ -46,7 +46,7 @@ cargo run          # Win32 バックエンドで直接起動
 
 - コミット前に`git branch --show-current`を実行し、もしdevelopに居るならば、`feat/*`を作成する
 - ユーザーがコミットしないよう明示した場合と、コミットすべき変更がない場合を除き、機能追加毎にConventional Commits 形式に従いコミットをする
-- コミットに付随して `CHANGELOG.md` のリスト先頭に変更内容を加筆する
+- コミットに付随して `CHANGELOG.md` のリスト先頭に変更内容を加筆する(要約して短文で)
 - コミット前に `.agents/skills/git-commit/SKILL.md` を読み、手順・type / scope の選び方・禁止事項に従う
 - `git push`・履歴の書き換え・`--amend` はユーザーの明示的な指示がない限り行わない
 
