@@ -68,6 +68,10 @@ jobs:
       - name: Package Windows TUI
         run: nsh package --target tui -o out/tui-windows
 
+      - name: Rename Windows TUI executable
+        shell: pwsh
+        run: Rename-Item -Path "out/tui-windows/fhrk78-harness/fhrk78harness.exe" -NewName "f7h.exe"
+
       - name: Archive Windows TUI
         shell: pwsh
         run: Compress-Archive -Path "out/tui-windows/fhrk78-harness" -DestinationPath "out/tui-windows/fhrk78-harness-tui-windows.zip" -Force
@@ -152,6 +156,11 @@ jobs:
 
       - name: Package Linux TUI
         run: nsh package --target tui -o out/tui-linux
+
+      - name: Rename Linux TUI executable and re-archive
+        run: |
+          mv out/tui-linux/fhrk78-harness/fhrk78harness out/tui-linux/fhrk78-harness/f7h
+          tar -czf out/tui-linux/fhrk78-harness.tar.gz -C out/tui-linux fhrk78-harness
 
       - name: Rename Linux TUI archive
         run: mv out/tui-linux/fhrk78-harness.tar.gz out/tui-linux/fhrk78-harness-tui-linux.tar.gz
