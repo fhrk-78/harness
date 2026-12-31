@@ -1,6 +1,7 @@
-//! User-defined OpenAI-compatible model providers. Each provider has a stable
-//! id, display name, base URL, optional API key and the model metadata last
-//! fetched from `{base_url}/models` (maximum context and per-token pricing).
+//! User-defined model providers. Each provider has a stable id, display name,
+//! base URL, optional API key, the API shape it speaks (OpenAI-compatible or
+//! the native Gemini API) and the model metadata last fetched from `/models`
+//! (maximum context and per-token pricing).
 //!
 //! Nothing here depends on NSH: settings persistence and the UI/controller
 //! share these types. Built-in genai providers remain managed separately.
@@ -14,6 +15,27 @@ use serde_json::Value;
 /// Prefix for custom provider keys stored in sessions and helper-model
 /// selections (`custom:<id>`), keeping them distinct from genai adapter keys.
 pub const KEY_PREFIX: &str = "custom:";
+
+/// Which API shape a custom provider speaks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CustomProviderApi {
+	/// OpenAI-compatible API (`{base_url}/models`, `{base_url}/chat/completions`).
+	#[default]
+	OpenAi,
+	/// Native Google Gemini API (`{base_url}/models`, `:generateContent`).
+	Gemini,
+}
+
+impl CustomProviderApi {
+	/// Display label key (`locales/`) for provider cards.
+	pub fn label_key(self) -> &'static str {
+		match self {
+			CustomProviderApi::OpenAi => "custom_providers.api_openai",
+			CustomProviderApi::Gemini => "custom_providers.api_gemini",
+		}
+	}
+}
 
 /// Upper bound on a `/models` response body read into memory.
 const MAX_MODELS_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
@@ -94,6 +116,9 @@ pub struct ProviderTemplate {
 	pub id: &'static str,
 	pub name: &'static str,
 	pub base_url: &'static str,
+	/// API shape the provider speaks (`OpenAi` for OpenAI-compatible
+	/// gateways, `Gemini` for the native Gemini API).
+	pub api: CustomProviderApi,
 }
 
 impl ProviderTemplate {
@@ -110,72 +135,91 @@ pub const TEMPLATES: &[ProviderTemplate] = &[
 		id: "openai",
 		name: "OpenAI",
 		base_url: "https://api.openai.com/v1",
+		api: CustomProviderApi::OpenAi,
+	},
+	ProviderTemplate {
+		category: ProviderTemplateCategory::Cloud,
+		id: "gemini",
+		name: "Gemini",
+		base_url: "https://generativelanguage.googleapis.com/v1beta",
+		api: CustomProviderApi::Gemini,
 	},
 	ProviderTemplate {
 		category: ProviderTemplateCategory::Cloud,
 		id: "deepseek",
 		name: "DeepSeek",
 		base_url: "https://api.deepseek.com",
+		api: CustomProviderApi::OpenAi,
 	},
 	ProviderTemplate {
 		category: ProviderTemplateCategory::Cloud,
 		id: "xai",
 		name: "xAI",
 		base_url: "https://api.x.ai/v1",
+		api: CustomProviderApi::OpenAi,
 	},
 	ProviderTemplate {
 		category: ProviderTemplateCategory::Cloud,
 		id: "groq",
 		name: "Groq",
 		base_url: "https://api.groq.com/openai/v1",
+		api: CustomProviderApi::OpenAi,
 	},
 	ProviderTemplate {
 		category: ProviderTemplateCategory::Cloud,
 		id: "qwen",
 		name: "Qwen",
 		base_url: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+		api: CustomProviderApi::OpenAi,
 	},
 	ProviderTemplate {
 		category: ProviderTemplateCategory::Gateway,
 		id: "opencode",
 		name: "OpenCode",
 		base_url: "https://opencode.ai/inference/openai/v1",
+		api: CustomProviderApi::OpenAi,
 	},
 	ProviderTemplate {
 		category: ProviderTemplateCategory::Gateway,
 		id: "opencode-go",
 		name: "OpenCode Go",
 		base_url: "https://opencode.ai/inference/go/v1",
+		api: CustomProviderApi::OpenAi,
 	},
 	ProviderTemplate {
 		category: ProviderTemplateCategory::Gateway,
 		id: "openrouter",
 		name: "OpenRouter",
 		base_url: "https://openrouter.ai/api/v1",
+		api: CustomProviderApi::OpenAi,
 	},
 	ProviderTemplate {
 		category: ProviderTemplateCategory::Gateway,
 		id: "vercel-ai-gateway",
 		name: "Vercel AI Gateway",
 		base_url: "https://ai-gateway.vercel.sh/v1",
+		api: CustomProviderApi::OpenAi,
 	},
 	ProviderTemplate {
 		category: ProviderTemplateCategory::Gateway,
 		id: "inworld-ai",
 		name: "Inworld AI",
 		base_url: "https://api.inworld.ai/v1",
+		api: CustomProviderApi::OpenAi,
 	},
 	ProviderTemplate {
 		category: ProviderTemplateCategory::Local,
 		id: "ollama",
 		name: "Ollama",
 		base_url: "http://localhost:11434/v1",
+		api: CustomProviderApi::OpenAi,
 	},
 	ProviderTemplate {
 		category: ProviderTemplateCategory::Local,
 		id: "niko1221-strata",
 		name: "Niko1221/Strata",
 		base_url: "http://127.0.0.1:47831/v1",
+		api: CustomProviderApi::OpenAi,
 	},
 ];
 
@@ -194,7 +238,7 @@ pub struct ModelMetadata {
 	pub pricing: ModelPricing,
 }
 
-/// One user-registered OpenAI-compatible provider saved in `settings.json`.
+/// One user-registered model provider saved in `settings.json`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CustomProviderConfig {
 	/// Stable internal id (`custom-1`, `custom-2`, ...), used in the key
@@ -202,9 +246,14 @@ pub struct CustomProviderConfig {
 	pub id: String,
 	/// Unique display name (case-insensitive).
 	pub name: String,
-	/// Base URL of the OpenAI-compatible API (e.g. `https://host/v1`).
+	/// Base URL of the provider API (e.g. `https://host/v1`).
 	pub base_url: String,
-	/// Optional Bearer token; empty for local endpoints without auth.
+	/// API shape the provider speaks. Missing in old settings files, which
+	/// were all OpenAI-compatible.
+	#[serde(default)]
+	pub api: CustomProviderApi,
+	/// Optional Bearer token (OpenAI) or `x-goog-api-key` (Gemini); empty for
+	/// local endpoints without auth.
 	#[serde(default)]
 	pub api_key: String,
 	/// Whether this provider is enabled for selection and requests.
@@ -268,6 +317,21 @@ pub fn validate_base_url(raw: &str) -> Result<String, String> {
 	Ok(normalize_base_url(parsed.as_str()))
 }
 
+/// Detects the API shape of a base URL when it is known from the host:
+/// Google's Gemini endpoint (`generativelanguage.googleapis.com`) speaks the
+/// native Gemini API. Other URLs keep the default OpenAI-compatible shape.
+pub fn api_from_base_url(base_url: &str) -> Option<CustomProviderApi> {
+	let url = reqwest::Url::parse(&normalize_base_url(base_url)).ok()?;
+	if url
+		.host_str()
+		.is_some_and(|host| host.eq_ignore_ascii_case("generativelanguage.googleapis.com"))
+	{
+		Some(CustomProviderApi::Gemini)
+	} else {
+		None
+	}
+}
+
 /// The `/models` endpoint URL for a provider base URL.
 pub fn models_url(base_url: &str) -> String {
 	format!("{}/models", normalize_base_url(base_url))
@@ -276,6 +340,12 @@ pub fn models_url(base_url: &str) -> String {
 /// The endpoint passed to genai's OpenAI adapter (it expects a trailing
 /// slash and appends `chat/completions`).
 pub fn genai_endpoint(base_url: &str) -> String {
+	format!("{}/", normalize_base_url(base_url))
+}
+
+/// The base endpoint genai's Gemini adapter expects (trailing slash; it
+/// appends `models/{model}:generateContent`).
+pub fn gemini_endpoint(base_url: &str) -> String {
 	format!("{}/", normalize_base_url(base_url))
 }
 
@@ -309,6 +379,7 @@ pub fn normalize_providers(providers: &[CustomProviderConfig]) -> Vec<CustomProv
 			id: id.to_string(),
 			name: name.to_string(),
 			base_url,
+			api: provider.api,
 			api_key: provider.api_key.trim().to_string(),
 			enabled: provider.enabled,
 			models: normalize_models(&provider.models),
@@ -357,11 +428,17 @@ fn runtime() -> &'static tokio::runtime::Runtime {
 	})
 }
 
-/// Fetches `{base_url}/models` with an optional Bearer token and parses the
-/// model ids, maximum context and pricing. The request times out after 30
-/// seconds and the response body is capped; parsing failures and non-2xx
-/// responses are returned as errors.
-pub fn fetch_models(base_url: &str, api_key: &str) -> Result<Vec<ModelMetadata>, String> {
+/// Fetches `{base_url}/models` with an optional credential and parses the
+/// model ids, maximum context and pricing. OpenAI-compatible providers send
+/// the key as `Authorization: Bearer`; Gemini providers send it as
+/// `x-goog-api-key`. The request times out after 30 seconds and the response
+/// body is capped; parsing failures and non-2xx responses are returned as
+/// errors.
+pub fn fetch_models(
+	api: CustomProviderApi,
+	base_url: &str,
+	api_key: &str,
+) -> Result<Vec<ModelMetadata>, String> {
 	let url = models_url(base_url);
 	let token = api_key.trim().to_string();
 	runtime().block_on(async move {
@@ -369,9 +446,12 @@ pub fn fetch_models(base_url: &str, api_key: &str) -> Result<Vec<ModelMetadata>,
 			.get(&url)
 			.header("Accept", "application/json");
 		if !token.is_empty() {
-			request = request.bearer_auth(token);
+			request = match api {
+				CustomProviderApi::OpenAi => request.bearer_auth(token),
+				CustomProviderApi::Gemini => request.header("x-goog-api-key", token),
+			};
 		}
-		let mut response = request
+			let mut response = request
 			.send()
 			.await
 			.map_err(|error| format!("モデル一覧を取得できません: {error}"))?;
@@ -392,7 +472,10 @@ pub fn fetch_models(base_url: &str, api_key: &str) -> Result<Vec<ModelMetadata>,
 		}
 		let body: Value = serde_json::from_slice(&bytes)
 			.map_err(|error| format!("モデル一覧の JSON を解析できません: {error}"))?;
-		parse_models_response(&body)
+		match api {
+			CustomProviderApi::OpenAi => parse_models_response(&body),
+			CustomProviderApi::Gemini => parse_gemini_models_response(&body),
+		}
 	})
 }
 
@@ -433,7 +516,10 @@ pub fn parse_models_response(body: &Value) -> Result<Vec<ModelMetadata>, String>
 			object,
 			&[
 				&["context_length"], // OpenRouter, xAI, Groq, Inworld AI, and many more
+				&["max_input_tokens"], // Anthropic
 				&["context_window"], // DeepSeek, Vercel AI Gateway
+				&["max_model_len"], // vLLM
+				&["max_tokens"], // Anthropic
 				&["top_provider", "context_length"], // OpenRouter?
 				&["limit", "context"], // OpenCode
 				&["model_info", "context_window"], // Alibaba Cloud
@@ -489,6 +575,92 @@ pub fn parse_models_response(body: &Value) -> Result<Vec<ModelMetadata>, String>
 					&["cache_creation_input_token_cost"],
 					&["cache_write_cost_per_token"],
 					&["cost", "text", "input", "cache", "write"],
+				],
+			),
+		};
+		models.push(ModelMetadata {
+			id,
+			max_context_tokens,
+			pricing,
+		});
+	}
+	Ok(models)
+}
+
+/// Parses a Gemini `/v1beta/models` response (`{ "models": [ ... ] }`). Each
+/// model keeps its id (with the `models/` prefix removed), maximum context
+/// and pricing. Gemini reports model names as `models/<id>`.
+pub fn parse_gemini_models_response(body: &Value) -> Result<Vec<ModelMetadata>, String> {
+	let entries = body
+		.as_object()
+		.and_then(|map| map.get("models"))
+		.and_then(Value::as_array)
+		.map(Vec::as_slice)
+		.ok_or_else(|| "モデル一覧の JSON に models 配列がありません".to_string())?;
+	let mut models: Vec<ModelMetadata> = Vec::new();
+	for entry in entries {
+		let Some(object) = entry.as_object() else {
+			continue;
+		};
+		// Embedding and other non-chat models cannot be used for chat; skip
+		// them when Gemini reports the supported methods.
+		if let Some(methods) = object
+			.get("supportedGenerationMethods")
+			.and_then(Value::as_array)
+			&& !methods
+				.iter()
+				.filter_map(Value::as_str)
+				.any(|method| method == "generateContent")
+		{
+			continue;
+		}
+		let raw_name = string_field(object, &[&["name"], &["id"]]).unwrap_or_default();
+		let id = raw_name
+			.trim()
+			.strip_prefix("models/")
+			.unwrap_or_else(|| raw_name.trim())
+			.trim()
+			.to_string();
+		if id.is_empty() || models.iter().any(|model| model.id == id) {
+			continue;
+		}
+		let max_context_tokens = first_u64(
+			object,
+			&[&["inputTokenLimit"], &["outputTokenLimit"], &["context_length"]],
+		);
+		let pricing = ModelPricing {
+			input: first_price(
+				object,
+				&[
+					&["pricing", "prompt"],
+					&["pricing", "input"],
+					&["input_cost_per_token"],
+					&["cost", "text", "input", "price"],
+				],
+			),
+			output: first_price(
+				object,
+				&[
+					&["pricing", "completion"],
+					&["pricing", "output"],
+					&["output_cost_per_token"],
+					&["cost", "text", "output", "price"],
+				],
+			),
+			cache_read: first_price(
+				object,
+				&[
+					&["pricing", "input_cache_read"],
+					&["pricing", "cache_read"],
+					&["cache_read_input_token_cost"],
+				],
+			),
+			cache_write: first_price(
+				object,
+				&[
+					&["pricing", "input_cache_write"],
+					&["pricing", "cache_write"],
+					&["cache_creation_input_token_cost"],
 				],
 			),
 		};

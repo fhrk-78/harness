@@ -199,6 +199,7 @@ fn custom_provider_template_button(
 	let color_ctrl = ctrl.clone();
 	let name = template.name;
 	let base_url = template.base_url;
+	let api = template.api;
 	button()
 		.test_id(&template.test_id())
 		.w_full()
@@ -216,7 +217,7 @@ fn custom_provider_template_button(
 				theme().card
 			}
 		})
-		.on_press(move || press_ctrl.apply_custom_provider_template(name, base_url))
+		.on_press(move || press_ctrl.apply_custom_provider_template(name, base_url, api))
 		.child(
 			view()
 				.flex_col()
@@ -359,10 +360,14 @@ fn custom_provider_card(
 												.font_weight(FontWeight::SEMIBOLD),
 										)
 										.child(
-											text(t!(
-												"custom_providers.summary",
-												url = provider.base_url,
-												count = provider.models.len()
+											text(format!(
+												"{} / {}",
+												t!(provider.api.label_key()),
+												t!(
+													"custom_providers.summary",
+													url = provider.base_url,
+													count = provider.models.len()
+												)
 											))
 											.text_size(px(11.0))
 											.text_color(move || {

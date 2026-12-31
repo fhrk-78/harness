@@ -249,6 +249,7 @@ test("fills custom provider templates grouped by category", async () => {
   expect(app.texts()).toContain("ローカル");
   for (const id of [
     "openai",
+    "gemini",
     "deepseek",
     "xai",
     "groq",
@@ -263,6 +264,23 @@ test("fills custom provider templates grouped by category", async () => {
   ]) {
     expect(app.shows(`id:custom-provider-template-${id}`)).toBe(true);
   }
+
+  // The Gemini template fills the native Gemini API base URL; adding it
+  // creates a provider card labelled as Gemini API.
+  await app.press("id:custom-provider-template-gemini");
+  expect(app.value("id:custom-provider-name-input")).toBe("Gemini");
+  expect(app.value("id:custom-provider-url-input")).toBe(
+    "https://generativelanguage.googleapis.com/v1beta",
+  );
+  await app.type("id:custom-provider-key-input", "gem-key");
+  await app.press("id:add-custom-provider");
+  await app.waitFor("id:custom-provider-0");
+  expect(
+    app.texts().some((t) => t.includes("Gemini API / https://generativelanguage.googleapis.com/v1beta")),
+  ).toBe(true);
+  await app.press("id:remove-custom-provider-0");
+  await app.waitUntil(() => !app.shows("id:custom-provider-0"));
+  await app.clear("id:custom-provider-key-input");
 
   // Pressing a template fills the name and base URL in the add form.
   await app.press("id:custom-provider-template-deepseek");

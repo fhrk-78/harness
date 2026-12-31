@@ -28,6 +28,7 @@ impl Controller {
 				custom_endpoint: Some(CustomEndpoint {
 					base_url: provider.base_url,
 					api_key: provider.api_key,
+					api: provider.api,
 				}),
 			});
 		}
@@ -116,10 +117,11 @@ impl Controller {
 							return Err(t!("chat.provider_disabled", provider = provider.name));
 						}
 						(
-							AdapterKind::OpenAI,
+							genai_provider::custom_adapter_kind(provider.api),
 							Some(CustomEndpoint {
 								base_url: provider.base_url,
 								api_key: provider.api_key,
+								api: provider.api,
 							}),
 						)
 					} else {

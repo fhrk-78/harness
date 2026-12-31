@@ -90,6 +90,7 @@ fn round_trips_helper_models_and_falls_back_on_invalid_files() {
 				id: " custom-1 ".into(),
 				name: " My Gateway ".into(),
 				base_url: " https://gateway.test/v1/ ".into(),
+				api: custom_provider::CustomProviderApi::Gemini,
 				api_key: " sk-custom ".into(),
 				enabled: true,
 				models: vec![custom_provider::ModelMetadata {
@@ -108,6 +109,7 @@ fn round_trips_helper_models_and_falls_back_on_invalid_files() {
 				id: "custom-2".into(),
 				name: "MY GATEWAY".into(),
 				base_url: "https://duplicate.test/v1".into(),
+				api: custom_provider::CustomProviderApi::OpenAi,
 				api_key: String::new(),
 				enabled: true,
 				models: Vec::new(),
@@ -121,6 +123,7 @@ fn round_trips_helper_models_and_falls_back_on_invalid_files() {
 	assert!(raw.contains("\"for\": \"search\""), "{raw}");
 	assert!(!raw.contains("\"purpose\""), "{raw}");
 	assert!(raw.contains("\"custom_providers\""), "{raw}");
+	assert!(raw.contains("\"api\": \"gemini\""), "{raw}");
 	assert!(raw.contains("\"max_context_tokens\": 128000"), "{raw}");
 	assert!(raw.contains("\"input\": 1e-6"), "{raw}");
 	let mut expected_api_keys = BTreeMap::new();
@@ -176,6 +179,7 @@ fn round_trips_helper_models_and_falls_back_on_invalid_files() {
 				id: "custom-1".into(),
 				name: "My Gateway".into(),
 				base_url: "https://gateway.test/v1".into(),
+				api: custom_provider::CustomProviderApi::Gemini,
 				api_key: "sk-custom".into(),
 				enabled: true,
 				models: vec![custom_provider::ModelMetadata {

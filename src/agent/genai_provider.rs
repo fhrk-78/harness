@@ -1,4 +1,4 @@
-﻿//! genai-based provider integration: adapter metadata, API-key overrides,
+//! genai-based provider integration: adapter metadata, API-key overrides,
 //! model listing, one-shot completions and streaming chat with tools.
 
 use std::collections::{BTreeMap, HashMap};
@@ -122,12 +122,22 @@ pub(crate) fn build_client(api_keys: &BTreeMap<String, String>) -> Result<Client
 		.map_err(|error| format!("genai クライアントを初期化できません: {error}"))
 }
 
-/// Builds a genai client for a custom OpenAI-compatible endpoint, sending the
-/// custom provider's key as a Bearer token. genai requires a non-empty key for
-/// the OpenAI adapter, so anonymous local endpoints receive a placeholder
-/// token (servers that require no auth ignore it).
-pub(crate) fn build_custom_client(base_url: &str, api_key: &str) -> Result<Client, String> {
-	let endpoint = crate::core::custom_provider::genai_endpoint(base_url);
+/// Builds a genai client for a custom endpoint, sending the custom provider's
+/// key as its credential (Bearer for OpenAI-compatible, `x-goog-api-key` for
+/// Gemini). genai requires a non-empty key for these adapters, so anonymous
+/// local endpoints receive a placeholder token (servers that require no auth
+/// ignore it).
+pub(crate) fn build_custom_client(
+	api: crate::core::custom_provider::CustomProviderApi,
+	base_url: &str,
+	api_key: &str,
+) -> Result<Client, String> {
+	use crate::core::custom_provider::CustomProviderApi;
+	let kind = custom_adapter_kind(api);
+	let endpoint = match api {
+		CustomProviderApi::OpenAi => crate::core::custom_provider::genai_endpoint(base_url),
+		CustomProviderApi::Gemini => crate::core::custom_provider::gemini_endpoint(base_url),
+	};
 	let key = api_key.trim();
 	let auth = if key.is_empty() {
 		AuthData::from_single("local")
@@ -135,9 +145,20 @@ pub(crate) fn build_custom_client(base_url: &str, api_key: &str) -> Result<Clien
 		AuthData::from_single(key)
 	};
 	Client::builder()
-		.append_provider_config(AdapterKind::OpenAI, (Endpoint::from_owned(endpoint), auth))
+		.append_provider_config(kind, (Endpoint::from_owned(endpoint), auth))
 		.build()
 		.map_err(|error| format!("genai クライアントを初期化できません: {error}"))
+}
+
+/// The genai adapter used for a custom provider API shape.
+pub(crate) fn custom_adapter_kind(
+	api: crate::core::custom_provider::CustomProviderApi,
+) -> AdapterKind {
+	use crate::core::custom_provider::CustomProviderApi;
+	match api {
+		CustomProviderApi::OpenAi => AdapterKind::OpenAI,
+		CustomProviderApi::Gemini => AdapterKind::Gemini,
+	}
 }
 
 fn sorted_models(result: Result<Vec<String>, genai::Error>) -> Result<Vec<String>, String> {
@@ -181,8 +202,8 @@ fn unknown_adapter_key(key: &str) -> String {
 pub(crate) fn complete_text(target: &CompletionTarget, prompt: &str) -> Result<String, String> {
 	let (client, kind, custom_base_url) = if let Some(custom) = &target.custom_endpoint {
 		(
-			build_custom_client(&custom.base_url, &custom.api_key)?,
-			AdapterKind::OpenAI,
+			build_custom_client(custom.api, &custom.base_url, &custom.api_key)?,
+			custom_adapter_kind(custom.api),
 			Some(custom.base_url.as_str()),
 		)
 	} else {
@@ -305,7 +326,9 @@ impl AgentProvider for GenaiProvider {
 				Some(client) => client,
 				None => {
 					let built = match &config.custom_endpoint {
-						Some(custom) => build_custom_client(&custom.base_url, &custom.api_key),
+						Some(custom) => {
+							build_custom_client(custom.api, &custom.base_url, &custom.api_key)
+						}
 						None => build_client(&config.api_keys),
 					};
 					match built {
