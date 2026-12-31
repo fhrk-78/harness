@@ -1,4 +1,4 @@
-﻿# アーキテクチャ
+# アーキテクチャ
 
 ## ディレクトリ構成
 
@@ -9,7 +9,7 @@ src/
   core/                 # NSH 非依存のドメインモジュール（cargo test で検証）
     mod.rs
     storage.rs          # 半永続保存ディレクトリ `~/.fhrk78-harness` の解決（main.rs 用）
-    settings.rs         # AppSettings / ModelChoice / SendKey / ThemeMode / フォント設定 / provider_api_keys / provider_enabled / disabled_skills / mcp_servers（McpServerConfig・McpTransport）/ custom_providers と settings.json の保存・復元
+    settings.rs         # AppSettings / ModelChoice / SendKey / ThemeMode / フォント設定 / language（表示言語の保存値）/ provider_api_keys / provider_enabled / disabled_skills / mcp_servers（McpServerConfig・McpTransport）/ custom_providers と settings.json の保存・復元
     settings/tests.rs   # settings の単体テスト
     session.rs          # セッションの保存・復元（sessions/index.json + sessions/<id>.json、旧 session.json 移行、待機中の `ask_user` 質問 PendingQuestion の保存・復元）
     workspace.rs        # パス検証、読み書き、正規表現検索（search_files の単一/複数ファイル検索）、ChangeProposal、適用・競合検出、コマンド実行
@@ -24,6 +24,7 @@ src/
     subagent.rs         # `subagent` ツールの読み取り専用サブエージェント（バックグラウンド実行・状態/結果/キャンセル管理・SubagentManager）
     todo.rs             # エージェントが `set_goal` / `set_todo` で維持する目標と TODO（TodoStatus・TodoItem・正規化・プロンプトセクション・要約）
     custom_provider.rs  # 独自 OpenAI 互換プロバイダーの設定・正規化、テンプレート定義（クラウド/ゲートウェイ/ローカル）、/models からの最大コンテキストと料金メタデータ取得・解析・表示整形（CustomProviderConfig / ModelMetadata）
+    localization.rs     # 表示言語の一覧（LANGUAGES）、Language（タグ・自称）、locales/ だけにあるタグの追加、OS の優先言語の突き合わせ（match_tag）と既定言語（DEFAULT_LOCALE = en）
     custom_provider/tests.rs # custom_provider の単体テスト
   agent/
     mod.rs              # プロバイダ非依存の型・AgentMode・ToolScope・ApprovalPolicy・AgentProvider trait・ProviderConfig・CompletionTarget/CustomEndpoint
@@ -49,7 +50,7 @@ src/
       providers.rs      # genai プロバイダーの有効判定・モデル一覧・選択・API キー上書き
       custom_providers.rs # 独自プロバイダーの追加・削除・オン/オフ・モデル取得
       sessions.rs       # セッションとワークスペースの切替・保存・削除
-      app_settings.rs   # 設定（モード・承認ポリシー・テーマ・フォント・スキル・ミニモデル・プロンプトセグメント）
+      app_settings.rs   # 設定（モード・承認ポリシー・テーマ・フォント・表示言語 language_options / shown_language / select_language / apply_language・スキル・ミニモデル・プロンプトセグメント）
       input.rs          # コンポーザー（入力・候補・添付・エクスポート・質問・ツールグループ）
       mcp_servers.rs    # MCP サーバーの追加・編集・削除・接続状態イベント
       subagents.rs      # サブエージェントのイベント・状態・`subagent` ツール呼び出し
@@ -65,7 +66,7 @@ src/
     settings/
       mod.rs            # 設定フルページの骨組み（全般〜情報タブの縦タブ、ヘッダー、スクロール内容、タブ切替、segment_toggle_button）
       general.rs        # 「全般」タブ（ミニモデル、送信キー、自動圧縮、レスポンス通知）
-      interface.rs      # 「インターフェイス」タブ（テーマ、UI / コードのフォントと文字サイズ）
+      interface.rs      # 「インターフェイス」タブ（表示言語の language-select、テーマ、UI / コードのフォントと文字サイズ）
       providers/        # 「プロバイダー」タブ（内側タブで genai と独自プロバイダーを切替）
         mod.rs          # 内側タブ（genai / 独自プロバイダー）
         genai.rs        # genai プロバイダー一覧（検索・カード・API キー・モデル一覧）
@@ -120,6 +121,17 @@ UI とコアは `AgentProvider` trait と共通イベント（`TextDelta` / `Too
 - コンテキスト圧縮は `src/agent/helper/compact.rs` が会話の古い接頭辞を現在のチャットモデル（Chat モード・ツールなし）で要約し、`ProviderMessage::Summary` 1件 + 直近 `KEEP_RECENT_MESSAGES`（4）件のメッセージに置き換える。分割位置はツール結果やツール呼び出しの途中にならない安全な境界に調整する。`Controller::compact_context` が手動、`maybe_auto_compact` がターン終了時の自動圧縮（`AppSettings::auto_compact` がオンでコンテキスト上限が有効、かつ推定使用率が `AUTO_COMPACT_PERCENT`（80%）以上）を担当する（上限が無効なら自動圧縮しない、[providers.md](providers.md) 参照）
 - `AgentMode` はセッションごとの実行モード。`Action` はツールカタログ付き（現在のエージェント動作）、`Chat` はツール定義・ツール用プロンプトセグメント・スキルカタログを送らない通常チャット。Chat モードのシステムプロンプトは `CHAT_MODE_SEGMENT` + ユーザー追加セグメント + `AGENTS.md` になる。モードは `Controller::mode` に保持し、`SessionData::mode` として保存・復元する（旧セッションファイルは `Action`）
 
+## ローカライズ（表示言語）
+
+- 文字列カタログは NSH 標準の i18n: リポジトリ直下の `locales/`（rust-i18n の形式、`en.yml` / `ja.yml` など 1 言語 1 ファイル）を NSH のビルドが読み込み、`nsh_core::t!`（Rust）/ `nsh/i18n` の `t`（TSX）で引く。`nsh check` は `locales/` から `.nsh/types/nsh/translations.d.ts` を生成してキーを型検査する。キーが無い言語は英語（`en`）へフォールバックし、`%{name}` が引数になる
+- 言語の切り替えは `nsh_core::i18n::set_locale`（`Controller::apply_language` が呼ぶ）。`t!` を読むビューは言語の変更に追従して再描画される。`Controller::new` で保存値（`settings.json` の `language`、`None` は OS の優先言語に従う）を適用する
+- 表示言語の一覧は `src/core/localization.rs` の `LANGUAGES`（タグ・自称）。設定「インターフェイス」タブの `language-select` は「OS の設定に従う（既定）」の下に一覧の言語をそのまま並べ、`locales/` にだけ存在するタグ（`available_locales()`）はタグ名で追加する
+- 自分の言語を選んでいないとき（`language: None`）は、OS の優先言語（`nsh_core::element::locale_settings().languages`）を `localization::match_tag` で利用可能な言語へ突き合わせ、一致しなければ英語にする（`Controller::shown_language`）
+- UI の文字列は `locales/ja.yml` のキーを `t!` で読む（ビュー・設定タブ・コントローラーのエラーメッセージ・スラッシュコマンド説明・`widgets` の共通ラベル）。`t!` を含む純粋ヘルパー（`controller/helpers.rs` のフォントサイズ検証・コマンド結果整形・添付エラーなど、単体テストが NSH ランタイムなしで呼ぶもの）は `widgets::translate_or_key_args` を使い、ランタイムが無いときはキーをそのまま返して panic しない
+- 表示言語に追従させるラベルはクロージャで渡す（`text(move || t!("key"))`、`label(glyph, move || t!("key"))`、`icon_label(glyph, move || t!("key"), color)`、`labeled_icon_reactive(icon, move || t!("key"))`、`modal_frame(t!("key"), panel)`、`field_caption(move || t!("key"))`）。文字列を直接渡すと最初の描画で確定し、言語を切り替えても再描画されない
+- ドメイン列挙のラベルはコア/エージェント側にカタログキーを返す `label_key()`（`ApprovalPolicy` / `SendKey` / `ThemeMode` / `TodoStatus` / `TemplateCategory` / `McpPurpose` / `AgentMode`）を置き、UI が `t!(x.label_key())` で翻訳する
+- カタログの言語: `locales/ja.yml` が日本語、`locales/en.yml` が英語。英語以外の言語用のファイルはまだ無く、選ぶと `en` にフォールバックする。`LANGUAGES` でコメントアウト中の言語（简体中文 / 繁體中文 / 한국어 / Deutsch / Français / Español / Português / Русский）は翻訳ファイルを追加してコメントを外すと選べるようになる
+- エージェントへ返すツール結果・LLM 向けプロンプト・システムプロンプトのデフォルトセグメントは英語/日本語の直値のまま（UI ではないため）
 ## 非同期・スレッドモデルと NSH の作法（`src/ui/`）
 
 - 状態は `signal(...)`。`Signal` / `ReadSignal` は `Copy`

@@ -18,7 +18,7 @@ pub(super) fn transport_button(
 	transport: McpDraftTransport,
 	test_id: &str,
 	glyph: Icon,
-	title: &str,
+	title: &'static str,
 ) -> AnyElement {
 	let bg_ctrl = ctrl.clone();
 	let color_ctrl = ctrl.clone();
@@ -141,7 +141,7 @@ pub(super) fn template_button(
 						.child(
 							text(move || {
 								if template_registered(&hint_ctrl, template) {
-									"登録済み".to_string()
+									t!("mcp_templates.registered")
 								} else {
 									template.requirement().to_string()
 								}
@@ -177,18 +177,14 @@ pub(super) fn templates_section(ctrl: &Controller, purpose: McpPurpose) -> AnyEl
 		McpPurpose::Search => "mcp-search-templates",
 		McpPurpose::BrowserUse => "mcp-browser-templates",
 	};
-	let title = match purpose {
-		McpPurpose::Search => "検索 MCP を追加",
-		McpPurpose::BrowserUse => "ブラウザ操作 MCP を追加",
-	};
-	let description = match purpose {
-		McpPurpose::Search => {
-			"検索用の MCP サーバーをテンプレートから追加します。選ぶと下の「サーバーを追加」フォームに設定が入るので、必須のトークンや API キーを入力して追加してください。登録済みのテンプレートは選べません。"
-		}
-		McpPurpose::BrowserUse => {
-			"ブラウザ操作（Browser-Use）用の MCP サーバーをテンプレートから追加します。選ぶと下の「サーバーを追加」フォームに設定が入るので、内容を確認して追加してください。登録済みのテンプレートは選べません。"
-		}
-	};
+	let title = t!(match purpose {
+		McpPurpose::Search => "mcp_templates.search_title",
+		McpPurpose::BrowserUse => "mcp_templates.browser_title",
+	});
+	let description = t!(match purpose {
+		McpPurpose::Search => "mcp_templates.search_description",
+		McpPurpose::BrowserUse => "mcp_templates.browser_description",
+	});
 	let glyph = template_glyph_for(purpose);
 	let value_ctrl = ctrl.clone();
 	let change_ctrl = ctrl.clone();
@@ -271,10 +267,10 @@ pub(super) fn templates_section(ctrl: &Controller, purpose: McpPurpose) -> AnyEl
 				)
 				.child(
 					accordion_panel()
-						.accessibility_label(match purpose {
-							McpPurpose::Search => "検索 MCP テンプレート",
-							McpPurpose::BrowserUse => "ブラウザ操作 MCP テンプレート",
-						})
+						.accessibility_label(t!(match purpose {
+							McpPurpose::Search => "mcp_templates.search_a11y",
+							McpPurpose::BrowserUse => "mcp_templates.browser_a11y",
+						}))
 						.child(
 							view()
 								.flex_col()
@@ -325,17 +321,17 @@ pub(super) fn add_server_form(ctrl: &Controller) -> AnyElement {
 		.rounded_md()
 		.border_1()
 		.border_color(move || theme().border)
-		.child(label(Tabler::Plus, "サーバーを追加"))
-		.child(field_caption("名前"))
+		.child(label(Tabler::Plus, move || t!("mcp_templates.add_server")))
+		.child(field_caption(move || t!("mcp.name_label")))
 		.child(
 			input()
 				.test_id("mcp-name-input")
 				.w_full()
-				.placeholder("例: filesystem")
+				.placeholder(move || t!("mcp.name_placeholder"))
 				.value(move || name_value.new_mcp_name.get())
 				.on_change(move |value: &str| name_change.new_mcp_name.set(value.to_string())),
 		)
-		.child(field_caption("接続方式"))
+		.child(field_caption(move || t!("mcp.transport_label")))
 		.child(
 			view()
 				.flex_row()
@@ -361,36 +357,36 @@ pub(super) fn add_server_form(ctrl: &Controller) -> AnyElement {
 				view()
 					.flex_col()
 					.gap_2()
-					.child(field_caption("コマンド"))
+					.child(field_caption(move || t!("mcp.command_label")))
 					.child(
 						input()
 							.test_id("mcp-command-input")
 							.w_full()
-							.placeholder("例: npx")
+							.placeholder(move || t!("mcp.command_placeholder"))
 							.value(move || command_value.new_mcp_command.get())
 							.on_change(move |value: &str| {
 								command_change.new_mcp_command.set(value.to_string())
 							}),
 					)
-					.child(field_caption("引数（空白区切り）"))
+					.child(field_caption(move || t!("mcp.args_label")))
 					.child(
 						input()
 							.test_id("mcp-args-input")
 							.w_full()
-							.placeholder("例: -y @modelcontextprotocol/server-filesystem .")
+							.placeholder(move || t!("mcp.args_placeholder"))
 							.value(move || args_value.new_mcp_args.get())
 							.on_change(move |value: &str| {
 								args_change.new_mcp_args.set(value.to_string())
 							}),
 					)
-					.child(field_caption("環境変数（KEY=VALUE、1行に1つ）"))
+					.child(field_caption(move || t!("mcp.env_label")))
 					.child(
 						input()
 							.test_id("mcp-env-input")
 							.w_full()
 							.multiline(true)
 							.min_h(px(64.0))
-							.placeholder("例: API_KEY=xxx")
+							.placeholder(move || t!("mcp.env_placeholder"))
 							.value(move || env_value.new_mcp_env.get())
 							.on_change(move |value: &str| {
 								env_change.new_mcp_env.set(value.to_string())
@@ -409,20 +405,20 @@ pub(super) fn add_server_form(ctrl: &Controller) -> AnyElement {
 						input()
 							.test_id("mcp-url-input")
 							.w_full()
-							.placeholder("例: http://localhost:8000/mcp")
+							.placeholder(move || t!("mcp.url_placeholder"))
 							.value(move || url_value.new_mcp_url.get())
 							.on_change(move |value: &str| {
 								url_change.new_mcp_url.set(value.to_string())
 							}),
 					)
-					.child(field_caption("HTTP ヘッダー（Name: Value、1行に1つ）"))
+					.child(field_caption(move || t!("mcp.headers_label")))
 					.child(
 						input()
 							.test_id("mcp-headers-input")
 							.w_full()
 							.multiline(true)
 							.min_h(px(64.0))
-							.placeholder("例: Authorization: Bearer xxx")
+							.placeholder(move || t!("mcp.headers_placeholder"))
 							.value(move || headers_value.new_mcp_headers.get())
 							.on_change(move |value: &str| {
 								headers_change.new_mcp_headers.set(value.to_string())
@@ -431,7 +427,7 @@ pub(super) fn add_server_form(ctrl: &Controller) -> AnyElement {
 			},
 		))
 		.child(dynamic(move || match error_ctrl.error.get() {
-			Some(error) => text(format!("エラー: {error}"))
+			Some(error) => text(t!("common.error", error = error))
 				.test_id("mcp-error")
 				.text_size(px(12.0))
 				.text_color(move || theme().destructive)
@@ -454,9 +450,11 @@ pub(super) fn add_server_form(ctrl: &Controller) -> AnyElement {
 						.border_color(move || theme().border)
 						.bg(move || theme().card)
 						.on_press(move || clear_ctrl.clear_mcp_draft())
-						.child(icon_label(Tabler::Eraser, "クリア", move || {
-							theme().foreground
-						})),
+						.child(icon_label(
+							Tabler::Eraser,
+							move || t!("common.clear"),
+							move || theme().foreground,
+						)),
 				)
 				.child(
 					button()
@@ -466,9 +464,11 @@ pub(super) fn add_server_form(ctrl: &Controller) -> AnyElement {
 						.rounded_md()
 						.bg(move || theme().primary)
 						.on_press(move || add_ctrl.add_mcp_server())
-						.child(icon_label(Tabler::Plus, "追加", move || {
-							theme().primary_foreground
-						})),
+						.child(icon_label(
+							Tabler::Plus,
+							move || t!("common.add"),
+							move || theme().primary_foreground,
+						)),
 				),
 		)
 		.into_element()

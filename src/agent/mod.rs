@@ -116,11 +116,12 @@ pub enum AgentMode {
 }
 
 impl AgentMode {
-	/// Label shown in the chat composer's switch.
-	pub fn label(self) -> &'static str {
+	/// The catalog key (`locales/`) of the label shown in the composer's
+	/// mode switch.
+	pub fn label_key(self) -> &'static str {
 		match self {
-			AgentMode::Action => "Action",
-			AgentMode::Chat => "Chat",
+			AgentMode::Action => "enum.agent_mode_action",
+			AgentMode::Chat => "enum.agent_mode_chat",
 		}
 	}
 
@@ -172,12 +173,13 @@ pub enum ApprovalPolicy {
 }
 
 impl ApprovalPolicy {
-	/// Label shown in the chat composer's approval-policy selector.
-	pub fn label(self) -> &'static str {
+	/// The catalog key (`locales/`) of the label shown in the composer's
+	/// approval-policy selector.
+	pub fn label_key(self) -> &'static str {
 		match self {
-			ApprovalPolicy::Manual => "手動承認",
-			ApprovalPolicy::Auto => "自動判断",
-			ApprovalPolicy::FullAccess => "フルアクセス",
+			ApprovalPolicy::Manual => "enum.approval_policy_manual",
+			ApprovalPolicy::Auto => "enum.approval_policy_auto",
+			ApprovalPolicy::FullAccess => "enum.approval_policy_full_access",
 		}
 	}
 

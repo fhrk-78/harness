@@ -34,7 +34,7 @@ pub(super) fn custom_providers_section(ctrl: &Controller) -> AnyElement {
 		.flex_col()
 		.gap_3()
 		.child(
-			text("OpenAI 互換の /models エンドポイントからモデル一覧・最大コンテキスト・料金を取得して保持します。追加したプロバイダは genai と同様にモデル選択へ表示されます。")
+			text(move || t!("custom_providers.description"))
 				.text_size(px(12.0))
 				.text_color(move || theme().muted_foreground),
 		)
@@ -48,25 +48,25 @@ pub(super) fn custom_providers_section(ctrl: &Controller) -> AnyElement {
 				.rounded_md()
 				.border_1()
 				.border_color(move || theme().border)
-				.child(field_caption("名前"))
+				.child(field_caption(move || t!("custom_providers.name_label")))
 				.child(
 					input()
 						.test_id("custom-provider-name-input")
 						.w_full()
-						.placeholder("例: My Gateway")
+						.placeholder(move || t!("custom_providers.name_placeholder"))
 						.value(move || name_value.new_custom_provider_name.get())
 						.on_change(move |value: &str| name_change.set_custom_provider_name(value)),
 				)
-				.child(field_caption("ベース URL"))
+				.child(field_caption(move || t!("custom_providers.base_url_label")))
 				.child(
 					input()
 						.test_id("custom-provider-url-input")
 						.w_full()
-						.placeholder("例: https://example.com/v1")
+						.placeholder(move || t!("custom_providers.base_url_placeholder"))
 						.value(move || url_value.new_custom_provider_url.get())
 						.on_change(move |value: &str| url_change.set_custom_provider_url(value)),
 				)
-				.child(field_caption("API キー（任意）"))
+				.child(field_caption(move || t!("custom_providers.api_key_label")))
 				.child(
 					view()
 						.flex_row()
@@ -81,9 +81,11 @@ pub(super) fn custom_providers_section(ctrl: &Controller) -> AnyElement {
 									let masked_ctrl = ctrl.clone();
 									move || !masked_ctrl.api_key_revealed("custom:new")
 								})
-								.placeholder("例: sk-...（不要なら空）")
+								.placeholder(move || t!("custom_providers.api_key_placeholder"))
 								.value(move || key_value.new_custom_provider_key.get())
-								.on_change(move |value: &str| key_change.set_custom_provider_key(value))
+								.on_change(move |value: &str| {
+									key_change.set_custom_provider_key(value)
+								})
 								.on_submit(move |_: &str| add_submit_ctrl.add_custom_provider()),
 						)
 						.child(api_key_visibility_button(
@@ -92,13 +94,15 @@ pub(super) fn custom_providers_section(ctrl: &Controller) -> AnyElement {
 							"toggle-custom-provider-key-visible-draft".to_string(),
 						)),
 				)
-				.child(dynamic(move || match error_ctrl.custom_provider_error.get() {
-					Some(error) => text(format!("エラー: {error}"))
-						.test_id("custom-provider-add-error")
-						.text_size(px(12.0))
-						.text_color(move || theme().destructive)
-						.into_element(),
-					None => view().into_element(),
+				.child(dynamic(move || {
+					match error_ctrl.custom_provider_error.get() {
+						Some(error) => text(t!("common.error", error = error))
+							.test_id("custom-provider-add-error")
+							.text_size(px(12.0))
+							.text_color(move || theme().destructive)
+							.into_element(),
+						None => view().into_element(),
+					}
 				}))
 				.child(
 					view()
@@ -116,9 +120,11 @@ pub(super) fn custom_providers_section(ctrl: &Controller) -> AnyElement {
 								.border_color(move || theme().border)
 								.bg(move || theme().card)
 								.on_press(move || clear_ctrl.clear_custom_provider_draft())
-								.child(icon_label(Tabler::Eraser, "クリア", move || {
-									theme().foreground
-								})),
+								.child(icon_label(
+									Tabler::Eraser,
+									move || t!("common.clear"),
+									move || theme().foreground,
+								)),
 						)
 						.child(
 							button()
@@ -128,9 +134,11 @@ pub(super) fn custom_providers_section(ctrl: &Controller) -> AnyElement {
 								.rounded_md()
 								.bg(move || theme().primary)
 								.on_press(move || add_ctrl.add_custom_provider())
-								.child(icon_label(Tabler::Plus, "追加", move || {
-									theme().primary_foreground
-								})),
+								.child(icon_label(
+									Tabler::Plus,
+									move || t!("common.add"),
+									move || theme().primary_foreground,
+								)),
 						),
 				),
 		)
@@ -145,7 +153,9 @@ fn custom_provider_templates(ctrl: &Controller) -> AnyElement {
 		.test_id("custom-provider-templates")
 		.flex_col()
 		.gap_2()
-		.child(label(Tabler::Template, "テンプレートから追加"));
+		.child(label(Tabler::Template, move || {
+			t!("custom_providers.templates_title")
+		}));
 	let mut categories = view().w_full().flex_row().items_start().gap_2();
 	for &category in custom_provider::ProviderTemplateCategory::ALL {
 		let glyph = match category {
@@ -172,7 +182,7 @@ fn custom_provider_templates(ctrl: &Controller) -> AnyElement {
 				.border_1()
 				.border_color(move || theme().border)
 				.bg(move || theme().card)
-				.child(label(glyph, category.label()))
+				.child(label(glyph, t!(category.label_key())))
 				.child(buttons),
 		);
 	}
@@ -236,7 +246,7 @@ fn custom_provider_cards(ctrl: &Controller) -> AnyElement {
 	if providers.is_empty() {
 		return view()
 			.child(
-				text("独自プロバイダーは登録されていません。")
+				text(move || t!("custom_providers.empty"))
 					.text_size(px(12.0))
 					.text_color(move || theme().muted_foreground),
 			)
@@ -349,9 +359,10 @@ fn custom_provider_card(
 												.font_weight(FontWeight::SEMIBOLD),
 										)
 										.child(
-											text(format!(
-												"{} / モデル {count} 件",
-												provider.base_url
+											text(t!(
+												"custom_providers.summary",
+												url = provider.base_url,
+												count = provider.models.len()
 											))
 											.text_size(px(11.0))
 											.text_color(move || {
@@ -388,7 +399,7 @@ fn custom_provider_card(
 							let reveal_key = format!("custom:{index}");
 							move || !masked_ctrl.api_key_revealed(&reveal_key)
 						})
-						.placeholder("API キー（ローカルなら不要）")
+						.placeholder(move || t!("custom_providers.card_api_key_placeholder"))
 						.value(move || key_value_ctrl.custom_provider_key_draft(&key_value_id))
 						.on_change(move |value: &str| {
 							key_change_ctrl.set_custom_provider_key_draft(&key_change_id, value)
@@ -420,9 +431,11 @@ fn custom_provider_card(
 						.border_color(move || theme().border)
 						.bg(move || theme().card)
 						.on_press(move || refresh_ctrl.refresh_custom_provider_models(&refresh_id))
-						.child(icon_label(Tabler::Refresh, "再取得", move || {
-							theme().foreground
-						})),
+						.child(icon_label(
+							Tabler::Refresh,
+							move || t!("custom_providers.refresh"),
+							move || theme().foreground,
+						)),
 				)
 				.child(
 					button()
@@ -434,9 +447,11 @@ fn custom_provider_card(
 						.border_color(move || theme().border)
 						.bg(move || theme().card)
 						.on_press(move || remove_ctrl.remove_custom_provider(&remove_id))
-						.child(icon_label(Tabler::Trash, "削除", move || {
-							theme().destructive
-						})),
+						.child(icon_label(
+							Tabler::Trash,
+							move || t!("common.delete"),
+							move || theme().destructive,
+						)),
 				),
 		);
 	let status_ctrl = ctrl.clone();
@@ -451,7 +466,7 @@ fn custom_provider_card(
 			.get()
 			.contains(&status_id)
 		{
-			return text("モデルを読み込み中…")
+			return text(t!("providers.models_loading"))
 				.text_size(px(11.0))
 				.text_color(move || theme().muted_foreground)
 				.into_element();
@@ -462,18 +477,18 @@ fn custom_provider_card(
 			.get(&status_id)
 			.cloned()
 		{
-			return text(format!("モデルを取得できません: {error}"))
+			return text(t!("providers.models_error", error = error))
 				.text_size(px(11.0))
 				.text_color(move || theme().destructive)
 				.into_element();
 		}
 		if status_count == 0 {
-			text("モデルがありません")
+			text(t!("providers.no_models"))
 				.text_size(px(11.0))
 				.text_color(move || theme().muted_foreground)
 				.into_element()
 		} else {
-			text("モデル・料金・最大コンテキストを保持しています")
+			text(t!("custom_providers.models_ready"))
 				.text_size(px(11.0))
 				.text_color(move || theme().muted_foreground)
 				.into_element()
@@ -531,17 +546,17 @@ fn custom_provider_models_section(
 	let chevron_id = provider_id;
 	let body: AnyElement = if provider.models.is_empty() {
 		if loading {
-			text("モデルを読み込み中…")
+			text(t!("providers.models_loading"))
 				.text_size(px(12.0))
 				.text_color(move || theme().muted_foreground)
 				.into_element()
 		} else if let Some(error) = error {
-			text(format!("モデルを取得できません: {error}"))
+			text(t!("providers.models_error", error = error))
 				.text_size(px(12.0))
 				.text_color(move || theme().destructive)
 				.into_element()
 		} else {
-			text("モデルがありません")
+			text(t!("providers.no_models"))
 				.text_size(px(12.0))
 				.text_color(move || theme().muted_foreground)
 				.into_element()
@@ -664,15 +679,21 @@ fn custom_provider_models_section(
 											.text_color(move || theme().muted_foreground),
 									)
 									.child(
-										text(format!("モデル（{provider_name}）"))
-											.text_size(px(12.0))
-											.font_weight(FontWeight::SEMIBOLD)
-											.text_color(move || theme().muted_foreground),
+										text(t!(
+											"custom_providers.models_accordion",
+											name = provider_name
+										))
+										.text_size(px(12.0))
+										.font_weight(FontWeight::SEMIBOLD)
+										.text_color(move || theme().muted_foreground),
 									)
 									.child(
-										text(format!("{model_count} 件"))
-											.text_size(px(11.0))
-											.text_color(move || theme().muted_foreground),
+										text(t!(
+											"custom_providers.model_count",
+											count = model_count
+										))
+										.text_size(px(11.0))
+										.text_color(move || theme().muted_foreground),
 									),
 							)
 							.child(dynamic(move || {
@@ -694,7 +715,7 @@ fn custom_provider_models_section(
 				)
 				.child(
 					accordion_panel()
-						.accessibility_label("モデル一覧")
+						.accessibility_label(t!("custom_providers.models_list_a11y"))
 						.child(view().flex_col().gap_2().pt_2().child(body)),
 				),
 		)

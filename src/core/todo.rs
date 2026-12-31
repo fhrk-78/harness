@@ -26,12 +26,12 @@ pub enum TodoStatus {
 }
 
 impl TodoStatus {
-	/// The label shown in the review pane.
-	pub fn label(self) -> &'static str {
+	/// The catalog key (`locales/`) of the label shown in the review pane.
+	pub fn label_key(self) -> &'static str {
 		match self {
-			TodoStatus::Pending => "未着手",
-			TodoStatus::InProgress => "進行中",
-			TodoStatus::Completed => "完了",
+			TodoStatus::Pending => "enum.todo_status_pending",
+			TodoStatus::InProgress => "enum.todo_status_in_progress",
+			TodoStatus::Completed => "enum.todo_status_completed",
 		}
 	}
 
@@ -268,6 +268,6 @@ mod tests {
 			Some(TodoStatus::InProgress)
 		);
 		assert_eq!(TodoStatus::from_key("what"), None);
-		assert_eq!(TodoStatus::Pending.label(), "未着手");
+		assert_eq!(TodoStatus::Pending.label_key(), "enum.todo_status_pending");
 	}
 }

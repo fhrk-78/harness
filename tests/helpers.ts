@@ -3,7 +3,7 @@
 import { exists, rmdir, unlink } from "fs/promises";
 import { homedir } from "os";
 
-export const WINDOW = { width: 1280, height: 800 };
+export const WINDOW = { width: 1280, height: 800, locale: "ja-JP" };
 
 export function makeWorkspace(name: string): string {
   const home = homedir().replace(/\\/g, "/");

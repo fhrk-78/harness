@@ -1,4 +1,4 @@
-﻿//! The controller: all state of one app instance and the actions that change it.
+//! The controller: all state of one app instance and the actions that change it.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
@@ -26,6 +26,7 @@ use crate::agent::{
 use crate::core::context;
 use crate::core::custom_provider::{self, CustomProviderConfig};
 use crate::core::export;
+use crate::core::localization;
 use crate::core::mentions;
 use crate::core::session::{self, PendingQuestion, SessionData, SessionMeta};
 use crate::core::settings::{
@@ -201,6 +202,9 @@ pub(crate) struct Controller {
 	/// Draft text of the font-size inputs (kept while the text is invalid).
 	pub(super) ui_font_size_draft: Signal<String>,
 	pub(super) code_font_size_draft: Signal<String>,
+	/// The language the app shows its text in (a BCP 47 tag, `None`: follow
+	/// the user's preferred languages).
+	pub(super) language: Signal<Option<String>>,
 	/// Validation errors shown under the font inputs in the interface tab.
 	pub(super) ui_font_size_error: Signal<Option<String>>,
 	pub(super) code_font_size_error: Signal<Option<String>>,
@@ -349,6 +353,7 @@ impl Controller {
 		let ui_font_size = app_settings.ui_font_size;
 		let code_font_family = app_settings.code_font_family.clone().unwrap_or_default();
 		let code_font_size = app_settings.code_font_size;
+		let language = app_settings.language.clone();
 		let base_tokens = Rc::new(untracked(|| (*nsh_core::element::tokens()).clone()));
 		let loaded = data_dir
 			.as_deref()
@@ -421,6 +426,7 @@ impl Controller {
 			code_font_family: signal(code_font_family.clone()),
 			code_font_family_draft: signal(code_font_family),
 			code_font_size: signal(code_font_size),
+			language: signal(language),
 			ui_font_size_draft: signal(format_font_size(ui_font_size)),
 			code_font_size_draft: signal(format_font_size(code_font_size)),
 			ui_font_size_error: signal(None),
@@ -487,6 +493,7 @@ impl Controller {
 			data_dir: data_dir.clone(),
 		};
 		set_color_scheme(theme_appearance(theme_mode));
+		ctrl.apply_language();
 		ctrl.apply_font_settings();
 		ctrl.reconcile_model_settings();
 		ctrl.start_mcp_events(mcp_events_rx);

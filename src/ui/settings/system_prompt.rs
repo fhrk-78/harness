@@ -3,12 +3,12 @@
 
 use nsh_base::{button, input, theme};
 use nsh_core::prelude::*;
-use nsh_icon_tabler::{Tabler, labeled_icon};
+use nsh_icon_tabler::Tabler;
 
 use crate::core::system_prompt;
 
 use super::super::controller::Controller;
-use super::super::widgets::{field_caption, icon_label, label};
+use super::super::widgets::{field_caption, icon_label, label, labeled_icon_reactive};
 use super::segment_toggle_button;
 /// The "システムプロンプト" tab: built-in segments with on/off toggles and
 /// user-defined segments with a title and content.
@@ -21,9 +21,11 @@ pub(super) fn system_prompt_panel(ctrl: &Controller) -> impl IntoElement + use<>
 			view()
 				.flex_col()
 				.gap_2()
-				.child(label(Tabler::ListDetails, "デフォルトセグメント"))
+				.child(label(Tabler::ListDetails, move || {
+					t!("system_prompt.default_title")
+				}))
 				.child(
-					text("基本の指示です。オン/オフを切り替えられます。")
+					text(move || t!("system_prompt.default_description"))
 						.text_size(px(12.0))
 						.text_color(move || theme().muted_foreground),
 				)
@@ -44,13 +46,7 @@ pub(super) fn system_prompt_panel(ctrl: &Controller) -> impl IntoElement + use<>
 									.rounded_md()
 									.border_1()
 									.border_color(move || theme().border)
-									.bg(move || {
-										if enabled {
-											theme().card
-										} else {
-											theme().muted
-										}
-									})
+									.bg(move || if enabled { theme().card } else { theme().muted })
 									.child(
 										view()
 											.flex_row()
@@ -70,14 +66,10 @@ pub(super) fn system_prompt_panel(ctrl: &Controller) -> impl IntoElement + use<>
 													}),
 											)
 											.child(segment_toggle_button(
-												&format!(
-													"toggle-default-segment-{}",
-													segment.id
-												),
+												&format!("toggle-default-segment-{}", segment.id),
 												enabled,
 												move || {
-													toggle_ctrl
-														.toggle_default_prompt_segment(&id)
+													toggle_ctrl.toggle_default_prompt_segment(&id)
 												},
 											)),
 									)
@@ -102,13 +94,13 @@ pub(super) fn system_prompt_panel(ctrl: &Controller) -> impl IntoElement + use<>
 			view()
 				.flex_col()
 				.gap_2()
-				.child(label(Tabler::Plus, "追加セグメント"))
+				.child(label(Tabler::Plus, move || t!("system_prompt.add_title")))
 				.child(
-					text("タイトルと内容を入力して追加します。追加したセグメントもオン/オフを切り替えられます。")
+					text(move || t!("system_prompt.add_description"))
 						.text_size(px(12.0))
 						.text_color(move || theme().muted_foreground),
 				)
-				.child(field_caption("タイトル"))
+				.child(field_caption(move || t!("system_prompt.title_label")))
 				.child(
 					input()
 						.test_id("system-prompt-title-input")
@@ -117,15 +109,13 @@ pub(super) fn system_prompt_panel(ctrl: &Controller) -> impl IntoElement + use<>
 							let ctrl = ctrl.clone();
 							move || ctrl.new_prompt_segment_title.get()
 						})
-						.placeholder("例: 応答言語")
+						.placeholder(move || t!("system_prompt.title_placeholder"))
 						.on_change({
 							let ctrl = ctrl.clone();
-							move |value: &str| {
-								ctrl.new_prompt_segment_title.set(value.to_string())
-							}
+							move |value: &str| ctrl.new_prompt_segment_title.set(value.to_string())
 						}),
 				)
-				.child(field_caption("内容"))
+				.child(field_caption(move || t!("system_prompt.content_label")))
 				.child(
 					input()
 						.test_id("system-prompt-content-input")
@@ -136,7 +126,7 @@ pub(super) fn system_prompt_panel(ctrl: &Controller) -> impl IntoElement + use<>
 							let ctrl = ctrl.clone();
 							move || ctrl.new_prompt_segment_content.get()
 						})
-						.placeholder("例: Reply in the user's language")
+						.placeholder(move || t!("system_prompt.content_placeholder"))
 						.on_change({
 							let ctrl = ctrl.clone();
 							move |value: &str| {
@@ -156,9 +146,11 @@ pub(super) fn system_prompt_panel(ctrl: &Controller) -> impl IntoElement + use<>
 								let ctrl = ctrl.clone();
 								move || ctrl.add_prompt_segment()
 							})
-							.child(icon_label(Tabler::Plus, "追加", move || {
-								theme().primary_foreground
-							})),
+							.child(icon_label(
+								Tabler::Plus,
+								move || t!("system_prompt.add"),
+								move || theme().primary_foreground,
+							)),
 					),
 				),
 		)
@@ -169,7 +161,7 @@ pub(super) fn system_prompt_panel(ctrl: &Controller) -> impl IntoElement + use<>
 				let mut column = view().flex_col().gap_2();
 				if segments.is_empty() {
 					return column.child(
-						text("追加されたセグメントはありません。「Reply in the user's language」や「Don't ask too much」などを追加できます。")
+						text(move || t!("system_prompt.empty"))
 							.text_size(px(12.0))
 							.text_color(move || theme().muted_foreground),
 					);
@@ -186,13 +178,7 @@ pub(super) fn system_prompt_panel(ctrl: &Controller) -> impl IntoElement + use<>
 							.rounded_md()
 							.border_1()
 							.border_color(move || theme().border)
-							.bg(move || {
-								if enabled {
-									theme().card
-								} else {
-									theme().muted
-								}
-							})
+							.bg(move || if enabled { theme().card } else { theme().muted })
 							.child(
 								view()
 									.flex_row()
@@ -248,11 +234,11 @@ pub(super) fn system_prompt_panel(ctrl: &Controller) -> impl IntoElement + use<>
 												remove_ctrl.remove_prompt_segment(index)
 											})
 											.child(
-												labeled_icon(Tabler::Trash, "削除")
-													.size(px(14.0))
-													.text_color(move || {
-														theme().muted_foreground
-													}),
+												labeled_icon_reactive(Tabler::Trash, move || {
+													t!("common.delete")
+												})
+												.size(px(14.0))
+												.text_color(move || theme().muted_foreground),
 											),
 									),
 							),

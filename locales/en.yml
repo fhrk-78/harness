@@ -1,0 +1,314 @@
+# English translations.
+#
+# English translations are written by hand. Until then this file mirrors
+# locales/ja.yml (the Japanese source) so the en fallback of t! has text.
+
+common:
+  add: Add
+  cancel: Cancel
+  clear: Clear
+  close: Close
+  delete: Delete
+  edit: Edit
+  error: "Error: %{error}"
+  off: "Off"
+  on: "On"
+  stop: Stop
+  truncated: "... (truncated)"
+  update: Update
+sidebar:
+  delete_confirm: 'Are you sure you want to delete "%{title}"?'
+  delete_confirm_button: Delete
+  delete_irreversible: This action cannot be undone.
+  delete_session: Delete session
+  no_folder: No folder selected
+  no_sessions: No sessions yet
+  pick_folder: Select folder
+  sessions: Sessions
+  settings: Settings
+  workspace: Workspace
+  workspace_placeholder: "Folder path (press Enter to apply)"
+chat:
+  chat_mode_no_tools: Tools are not available in Chat mode.
+  compact_busy: Cannot compact the context while a response is in progress.
+  compact_failed: "Failed to compact context: %{error}"
+  compact_nothing: There is no conversation to compact.
+  compact_receive_failed: Failed to receive the summary.
+  copy_ai_message: Copy AI message
+  copy_user_message: Copy user message
+  empty: Enter a message to ask the agent.
+  input_placeholder: Ask the agent...
+  model_not_selected: No model selected.
+  new_conversation: New conversation
+  provider_disabled: "Provider is disabled: %{provider}"
+  provider_not_found: "Provider not found: %{provider}"
+  provider_not_selected: No provider selected. Enable a provider in the Providers tab of Settings and configure its API key, or set the corresponding environment variable.
+  queue: Queue
+  response_timeout: "Response timed out (300 seconds)"
+  resume_queue: "Resume queue (%{count})"
+  send: Send
+  send_now: Send now
+  send_now_unavailable: Cannot send immediately while a tool is running or confirmation is pending. Add the message to the queue instead.
+  show_more: Show more
+  status_responding: Responding
+  status_running_tools: Running tools
+  stop: Stop
+  summary: Conversation summary
+  title: Chat
+  tool_call_summary: "Tool: %{name} %{args}"
+  tool_group_a11y: Tool calls and results
+  tool_group_title: "Tool calls and results (%{count})"
+  tool_result_error: Tool result (failed)
+  tool_result_ok: Tool result (succeeded)
+  waiting_response: Waiting for a response...
+  workspace_required: Open a workspace first.
+composer:
+  approval_policy_a11y: Approval policy
+  attach_file: Attach file
+  candidate_hint: "↑↓ to select / Enter or Tab to confirm"
+  mention_title: Add files or skills
+  model_a11y: Model
+  model_no_match: No matching models
+  model_search: Search models
+  remove_attachment: Remove attachment
+  select_model: Select model
+  slash_title: Slash commands
+controller:
+  attachment_too_large: "%{name}: File is too large (maximum 1 MiB)"
+  command_cancelled: Command cancelled.
+  command_exit_code: "Exit code %{code}"
+  command_result_receive_failed: Failed to receive the command result.
+  command_timeout: "Command timed out (120 seconds)"
+  copied: Copied
+  mcp_config_changed: The MCP server configuration changed after the proposal was created. Please try again.
+  mcp_result_receive_failed: Failed to receive the MCP tool result.
+  mention_file: File
+  mention_file_not_found: "%{label}: File not found"
+  mention_no_workspace: "%{label}: No workspace is open"
+  mention_skill: Skill
+  mention_skill_not_found: "%{label}: Skill not found"
+review:
+  answer: Answer
+  answer_placeholder: Enter an answer...
+  answer_required: Please enter an answer.
+  answer_submit: Submit answer
+  approve_apply: Approve and apply
+  approve_run: Approve and run
+  check: Check
+  command: Command
+  command_note: Approve command execution
+  compact: Compact
+  compacting: Compacting...
+  context: Context
+  context_disabled: Disabled
+  context_summary: "Estimated %{used} / %{limit} tokens"
+  mcp_details: |-
+    MCP server: %{server}
+    Tool: %{tool}
+    Arguments:
+    %{args}
+  mcp_note: Approve external tool execution
+  new_file: New file
+  no_pending: No changes awaiting approval.
+  question_description: Please clarify the point below. Enter your answer and submit it.
+  question_title: Question from agent
+  reject: Reject
+  running: "Running: %{target}"
+  subagents: Subagents
+  title: Review changes
+  updated: Updated
+export:
+  action: Export
+  browse: Browse
+  description: Save the conversation as a Markdown file.
+  done: Exported
+  empty: There is no conversation to export.
+  failed: "Failed to export: %{error}"
+  path: Save location
+  path_placeholder: "e.g. C:\\Users\\...\\conversation.md"
+  path_required: Please enter a save location.
+  pick_failed: "Failed to select save location: %{error}"
+  title: Export conversation
+general:
+  auto_compact: Automatic compaction
+  auto_compact_description: When the model's context limit is available, automatically summarize older conversation history after a turn ends if context usage reaches 80% or more.
+  judge_model: Approval evaluation model
+  judge_model_a11y: Approval evaluation model
+  judge_model_description: Select a small model to assess the risk level of proposals when using the "Automatic" approval policy. If unset, approval falls back to manual.
+  judge_model_unset: Not set (falls back to manual approval)
+  model_no_match: No matching models
+  model_search: Search models
+  notify_response: Response notifications
+  notify_response_description: Show an OS notification when the agent finishes responding. Notifications are not shown in the TUI.
+  send_key: Send key
+  send_key_description: Choose the key used to send messages. Shift+Enter inserts a new line with either setting.
+  send_key_tui_note: The TUI cannot distinguish Ctrl+Enter, so Enter sends the message.
+  send_key_unavailable: "%{label} (not available in the TUI)"
+  title_model: Session title
+  title_model_a11y: Title generation model
+  title_model_description: Select a small model to generate session titles. If unset, the title is generated from the first user message.
+  title_model_unset: Do not use (generate from the first message)
+interface:
+  code_font: Code font
+  code_font_description: Font used for Markdown code blocks, inline code, and the diff view. You can specify fallback fonts separated by commas. Leave blank to keep the current font. The font size is in pt; leave it blank to keep the default of 13 pt.
+  code_font_family_placeholder: "e.g. 'JetBrains Mono', Consolas, monospace"
+  code_font_size_placeholder: Default (13)
+  font_family_label: Font family (comma-separated fallbacks)
+  font_size_label: Font size (pt)
+  font_size_not_number: "Font size must be a number: %{text}"
+  font_size_out_of_range: "Font size must be between %{min} and %{max} pt."
+  theme: Theme
+  theme_description: Choose the app's appearance. System follows the OS light/dark setting.
+  ui_font: UI font
+  ui_font_description: Font used for the app's text. You can specify fallback fonts separated by commas. Leave blank to keep the current font. The font size is in pt; leave it blank to follow the OS font size.
+  ui_font_family_placeholder: "e.g. Inter, 'Noto Sans JP', sans-serif"
+  ui_font_size_placeholder: Default (14)
+mcp:
+  args_label: Arguments (space-separated)
+  args_placeholder: "e.g. -y @modelcontextprotocol/server-filesystem ."
+  command_label: Command
+  command_placeholder: "e.g. npx"
+  command_required: Enter the MCP server command.
+  duplicate_name: "An MCP server with this name already exists: %{name}"
+  edit_description: Edit the settings of a registered MCP server. Saving will reconnect using the new settings.
+  edit_title: Edit MCP server
+  env_label: Environment variables (KEY=VALUE, one per line)
+  env_names: "Environment variables: %{names}"
+  env_placeholder: "e.g. API_KEY=xxx"
+  general_category: MCP servers
+  general_empty: No MCP servers have been registered.
+  header_names: "Headers: %{names}"
+  headers_label: "HTTP headers (Name: Value, one per line)"
+  headers_placeholder: "e.g. Authorization: Bearer xxx"
+  name_label: Name
+  name_placeholder: "e.g. filesystem"
+  name_required: Enter an MCP server name.
+  no_description: (No description)
+  no_match: No matching MCP servers
+  no_servers: No MCP servers are registered.
+  search_placeholder: Search MCP servers...
+  server_description: Register an external MCP server (a stdio command or a Streamable HTTP URL). Tools from connected servers are exposed in Action mode as mcp__<server_name>__<tool_name>, and approval is always required before execution.
+  server_title: MCP server
+  state_connected: "Connected (%{count} tools)"
+  state_connecting: Connecting...
+  state_disconnected: Disconnected
+  state_error: "Connection error: %{error}"
+  transport_label: Transport
+  url_placeholder: "e.g. http://localhost:8000/mcp"
+  url_required: Enter the MCP server URL.
+mcp_templates:
+  add_server: Add server
+  browser_a11y: Browser automation MCP template
+  browser_description: Add a Browser-Use MCP server from a template. Selecting a template fills in the Add Server form below; review the settings and add the server. Already registered templates cannot be selected.
+  browser_title: Add browser automation MCP
+  registered: Registered
+  search_a11y: Search MCP template
+  search_description: Add an MCP server for search from a template. Selecting a template fills in the Add Server form below; enter any required tokens or API keys before adding it. Already registered templates cannot be selected.
+  search_title: Add search MCP
+providers:
+  api_key_hide: Hide API key
+  api_key_placeholder_env: "API key (defaults to %{name} if left blank)"
+  api_key_placeholder_optional: API key (not required; optional)
+  api_key_show: Show API key
+  custom_tab: Custom providers
+  env_hint: "Environment variable: %{name}"
+  env_none_local: No API key required (local)
+  genai_description: Providers supported by genai. API keys are read from environment variables; a key entered here overrides the environment variable. Models from enabled providers appear in the model selector.
+  genai_no_match: No matching providers
+  genai_search_placeholder: Search providers...
+  models_error: "Failed to retrieve models: %{error}"
+  models_label: "Models (%{provider})"
+  models_loading: Loading models...
+  models_receive_failed: Failed to receive the model list.
+  no_models: No models available
+  source_tabs_a11y: Provider type
+custom_providers:
+  api_key_label: API key (optional)
+  api_key_placeholder: "e.g. sk-... (leave blank if not required)"
+  base_url_label: Base URL
+  base_url_placeholder: "e.g. https://example.com/v1"
+  card_api_key_placeholder: API key (not required for local providers)
+  description: Retrieve and store the model list, maximum context length, and pricing from an OpenAI-compatible /models endpoint. Added providers appear in the model selector, just like genai providers.
+  duplicate_name: A custom provider with this name already exists.
+  empty: No custom providers have been registered.
+  model_count: "%{count} models"
+  models_accordion: "Models (%{name})"
+  models_list_a11y: Model list
+  models_ready: Model information, pricing, and maximum context length are stored.
+  name_label: Name
+  name_placeholder: "e.g. My Gateway"
+  name_required: Enter a name for the custom provider.
+  refresh: Refresh
+  summary: "%{url} / %{count} models"
+  templates_title: Add from template
+settings:
+  back: Back
+  categories: Categories
+  title: Settings
+  tab_about: About
+  tab_general: General
+  tab_interface: Interface
+  tab_providers: Providers
+  tab_skills: Skills
+  tab_system_prompt: System prompt
+  interface:
+    language: Display language
+    language_description: Choose the language used to display the app. Untranslated entries are displayed in English.
+  language:
+    empty: No matching languages
+    follow_system: Follow OS settings (default)
+    search: Search languages
+skills:
+  description: Skills currently detected. Disabled skills are excluded from the skill catalog and read_skill.
+  empty: No skills detected. Add <name>/SKILL.md under ~/.agents/skills or the workspace's .agents/skills to make them appear here.
+  scope: "Scope: %{scope}"
+  scope_user: User
+  scope_workspace: Workspace
+  title: Skills
+system_prompt:
+  add: Add
+  add_description: Enter a title and content to add a segment. Added segments can also be enabled or disabled.
+  add_title: Additional segment
+  content_label: Content
+  content_placeholder: "e.g. Reply in the user's language"
+  default_description: The base instructions. Can be enabled or disabled.
+  default_title: Default segment
+  empty: No additional segments have been added. You can add instructions such as "Reply in the user's language" or "Don't ask too much".
+  title_label: Title
+  title_placeholder: "e.g. Response language"
+about:
+  title: About
+  app_name: App name
+  version: Version
+  author: Author
+  website: Website
+  repository: Repository
+slash:
+  compact: Summarize older conversation history to compact the context
+  exit: Exit application
+notify:
+  question: You have a question
+  response_done: Response complete
+session:
+  workspace_missing: "Session workspace not found: %{path}"
+enum:
+  agent_mode_action: Action
+  agent_mode_chat: Chat
+  approval_policy_manual: Manual approval
+  approval_policy_auto: Automatic
+  approval_policy_full_access: Full access
+  send_key_enter: Press Enter to send (default)
+  send_key_ctrl_enter: Press Ctrl+Enter to send
+  theme_mode_system: System
+  theme_mode_light: Light
+  theme_mode_dark: Dark
+  todo_status_pending: Pending
+  todo_status_in_progress: In progress
+  todo_status_completed: Completed
+  template_category_cloud: Cloud
+  template_category_gateway: Gateway
+  template_category_local: Local
+  mcp_purpose_search: Search provider
+  mcp_purpose_browseruse: Browser automation
+  mcp_purpose_search_empty: No search providers have been registered.
+  mcp_purpose_browseruse_empty: No browser automation providers have been registered.

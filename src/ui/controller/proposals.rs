@@ -172,9 +172,9 @@ impl Controller {
 				let owner = self.owner;
 				owner.run(move || {
 					spawn(async move {
-						let result = rx
-							.await
-							.unwrap_or_else(|_| Err("コマンドの結果を受け取れませんでした".into()));
+						let result = rx.await.unwrap_or_else(|_| {
+							Err(t!("controller.command_result_receive_failed"))
+						});
 						if ctrl
 							.command_cancel
 							.borrow()
@@ -237,8 +237,7 @@ impl Controller {
 					.map(mcp::fingerprint)
 					.unwrap_or_default();
 				if server_fingerprint.is_empty() || current_fingerprint != server_fingerprint {
-					let error =
-						"MCP サーバーの設定が提案の作成後に変更されました。再度依頼してください。";
+					let error = t!("controller.mcp_config_changed");
 					self.finish_decision(
 						id,
 						proposal.call_id,
@@ -262,9 +261,9 @@ impl Controller {
 				let owner = self.owner;
 				owner.run(move || {
 					spawn(async move {
-						let result = rx.await.unwrap_or_else(|_| {
-							Err("MCP ツールの結果を受け取れませんでした".into())
-						});
+						let result = rx
+							.await
+							.unwrap_or_else(|_| Err(t!("controller.mcp_result_receive_failed")));
 						let (status, content) = match result {
 							Ok(text) => (
 								ProposalStatus::Applied,

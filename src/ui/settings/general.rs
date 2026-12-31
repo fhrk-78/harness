@@ -9,7 +9,7 @@ use nsh_icon_tabler::{Icon, Tabler, icon};
 use crate::core::settings::{ModelChoice, SendKey};
 
 use super::super::controller::Controller;
-use super::super::widgets::label;
+use super::super::widgets::label_key;
 use super::segment_toggle_button;
 pub(super) fn general_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 	let ctrl = ctrl.clone();
@@ -20,9 +20,9 @@ pub(super) fn general_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 			view()
 				.flex_col()
 				.gap_2()
-				.child(label(Tabler::Sparkles, "セッションタイトル"))
+				.child(label_key(Tabler::Sparkles, "general.title_model"))
 				.child(
-					text("セッションタイトルを生成するミニモデルを選択します。未設定の場合は最初のユーザーメッセージから生成します。")
+					text(move || t!("general.title_model_description"))
 						.text_size(px(12.0))
 						.text_color(move || theme().muted_foreground),
 				)
@@ -35,9 +35,9 @@ pub(super) fn general_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 			view()
 				.flex_col()
 				.gap_2()
-				.child(label(Tabler::ShieldCheck, "承認判定モデル"))
+				.child(label_key(Tabler::ShieldCheck, "general.judge_model"))
 				.child(
-					text("「自動判断」の承認ポリシーで提案のリスクレベルを判定するミニモデルを選択します。未設定の場合は手動承認になります。")
+					text(move || t!("general.judge_model_description"))
 						.text_size(px(12.0))
 						.text_color(move || theme().muted_foreground),
 				)
@@ -50,9 +50,9 @@ pub(super) fn general_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 			view()
 				.flex_col()
 				.gap_2()
-				.child(label(Tabler::Keyboard, "送信キー"))
+				.child(label_key(Tabler::Keyboard, "general.send_key"))
 				.child(
-					text("メッセージを送信するキーを選択します。どちらの設定でも Shift+Enter で改行できます。")
+					text(move || t!("general.send_key_description"))
 						.text_size(px(12.0))
 						.text_color(move || theme().muted_foreground),
 				)
@@ -66,9 +66,9 @@ pub(super) fn general_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 			view()
 				.flex_col()
 				.gap_2()
-				.child(label(Tabler::Fold, "自動圧縮"))
+				.child(label_key(Tabler::Fold, "general.auto_compact"))
 				.child(
-					text("モデルのコンテキスト上限が取得できるとき、コンテキスト使用量が80%以上になったらターン終了後に古い会話を自動で要約します。")
+					text(move || t!("general.auto_compact_description"))
 						.text_size(px(12.0))
 						.text_color(move || theme().muted_foreground),
 				)
@@ -78,7 +78,8 @@ pub(super) fn general_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 						let enabled = ctrl.auto_compact.get();
 						let press_ctrl = ctrl.clone();
 						segment_toggle_button("toggle-auto-compact", enabled, move || {
-							press_ctrl.select_auto_compact(!press_ctrl.auto_compact.get_untracked());
+							press_ctrl
+								.select_auto_compact(!press_ctrl.auto_compact.get_untracked());
 						})
 					}
 				})),
@@ -87,9 +88,9 @@ pub(super) fn general_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 			view()
 				.flex_col()
 				.gap_2()
-				.child(label(Tabler::Bell, "レスポンス通知"))
+				.child(label_key(Tabler::Bell, "general.notify_response"))
 				.child(
-					text("エージェントの応答が完了したとき、OS の通知で知らせます。TUI では通知されません。")
+					text(move || t!("general.notify_response_description"))
 						.text_size(px(12.0))
 						.text_color(move || theme().muted_foreground),
 				)
@@ -99,8 +100,9 @@ pub(super) fn general_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 						let enabled = ctrl.notify_response.get();
 						let press_ctrl = ctrl.clone();
 						segment_toggle_button("toggle-notify-response", enabled, move || {
-							press_ctrl
-								.select_notify_response(!press_ctrl.notify_response.get_untracked());
+							press_ctrl.select_notify_response(
+								!press_ctrl.notify_response.get_untracked(),
+							);
 						})
 					}
 				})),
@@ -128,17 +130,17 @@ impl HelperModelKind {
 		}
 	}
 
-	fn accessibility_label(self) -> &'static str {
+	fn accessibility_label_key(self) -> &'static str {
 		match self {
-			HelperModelKind::Title => "タイトル生成モデル",
-			HelperModelKind::Judge => "承認判定モデル",
+			HelperModelKind::Title => "general.title_model_a11y",
+			HelperModelKind::Judge => "general.judge_model_a11y",
 		}
 	}
 
-	fn unset_label(self) -> &'static str {
+	fn unset_label_key(self) -> &'static str {
 		match self {
-			HelperModelKind::Title => "使用しない（先頭のメッセージから生成）",
-			HelperModelKind::Judge => "未設定（手動承認へフォールバック）",
+			HelperModelKind::Title => "general.title_model_unset",
+			HelperModelKind::Judge => "general.judge_model_unset",
 		}
 	}
 
@@ -165,7 +167,7 @@ fn send_key_note() -> AnyElement {
 	}
 	view()
 		.child(
-			text("TUI では Ctrl+Enter を区別できないため、Enter で送信します。")
+			text(move || t!("general.send_key_tui_note"))
 				.text_size(px(11.0))
 				.text_color(move || theme().muted_foreground),
 		)
@@ -180,9 +182,10 @@ fn send_key_select(ctrl: &Controller) -> AnyElement {
 		.map(|&send_key| {
 			let available = !terminal || send_key.available_in_terminal();
 			let label = if available {
-				send_key.label().to_string()
+				t!(send_key.label_key())
 			} else {
-				format!("{}（TUI では利用不可）", send_key.label())
+				let label = t!(send_key.label_key());
+				t!("general.send_key_unavailable", label = label)
 			};
 			SelectItem::new(send_key.key(), label).disabled(!available)
 		})
@@ -194,7 +197,7 @@ fn send_key_select(ctrl: &Controller) -> AnyElement {
 		.test_id("send-key-select")
 		.items(items)
 		.value(move || Some(SharedString::from(value_ctrl.effective_send_key().key())))
-		.accessibility_label("送信キー")
+		.accessibility_label(t!("general.send_key"))
 		.trigger(
 			view()
 				.test_id("send-key-trigger")
@@ -211,7 +214,7 @@ fn send_key_select(ctrl: &Controller) -> AnyElement {
 				.text_color(move || theme().foreground)
 				.child(icon(Tabler::Keyboard).size(px(14.0)))
 				.child(
-					text(move || trigger_ctrl.effective_send_key().label())
+					text(move || t!(trigger_ctrl.effective_send_key().label_key()))
 						.text_size(px(12.0))
 						.number_of_lines(1),
 				)
@@ -253,7 +256,7 @@ fn helper_model_select(ctrl: &Controller, kind: HelperModelKind) -> AnyElement {
 				&& provider.models.iter().any(|model| model == &choice.model)
 		})
 	});
-	let mut items = vec![SelectItem::new("", kind.unset_label())];
+	let mut items = vec![SelectItem::new("", t!(kind.unset_label_key()))];
 	for provider in &providers {
 		let key = provider.key.as_str();
 		let group = provider.label.clone();
@@ -276,21 +279,23 @@ fn helper_model_select(ctrl: &Controller, kind: HelperModelKind) -> AnyElement {
 				choice.model
 			)
 		})
-		.unwrap_or_else(|| kind.unset_label().to_string());
+		.unwrap_or_else(|| t!(kind.unset_label_key()));
 	let change_ctrl = ctrl.clone();
 	let prefix = kind.test_prefix();
 	let glyph = kind.glyph();
+	let accessibility_label = t!(kind.accessibility_label_key());
+	let search_accessibility_label = t!(kind.accessibility_label_key());
 	select()
 		.test_id(&format!("{prefix}-select"))
 		.items(items)
 		.value(move || Some(selected_value.clone()))
-		.accessibility_label(kind.accessibility_label())
+		.accessibility_label(accessibility_label)
 		.searchable(true)
-		.search_placeholder("モデルを検索")
-		.search_accessibility_label(kind.accessibility_label())
+		.search_placeholder(t!("general.model_search"))
+		.search_accessibility_label(search_accessibility_label)
 		.search_test_id(format!("{prefix}-search"))
 		.empty(
-			text("一致するモデルがありません")
+			text(move || t!("general.model_no_match"))
 				.text_size(px(12.0))
 				.text_color(move || theme().muted_foreground),
 		)

@@ -1,4 +1,4 @@
-﻿//! Sessions and workspace switching: load/save, open workspace, switch, delete.
+//! Sessions and workspace switching: load/save, open workspace, switch, delete.
 
 use super::*;
 
@@ -231,9 +231,9 @@ impl Controller {
 		};
 		if let Some(workspace) = target.workspace.as_deref() {
 			if !std::path::Path::new(workspace).is_dir() {
-				self.error.set(Some(format!(
-					"セッションのワークスペースが見つかりません: {}",
-					display_path(workspace)
+				self.error.set(Some(t!(
+					"session.workspace_missing",
+					path = display_path(workspace)
 				)));
 				return;
 			}

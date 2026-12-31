@@ -42,9 +42,10 @@ cargo run          # Win32 バックエンドで直接起動
 
 コードまたは UI を変更したら `nsh check` と `nsh test` を実行します。特定のテストは `nsh test --filter <名前>` で実行できます。
 
-## コミット（毎ターン必須）
+## コミット
 
-- 1 ターンの関連変更を Conventional Commits 形式でコミットする。ユーザーがコミットしないよう明示した場合と、コミットすべき変更がない場合を除く
+- コミット前に`git branch --show-current`を実行し、もしdevelopに居るならば、`feat/*`を作成する
+- ユーザーがコミットしないよう明示した場合と、コミットすべき変更がない場合を除き、機能追加毎にConventional Commits 形式に従いコミットをする
 - コミットに付随して `CHANGELOG.md` のリスト先頭に変更内容を加筆する
 - コミット前に `.agents/skills/git-commit/SKILL.md` を読み、手順・type / scope の選び方・禁止事項に従う
 - `git push`・履歴の書き換え・`--amend` はユーザーの明示的な指示がない限り行わない

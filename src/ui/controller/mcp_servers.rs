@@ -97,8 +97,7 @@ impl Controller {
 	pub(in crate::ui) fn add_mcp_server(&self) {
 		let name = self.new_mcp_name.get_untracked().trim().to_string();
 		if name.is_empty() {
-			self.error
-				.set(Some("MCP サーバー名を入力してください。".into()));
+			self.error.set(Some(t!("mcp.name_required")));
 			return;
 		}
 		if self
@@ -107,9 +106,7 @@ impl Controller {
 			.iter()
 			.any(|server| server.name.eq_ignore_ascii_case(&name))
 		{
-			self.error.set(Some(format!(
-				"同じ名前の MCP サーバーが既にあります: {name}"
-			)));
+			self.error.set(Some(t!("mcp.duplicate_name", name = name)));
 			return;
 		}
 		let transport = match build_mcp_transport(
@@ -211,8 +208,7 @@ impl Controller {
 		};
 		let name = self.edit_mcp_name.get_untracked().trim().to_string();
 		if name.is_empty() {
-			self.edit_mcp_error
-				.set(Some("MCP サーバー名を入力してください。".into()));
+			self.edit_mcp_error.set(Some(t!("mcp.name_required")));
 			return;
 		}
 		let duplicate = self
@@ -221,9 +217,8 @@ impl Controller {
 			.iter()
 			.any(|server| server.name != target && server.name.eq_ignore_ascii_case(&name));
 		if duplicate {
-			self.edit_mcp_error.set(Some(format!(
-				"同じ名前の MCP サーバーが既にあります: {name}"
-			)));
+			self.edit_mcp_error
+				.set(Some(t!("mcp.duplicate_name", name = name)));
 			return;
 		}
 		let transport = match build_mcp_transport(

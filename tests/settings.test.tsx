@@ -634,3 +634,62 @@ test("sets custom UI and code fonts in the interface settings tab", async () => 
     await removeWorkspace(dir);
   }
 });
+
+test("selects the interface language", async () => {
+  // The system asks for English: the app follows it until a language is chosen.
+  const app = await open("..", { ...WINDOW, locale: "en-US" });
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-interface");
+  await app.waitFor("id:language-trigger");
+  // The trigger shows the language currently in use (English, from the OS).
+  expect(app.texts()).toContain("Display language");
+  expect(app.texts().filter((text) => text === "English").length).toBe(1);
+
+  // The dropdown puts the "follow system" entry first, then every language.
+  await app.press("id:language-trigger");
+  await app.waitFor("role:option[English]");
+  expect(app.texts()).toContain("Follow OS settings (default)");
+  const followSystem = app.layout("role:option[Follow OS settings (default)]");
+  const japaneseItem = app.layout("role:option[日本語]");
+  const englishItem = app.layout("role:option[English]");
+  expect(
+    followSystem !== null && japaneseItem !== null && englishItem !== null,
+  ).toBe(true);
+  if (followSystem && japaneseItem && englishItem) {
+    expect(japaneseItem.y).toBeGreaterThan(followSystem.y);
+    expect(englishItem.y).toBeGreaterThan(japaneseItem.y);
+  }
+
+  // The search field filters the list.
+  await app.type("id:language-search", "日");
+  await app.waitUntil(() => app.shows("role:option[日本語]"));
+  expect(app.shows("role:option[English]")).toBe(false);
+
+  // Picking Japanese switches the selector to it and the labels to Japanese.
+  await app.press("role:option[日本語]");
+  await app.waitUntil(() => app.texts().includes("表示言語"));
+  expect(app.texts().filter((text) => text === "日本語").length).toBe(1);
+
+  // The setting survives closing and reopening the settings page.
+  await app.press("id:close-settings-dialog");
+  await app.waitUntil(() => !app.shows("id:settings-dialog"));
+  await app.press("id:open-settings-dialog");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:settings-tab-interface");
+  await app.waitFor("id:language-trigger");
+  expect(app.texts().filter((text) => text === "日本語").length).toBe(1);
+
+  // Picking English switches the labels back to English.
+  await app.press("id:language-trigger");
+  await app.waitFor("role:option[English]");
+  await app.press("role:option[English]");
+  await app.waitUntil(() => app.texts().includes("Display language"));
+
+  // Following the system again returns to the test's locale (en-US).
+  await app.press("id:language-trigger");
+  await app.waitFor("role:option[Follow OS settings (default)]");
+  await app.press("role:option[Follow OS settings (default)]");
+  await app.waitUntil(() => app.texts().includes("Display language"));
+  expect(app.texts().filter((text) => text === "English").length).toBe(1);
+});

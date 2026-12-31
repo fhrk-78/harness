@@ -6,14 +6,15 @@ use nsh_base::{
 	accordion_trigger, button, input, theme,
 };
 use nsh_core::prelude::*;
-use nsh_icon_tabler::{Icon, Tabler, icon, labeled_icon};
+use nsh_icon_tabler::{Icon, Tabler, icon};
 
 use crate::agent::{ProviderMessage, ToolCall};
 use crate::core::settings::SendKey;
 
 use super::controller::{Controller, matching_slash_commands};
 use super::widgets::{
-	code_view_font_size, code_view_line_height, icon_label, text_scale, tool_icon, truncate,
+	code_view_font_size, code_view_line_height, icon_label, labeled_icon_reactive, text_scale,
+	tool_icon, truncate,
 };
 mod composer;
 mod export;
@@ -117,9 +118,11 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 				.py_3()
 				.border_b_1()
 				.border_color(move || theme().border)
-				.child(icon_label(Tabler::MessageDots, "チャット", move || {
-					theme().foreground
-				}))
+				.child(icon_label(
+					Tabler::MessageDots,
+					move || t!("chat.title"),
+					move || theme().foreground,
+				))
 				.child(
 					view()
 						.flex_row()
@@ -130,9 +133,11 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 							move || match ctrl.agent_status() {
 								Some(status) => view()
 									.test_id("chat-status")
-									.child(icon_label(Tabler::Loader2, status.label(), move || {
-										theme().muted_foreground
-									}))
+									.child(icon_label(
+										Tabler::Loader2,
+										t!(status.label_key()),
+										move || theme().muted_foreground,
+									))
 									.into_element(),
 								None => view().into_element(),
 							}
@@ -158,7 +163,10 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 										.gap_2()
 										.text_color(move || theme().foreground)
 										.child(icon(Tabler::MessagePlus).size(px(14.0)))
-										.child(text("新しい会話").text_size(px(12.0))),
+										.child(
+											text(move || t!("chat.new_conversation"))
+												.text_size(px(12.0)),
+										),
 								),
 						),
 				),
@@ -176,7 +184,7 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 						let column = view().selectable(true).flex_col().gap_3().p_4().w_full();
 						if messages.is_empty() {
 							return column.child(
-								text("メッセージを入力して、エージェントに依頼してください。")
+								text(move || t!("chat.empty"))
 									.text_color(move || theme().muted_foreground),
 							);
 						}
@@ -296,7 +304,7 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 										.flex_1()
 										.multiline(true)
 										.value(move || ctrl.input_text.get())
-										.placeholder("エージェントに依頼する…")
+										.placeholder(move || t!("chat.input_placeholder"))
 										.submit_behavior({
 											let ctrl = ctrl.clone();
 											move || match ctrl.effective_send_key() {
@@ -343,7 +351,7 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 														})
 														.child(icon_label(
 															Tabler::List,
-															"キュー",
+															move || t!("chat.queue"),
 															move || theme().foreground,
 														)),
 												)
@@ -360,7 +368,7 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 														})
 														.child(icon_label(
 															Tabler::Bolt,
-															"即時送信",
+															move || t!("chat.send_now"),
 															move || theme().primary_foreground,
 														)),
 												)
@@ -379,7 +387,7 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 														})
 														.child(icon_label(
 															Tabler::PlayerStop,
-															"停止",
+															move || t!("chat.stop"),
 															move || theme().foreground,
 														)),
 												)
@@ -401,7 +409,7 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 														})
 														.child(icon_label(
 															Tabler::Send,
-															"送信",
+															move || t!("chat.send"),
 															move || theme().primary_foreground,
 														)),
 												)
@@ -429,8 +437,9 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 																})
 																.child(icon_label(
 																	Tabler::ListDetails,
-																	&format!(
-																		"キュー再開 ({count})"
+																	t!(
+																		"chat.resume_queue",
+																		count = count
 																	),
 																	move || theme().foreground,
 																))
@@ -467,10 +476,10 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 }
 
 /// A small icon button that copies one chat message to the clipboard.
-fn copy_message_button(
+fn copy_message_button<L: IntoReactive<SharedString> + 'static>(
 	ctrl: &Controller,
 	index: usize,
-	accessibility_label: &'static str,
+	accessibility_label: L,
 ) -> impl IntoElement {
 	let press_ctrl = ctrl.clone();
 	button()
@@ -483,7 +492,7 @@ fn copy_message_button(
 		.bg(move || theme().card)
 		.on_press(move || press_ctrl.copy_message(index))
 		.child(
-			labeled_icon(Tabler::Copy, accessibility_label)
+			labeled_icon_reactive(Tabler::Copy, accessibility_label)
 				.size(px(14.0))
 				.text_color(move || theme().muted_foreground),
 		)
@@ -542,7 +551,7 @@ fn tool_result_ok(content: &str) -> bool {
 }
 
 fn render_assistant_response(ctrl: &Controller, index: usize, content: String) -> AnyElement {
-	let copy = copy_message_button(ctrl, index, "AI のメッセージをコピー");
+	let copy = copy_message_button(ctrl, index, || t!("chat.copy_ai_message"));
 	apply_code_font_parts(ctrl);
 	view()
 		.w_full()
@@ -663,8 +672,11 @@ fn render_tool_group(ctrl: &Controller, index: usize, entries: Vec<ToolEntry>) -
 		for entry in page {
 			match entry {
 				ToolEntry::Call(call) => {
-					let summary =
-						format!("ツール: {} {}", call.name, truncate(&call.arguments, 300));
+					let summary = t!(
+						"chat.tool_call_summary",
+						name = call.name,
+						args = truncate(&call.arguments, 300)
+					);
 					let glyph = tool_icon(&call.name);
 					panel = panel.child(
 						view()
@@ -688,9 +700,9 @@ fn render_tool_group(ctrl: &Controller, index: usize, entries: Vec<ToolEntry>) -
 						Tabler::CircleX
 					};
 					let label = if ok {
-						"ツール結果（成功）"
+						t!("chat.tool_result_ok")
 					} else {
-						"ツール結果（失敗）"
+						t!("chat.tool_result_error")
 					};
 					panel = panel.child(
 						view()
@@ -712,7 +724,7 @@ fn render_tool_group(ctrl: &Controller, index: usize, entries: Vec<ToolEntry>) -
 											.text_color(move || theme().muted_foreground),
 									)
 									.child(
-										text(label.to_string())
+										text(label)
 											.text_size(px(12.0))
 											.text_color(move || theme().muted_foreground),
 									),
@@ -743,7 +755,7 @@ fn render_tool_group(ctrl: &Controller, index: usize, entries: Vec<ToolEntry>) -
 				.on_press(move || more_ctrl.show_more_tool_group(&more_key))
 				.child(icon_label(
 					Tabler::ChevronDown,
-					"もっと表示",
+					move || t!("chat.show_more"),
 					move || theme().foreground,
 				)),
 		);
@@ -758,11 +770,11 @@ fn render_tool_group(ctrl: &Controller, index: usize, entries: Vec<ToolEntry>) -
 					&key,
 					&format!("toggle-tool-calls-{index}"),
 					first_glyph,
-					format!("ツール呼び出し・結果（{total} 件）"),
+					t!("chat.tool_group_title", count = total),
 				)))
 				.child(
 					accordion_panel()
-						.accessibility_label("ツール呼び出し・結果")
+						.accessibility_label(t!("chat.tool_group_a11y"))
 						.child(panel),
 				),
 		)
@@ -778,7 +790,7 @@ fn render_message(ctrl: &Controller, index: usize, message: ProviderMessage) -> 
 			content,
 			attachments,
 		} => {
-			let copy = copy_message_button(ctrl, index, "ユーザーメッセージをコピー");
+			let copy = copy_message_button(ctrl, index, || t!("chat.copy_user_message"));
 			let mut bubble = view()
 				.test_id(&format!("chat-message-{index}"))
 				.max_w(px(560.0))
@@ -836,7 +848,7 @@ fn render_message(ctrl: &Controller, index: usize, message: ProviderMessage) -> 
 					.w_full()
 					.child(icon_label(
 						Tabler::Loader2,
-						"応答を待っています…",
+						move || t!("chat.waiting_response"),
 						move || theme().muted_foreground,
 					))
 					.into_element();
@@ -855,9 +867,11 @@ fn render_message(ctrl: &Controller, index: usize, message: ProviderMessage) -> 
 				.border_color(move || theme().border)
 				.bg(move || theme().muted)
 				.p_3()
-				.child(icon_label(Tabler::Fold, "会話の要約", move || {
-					theme().muted_foreground
-				}))
+				.child(icon_label(
+					Tabler::Fold,
+					move || t!("chat.summary"),
+					move || theme().muted_foreground,
+				))
 				.child(
 					view().w_full().child(
 						text_view()

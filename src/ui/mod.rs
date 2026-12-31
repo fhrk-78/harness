@@ -73,7 +73,7 @@ fn copy_notice(ctrl: &Controller) -> impl IntoElement + use<> {
 						.shadow_lg()
 						.child(icon_label(
 							Tabler::Check,
-							&ctrl.copy_notice.get_untracked().unwrap_or_default(),
+							ctrl.copy_notice.get_untracked().unwrap_or_default(),
 							move || theme().foreground,
 						)),
 				)

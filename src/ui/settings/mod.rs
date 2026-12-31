@@ -27,8 +27,8 @@ fn tab_item(
 	settings_tab: SettingsTab,
 	test_id: &str,
 	glyph: Icon,
-	title: &str,
-) -> impl IntoElement + use<> {
+	title: impl IntoReactive<SharedString> + 'static,
+) -> impl IntoElement {
 	let select_ctrl = ctrl.clone();
 	let press_ctrl = ctrl.clone();
 	let color_ctrl = ctrl.clone();
@@ -57,7 +57,7 @@ fn tab_item(
 fn settings_tabs(ctrl: &Controller) -> impl IntoElement + use<> {
 	let ctrl = ctrl.clone();
 	tabs()
-		.accessibility_label("設定")
+		.accessibility_label(t!("settings.title"))
 		.orientation(Axis::Vertical)
 		.flex_col()
 		.gap_1()
@@ -76,21 +76,21 @@ fn settings_tabs(ctrl: &Controller) -> impl IntoElement + use<> {
 			SettingsTab::General,
 			"settings-tab-general",
 			Tabler::Adjustments,
-			"全般",
+			t!("settings.tab_general"),
 		))
 		.child(tab_item(
 			&ctrl,
 			SettingsTab::Interface,
 			"settings-tab-interface",
 			Tabler::Palette,
-			"インターフェイス",
+			t!("settings.tab_interface"),
 		))
 		.child(tab_item(
 			&ctrl,
 			SettingsTab::Providers,
 			"settings-tab-providers",
 			Tabler::Plug,
-			"プロバイダー",
+			t!("settings.tab_providers"),
 		))
 		.child(tab_item(
 			&ctrl,
@@ -104,21 +104,21 @@ fn settings_tabs(ctrl: &Controller) -> impl IntoElement + use<> {
 			SettingsTab::SystemPrompt,
 			"settings-tab-system-prompt",
 			Tabler::Message2,
-			"システムプロンプト",
+			t!("settings.tab_system_prompt"),
 		))
 		.child(tab_item(
 			&ctrl,
 			SettingsTab::Skills,
 			"settings-tab-skills",
 			Tabler::Book,
-			"スキル",
+			t!("settings.tab_skills"),
 		))
 		.child(tab_item(
 			&ctrl,
 			SettingsTab::About,
 			"settings-tab-about",
 			Tabler::InfoCircle,
-			"情報",
+			t!("settings.tab_about"),
 		))
 }
 
@@ -146,9 +146,11 @@ pub(super) fn settings_page(ctrl: &Controller) -> impl IntoElement + use<> {
 				.py_3()
 				.border_b_1()
 				.border_color(move || theme().border)
-				.child(icon_label(Tabler::Settings, "設定", move || {
-					theme().foreground
-				}))
+				.child(icon_label(
+					Tabler::Settings,
+					move || t!("settings.title"),
+					move || theme().foreground,
+				))
 				.child(
 					button()
 						.test_id("close-settings-dialog")
@@ -159,9 +161,11 @@ pub(super) fn settings_page(ctrl: &Controller) -> impl IntoElement + use<> {
 						.border_color(move || theme().border)
 						.bg(move || theme().card)
 						.on_press(move || close_ctrl.close_settings())
-						.child(icon_label(Tabler::ArrowLeft, "戻る", move || {
-							theme().foreground
-						})),
+						.child(icon_label(
+							Tabler::ArrowLeft,
+							move || t!("settings.back"),
+							move || theme().foreground,
+						)),
 				),
 		)
 		// Body: vertical tab list on the left, centered scrollable content on
@@ -182,7 +186,9 @@ pub(super) fn settings_page(ctrl: &Controller) -> impl IntoElement + use<> {
 						.border_r_1()
 						.border_color(move || theme().border)
 						.bg(move || theme().card)
-						.child(label(Tabler::ListDetails, "カテゴリ"))
+						.child(label(Tabler::ListDetails, move || {
+							t!("settings.categories")
+						}))
 						.child(settings_tabs(&ctrl)),
 				)
 				.child(
@@ -310,7 +316,11 @@ pub(in crate::ui) fn segment_toggle_button<T: Fn() + 'static>(
 	on_press: T,
 ) -> impl IntoElement + use<T> {
 	let glyph = if enabled { Tabler::Check } else { Tabler::X };
-	let label = if enabled { "オン" } else { "オフ" };
+	let label = if enabled {
+		t!("common.on")
+	} else {
+		t!("common.off")
+	};
 	button()
 		.test_id(test_id)
 		.px_2()

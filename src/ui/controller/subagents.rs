@@ -1,4 +1,4 @@
-﻿//! Sub-agent events, status refresh and the `subagent` tool call handling.
+//! Sub-agent events, status refresh and the `subagent` tool call handling.
 
 use super::*;
 
@@ -184,8 +184,7 @@ impl Controller {
 	/// threads, mutating ones as proposals awaiting approval.
 	pub(super) async fn handle_tool_calls(&self, calls: Vec<ToolCall>) {
 		let Some(root) = self.workspace.get_untracked() else {
-			self.error
-				.set(Some("ワークスペースが開かれていません。".into()));
+			self.error.set(Some(t!("chat.workspace_required")));
 			self.busy.set(false);
 			return;
 		};
