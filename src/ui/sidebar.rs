@@ -101,14 +101,6 @@ pub(super) fn sidebar(ctrl: &Controller) -> impl IntoElement {
 					.gap_3()
 					.p_3()
 					.text_color(move || theme().sidebar_foreground)
-					// Header
-					.child(
-						view().flex_col().gap_1().child(
-							text("fhrk-78/harness")
-								.text_size(px(20.0))
-								.font_weight(FontWeight::SEMIBOLD),
-						),
-					)
 					// Workspace
 					.child(
 						view()
