@@ -13,6 +13,7 @@ cargo run          # Win32 バックエンドで直接起動
 - UI を変更したら `nsh check` と `nsh test` の両方を通す
 - ビルドが重い場合、`nsh check` 初回は数分かかることがある
 - `nsh test --filter <名前>` で特定のテストだけ実行できる
+- リリース用ヘルパー `scripts/release.mjs`（`node scripts/release.mjs check <tag>` / `body <tag>`）の単体テストは `node --test scripts/release.test.mjs`（Node 18+ の `node:test`。bun なら `bun test scripts/release.test.mjs`）で実行できる
 
 ## 単体テスト（`cargo test`）
 

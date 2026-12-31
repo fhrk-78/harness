@@ -129,6 +129,7 @@ genai ベースのプロバイダー管理・モデル切替・独自プロバ�
 `v26.2.0` のような **semver の `v*` タグ**（`v<major>.<minor>.<patch>`、任意で `-<prerelease>` を付けた `v26.3.0-beta.1` など）を push すると、`.github/workflows/release.yml` が windows-latest と ubuntu-latest でパッケージをビルドし、GitHub Release を作成して以下の 5 ファイルを添付する。`-` を含むタグは prerelease として作成される。
 
 最初にタグのバージョン（先頭の `v` を除いた文字列）が `Cargo.toml` と `nsh.json` の `version` に一致するか検証する（例: `v26.2.0` は `26.2.0` が必須）。一致しない場合はビルドせず失敗する。
+最初にタグのバージョン（先頭の `v` を除いた文字列）が `Cargo.toml` と `nsh.json` の `version` に一致するか検証する（例: `v26.2.0` は `26.2.0` が必須）。一致しない場合はビルドせず失敗する。この検証と Release 本文の生成は `scripts/release.mjs` が行う（`node scripts/release.mjs check <tag>` / `node scripts/release.mjs body <tag>`）。Release 本文は `CHANGELOG.md` の該当バージョンの見出し（`# v<version>` または `# <version>`、旧 `26.beta-2` 形式は `# 26.beta-2`）から次の `# ` 見出しまでの内容を取得し、`softprops/action-gh-release` に `body_path: release-notes.md` として渡す（`generate_release_notes: true` は使わない）。`CHANGELOG.md` に該当する見出しが無ければ Release へのリンクにフォールバックする
 
 - Windows GUI: `fhrk78-harness-setup.exe`
 - Windows TUI: `fhrk78-harness-tui-windows.zip`

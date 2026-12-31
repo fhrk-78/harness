@@ -16,26 +16,7 @@ jobs:
 
       - name: Verify tag matches Cargo.toml and nsh.json
         shell: bash
-        run: |
-          tag="${GITHUB_REF_NAME}"
-          # v<major>.<minor>.<patch>, optionally -<prerelease> (e.g. v26.2.0, v26.3.0-beta.1).
-          if ! [[ "$tag" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::Invalid release tag: $tag (expected v<major>.<minor>.<patch>[-<prerelease>])"
-            exit 1
-          fi
-          expected="${tag#v}"
-          cargo_version=$(awk '
-            { sub(/\r$/, "") }
-            /^\[/ { section = $0 }
-            section == "[package]" && /^version *=/ {
-              sub(/^version *= *"/, ""); sub(/".*$/, ""); print; exit
-            }
-          ' Cargo.toml)
-          nsh_version=$(python3 -c 'import json; print(json.load(open("nsh.json"))["version"])')
-          if [ "$cargo_version" != "$expected" ] || [ "$nsh_version" != "$expected" ]; then
-            echo "::error::$tag expects version $expected, but Cargo.toml has $cargo_version and nsh.json has $nsh_version"
-            exit 1
-          fi
+        run: node scripts/release.mjs check "$GITHUB_REF_NAME"
 
   build-windows:
     needs: check-version
@@ -202,6 +183,12 @@ jobs:
       - build-linux
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
+
+      - name: Generate release notes from CHANGELOG.md
+        shell: bash
+        run: node scripts/release.mjs body "$GITHUB_REF_NAME" > release-notes.md
+
       - name: Download Windows GUI
         uses: actions/download-artifact@v8
         with:
@@ -238,7 +225,7 @@ jobs:
           name: ${{ github.ref_name }}
           tag_name: ${{ github.ref_name }}
           prerelease: ${{ contains(github.ref_name, '-') }}
-          generate_release_notes: true
+          body_path: release-notes.md
           fail_on_unmatched_files: true
           files: |
             release-assets/fhrk78-harness-setup.exe
