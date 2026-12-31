@@ -1,0 +1,17 @@
+# 日本語の翻訳（人間が翻訳）。
+#
+# ここに無いキーは英語（locales/en.yml）へフォールバックする。UI の文字列を
+# `t!` / `t` に移行するときにキーを追加する。
+settings:
+  interface:
+    language: 表示言語
+    language_description: アプリの表示に使う言語を選択します。人間が翻訳した言語と機械翻訳の言語を分けて表示します。未翻訳の項目は元の言語のまま表示されます。
+  language:
+    group_human: 人間が翻訳
+    group_machine: 機械翻訳
+    follow_system: OS の設定に従う（既定）
+    search: 言語を検索
+    empty: 一致する言語がありません
+    quality_human: 人間が翻訳
+    quality_machine: 機械翻訳
+    selected: "%{language}（%{quality}）"

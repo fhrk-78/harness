@@ -1,4 +1,4 @@
-﻿//! Small helpers shared by the views: icons, captions, status labels.
+//! Small helpers shared by the views: icons, captions, status labels.
 
 use nsh_base::{dialog, theme};
 use nsh_core::prelude::*;
@@ -182,6 +182,23 @@ pub(super) fn label(glyph: Icon, text_value: &str) -> impl IntoElement {
 		.child(icon(glyph).size(px(14.0)))
 		.child(
 			text(text_value.to_string())
+				.text_size(px(12.0))
+				.font_weight(FontWeight::SEMIBOLD),
+		)
+}
+
+/// [`label`] whose caption is a catalog key (`locales/`): the caption
+/// follows the language the app shows, so it re-renders when the language
+/// changes.
+pub(super) fn label_key(glyph: Icon, key: &'static str) -> impl IntoElement {
+	view()
+		.flex_row()
+		.items_center()
+		.gap_2()
+		.text_color(move || theme().muted_foreground)
+		.child(icon(glyph).size(px(14.0)))
+		.child(
+			text(move || t!(key))
 				.text_size(px(12.0))
 				.font_weight(FontWeight::SEMIBOLD),
 		)

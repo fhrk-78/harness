@@ -41,6 +41,7 @@ fn round_trips_helper_models_and_falls_back_on_invalid_files() {
 		ui_font_size: Some(15.0),
 		code_font_family: Some(" 'JetBrains Mono', monospace ".into()),
 		code_font_size: Some(12.5),
+		language: Some(" ja ".into()),
 		provider_api_keys: api_keys,
 		provider_enabled,
 		disabled_skills: vec![
@@ -146,6 +147,7 @@ fn round_trips_helper_models_and_falls_back_on_invalid_files() {
 			ui_font_size: Some(15.0),
 			code_font_family: Some("'JetBrains Mono', monospace".into()),
 			code_font_size: Some(12.5),
+			language: Some("ja".into()),
 			provider_api_keys: expected_api_keys,
 			provider_enabled: expected_provider_enabled,
 			disabled_skills: vec!["alpha".into(), "hide-skill".into()],
@@ -214,6 +216,7 @@ fn round_trips_helper_models_and_falls_back_on_invalid_files() {
 	assert_eq!(loaded.ui_font_size, None);
 	assert_eq!(loaded.code_font_family, None);
 	assert_eq!(loaded.code_font_size, None);
+	assert_eq!(loaded.language, None);
 	assert!(loaded.provider_api_keys.is_empty());
 	assert!(loaded.provider_enabled.is_empty());
 	assert!(loaded.disabled_skills.is_empty());
@@ -307,6 +310,21 @@ fn normalizes_font_settings() {
 	);
 	assert_eq!(normalize_font_size(Some(f32::NAN)), None);
 	assert_eq!(normalize_font_size(Some(f32::INFINITY)), None);
+	let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn normalizes_language_setting() {
+	assert_eq!(normalize_language(None), None);
+	assert_eq!(normalize_language(Some("   ")), None);
+	assert_eq!(normalize_language(Some(" ja ")), Some("ja".into()));
+	let dir = temp_dir("language");
+	std::fs::create_dir_all(&dir).unwrap();
+	std::fs::write(path(&dir), r#"{"language":"  ja-JP  "}"#).unwrap();
+	assert_eq!(load(&dir).language.as_deref(), Some("ja-JP"));
+	// Older files without `language` follow the user's languages.
+	std::fs::write(path(&dir), r#"{"title_model":null}"#).unwrap();
+	assert_eq!(load(&dir).language, None);
 	let _ = std::fs::remove_dir_all(&dir);
 }
 

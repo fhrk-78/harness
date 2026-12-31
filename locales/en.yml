@@ -1,0 +1,19 @@
+# Translations for English (a human translation).
+#
+# Keys missing from another language fall back to English, so this file is
+# also the fallback for every language. Add keys here first; the UI reads
+# them with `t!` (Rust) / `t` (TSX). Strings not yet migrated are still
+# written in Japanese in the source.
+settings:
+  interface:
+    language: Language
+    language_description: Language used for the app's text. Human translations and machine translations are listed in separate sections. Text with no translation yet shows the source text.
+  language:
+    group_human: Human translation
+    group_machine: Machine translation
+    follow_system: Follow system (default)
+    search: Search languages
+    empty: No matching languages
+    quality_human: human translation
+    quality_machine: machine translation
+    selected: "%{language} (%{quality})"

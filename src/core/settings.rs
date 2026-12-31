@@ -241,6 +241,10 @@ pub struct AppSettings {
 	/// Custom text size in points for Markdown code and diff views. `None`
 	/// keeps [`CODE_DEFAULT_FONT_SIZE_PT`].
 	pub code_font_size: Option<f32>,
+	/// The language the app shows its text in (a BCP 47 tag such as `ja` or
+	/// `en`). `None` follows the user's preferred languages matched against
+	/// the available languages, falling back to English.
+	pub language: Option<String>,
 	/// API key overrides per provider key (genai `AdapterKind` lowercase).
 	/// Missing or empty falls back to the adapter's environment variable.
 	pub provider_api_keys: BTreeMap<String, String>,
@@ -274,6 +278,7 @@ impl Default for AppSettings {
 			ui_font_size: None,
 			code_font_family: None,
 			code_font_size: None,
+			language: None,
 			provider_api_keys: BTreeMap::new(),
 			provider_enabled: BTreeMap::new(),
 			disabled_skills: Vec::new(),
@@ -304,6 +309,11 @@ fn normalize_font_family(family: Option<&str>) -> Option<String> {
 
 fn normalize_font_size(size: Option<f32>) -> Option<f32> {
 	size.filter(|size| size.is_finite() && (MIN_FONT_SIZE_PT..=MAX_FONT_SIZE_PT).contains(size))
+}
+
+fn normalize_language(language: Option<&str>) -> Option<String> {
+	let language = language?.trim();
+	(!language.is_empty()).then(|| language.to_string())
 }
 
 fn normalize_api_keys(keys: &BTreeMap<String, String>) -> BTreeMap<String, String> {
@@ -440,6 +450,7 @@ pub fn load(data_dir: &Path) -> AppSettings {
 	settings.ui_font_size = normalize_font_size(settings.ui_font_size);
 	settings.code_font_family = normalize_font_family(settings.code_font_family.as_deref());
 	settings.code_font_size = normalize_font_size(settings.code_font_size);
+	settings.language = normalize_language(settings.language.as_deref());
 	settings.provider_api_keys = normalize_api_keys(&settings.provider_api_keys);
 	settings.provider_enabled = normalize_enabled(&settings.provider_enabled);
 	settings.disabled_skills = normalize_disabled_skills(&settings.disabled_skills);
@@ -464,6 +475,7 @@ pub fn save(data_dir: &Path, settings: &AppSettings) -> Result<(), String> {
 		ui_font_size: normalize_font_size(settings.ui_font_size),
 		code_font_family: normalize_font_family(settings.code_font_family.as_deref()),
 		code_font_size: normalize_font_size(settings.code_font_size),
+		language: normalize_language(settings.language.as_deref()),
 		provider_api_keys: normalize_api_keys(&settings.provider_api_keys),
 		provider_enabled: normalize_enabled(&settings.provider_enabled),
 		disabled_skills: normalize_disabled_skills(&settings.disabled_skills),
