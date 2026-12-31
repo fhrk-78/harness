@@ -13,12 +13,24 @@ AIに作らせてるAIハーネス
 | OS | 種類 | ファイル名 | 起動 |
 | --- | --- | --- | --- |
 | Windows | GUI | `fhrk78-harness-setup.exe` | インストーラーを実行 |
-| Windows | TUI | `fhrk78-harness-tui-windows.zip` | 展開して `fhrk78harness.exe` |
+| Windows | TUI | `fhrk78-harness-tui-windows.zip` | 展開して `f7h.exe` |
 | Linux | GUI | `fhrk78-harness-x86_64.AppImage` | `chmod +x` して実行 |
 | Linux | GUI | `fhrk78-harness.flatpak` | `flatpak install --user` して `flatpak run` |
-| Linux | TUI | `fhrk78-harness-tui-linux.tar.gz` | 展開して `fhrk78harness` |
+| Linux | TUI | `fhrk78-harness-tui-linux.tar.gz` | 展開して `f7h` |
 
 https://github.com/fhrk-78/harness/releases
+
+TUI（`f7h`）はインストールスクリプトでも入れられる（`%LOCALAPPDATA%\Programs\harness\bin` / `~/.local/bin` に配置して PATH に登録）。
+
+```powershell
+# Windows (PowerShell)
+irm https://github.com/fhrk-78/harness/releases/latest/download/install.ps1 | iex
+```
+
+```bash
+# Linux (TUI)
+curl -fsSL https://github.com/fhrk-78/harness/releases/latest/download/install.sh | sh
+```
 
 ```bash
 # Linux GUI (AppImage)
@@ -53,6 +65,7 @@ nsh package --target windows -o out/windows
 
 # TUI Windows
 nsh package --target tui -o out/tui-windows
+Rename-Item -Path "out/tui-windows/fhrk78-harness/fhrk78harness.exe" -NewName "f7h.exe"
 Compress-Archive -Path "out/tui-windows/fhrk78-harness" -DestinationPath "out/tui-windows/fhrk78-harness-tui-windows.zip"
 ```
 
@@ -70,5 +83,7 @@ nsh package --target linux --format flatpak -o out/linux-flatpak
 
 # TUI Linux (WindowsはWSLでやる)
 nsh package --target tui -o out/tui-linux
+mv out/tui-linux/fhrk78-harness/fhrk78harness out/tui-linux/fhrk78-harness/f7h
+tar -czf out/tui-linux/fhrk78-harness.tar.gz -C out/tui-linux fhrk78-harness
 mv out/tui-linux/fhrk78-harness.tar.gz out/tui-linux/fhrk78-harness-tui-linux.tar.gz
 ```
