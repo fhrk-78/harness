@@ -3,10 +3,10 @@
 use nsh_base::{button, input, theme};
 use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
-use nsh_icon_tabler::{Tabler, labeled_icon};
+use nsh_icon_tabler::Tabler;
 
 use super::controller::Controller;
-use super::widgets::{display_path, icon_label, label, modal_frame};
+use super::widgets::{display_path, icon_label, label, labeled_icon_reactive, modal_frame};
 use crate::core::session::SessionMeta;
 
 /// The left sidebar: workspace picker and status on a scrollable body, with
@@ -45,7 +45,7 @@ pub(super) fn sidebar(ctrl: &Controller) -> impl IntoElement {
 		.flex_1()
 		.min_w_0()
 		.value(move || ctrl.workspace_input.get())
-		.placeholder("フォルダのパス (Enter で適用)")
+		.placeholder(move || t!("sidebar.workspace_placeholder"))
 		.on_change({
 			let ctrl = ctrl.clone();
 			move |value: &str| ctrl.workspace_input.set(value.to_string())
@@ -64,7 +64,7 @@ pub(super) fn sidebar(ctrl: &Controller) -> impl IntoElement {
 		.bg(move || theme().card)
 		.on_press(pick_folder)
 		.child(
-			labeled_icon(Tabler::FolderSearch, "フォルダを選択")
+			labeled_icon_reactive(Tabler::FolderSearch, move || t!("sidebar.pick_folder"))
 				.size(px(16.0))
 				.text_color(move || theme().foreground),
 		);
@@ -114,7 +114,7 @@ pub(super) fn sidebar(ctrl: &Controller) -> impl IntoElement {
 						view()
 							.flex_col()
 							.gap_2()
-							.child(label(Tabler::FolderOpen, "ワークスペース"))
+							.child(label(Tabler::FolderOpen, move || t!("sidebar.workspace")))
 							.child(workspace_controls),
 					)
 					// Sessions
@@ -122,7 +122,7 @@ pub(super) fn sidebar(ctrl: &Controller) -> impl IntoElement {
 						view()
 							.flex_col()
 							.gap_2()
-							.child(label(Tabler::Messages, "セッション"))
+							.child(label(Tabler::Messages, move || t!("sidebar.sessions")))
 							.child(dynamic({
 								let ctrl = ctrl.clone();
 								move || {
@@ -131,7 +131,7 @@ pub(super) fn sidebar(ctrl: &Controller) -> impl IntoElement {
 									let mut column = view().flex_col().gap_1();
 									if sessions.is_empty() {
 										return column.child(
-											text("まだセッションがありません")
+											text(move || t!("sidebar.no_sessions"))
 												.text_size(px(12.0))
 												.text_color(move || theme().muted_foreground),
 										);
@@ -153,7 +153,7 @@ pub(super) fn sidebar(ctrl: &Controller) -> impl IntoElement {
 											.workspace
 											.as_deref()
 											.map(folder_name)
-											.unwrap_or_else(|| "フォルダ未選択".into());
+											.unwrap_or_else(|| t!("sidebar.no_folder"));
 										if let Some((_, _, items)) =
 											groups.iter_mut().find(|(key, _, _)| *key == group_key)
 										{
@@ -179,7 +179,7 @@ pub(super) fn sidebar(ctrl: &Controller) -> impl IntoElement {
 														"session-group-header-{group_index}"
 													))
 													.w_full()
-													.child(label(Tabler::Folder, &group_label)),
+													.child(label(Tabler::Folder, group_label)),
 											);
 										for (index, session) in items {
 											let selected =
@@ -255,9 +255,11 @@ pub(super) fn sidebar(ctrl: &Controller) -> impl IntoElement {
 																	.ask_delete_session(&delete_id)
 															})
 															.child(
-																labeled_icon(
+																labeled_icon_reactive(
 																	Tabler::Trash,
-																	"セッションを削除",
+																	move || {
+																		t!("sidebar.delete_session")
+																	},
 																)
 																.size(px(14.0))
 																.text_color(move || {
@@ -283,7 +285,7 @@ pub(super) fn sidebar(ctrl: &Controller) -> impl IntoElement {
 							let ctrl = ctrl.clone();
 							move || {
 								text(move || {
-									format!("エラー: {}", ctrl.error.get().unwrap_or_default())
+									t!("common.error", error = ctrl.error.get().unwrap_or_default())
 								})
 								.text_size(px(12.0))
 								.text_color(move || theme().destructive)
@@ -313,9 +315,11 @@ pub(super) fn sidebar(ctrl: &Controller) -> impl IntoElement {
 							let ctrl = ctrl.clone();
 							move || ctrl.open_settings()
 						})
-						.child(icon_label(Tabler::Settings, "設定", move || {
-							theme().foreground
-						})),
+						.child(icon_label(
+							Tabler::Settings,
+							move || t!("sidebar.settings"),
+							move || theme().foreground,
+						)),
 				),
 		)
 }
@@ -337,7 +341,7 @@ pub(super) fn confirm_delete_session_dialog(ctrl: &Controller) -> impl IntoEleme
 			let close_ctrl = ctrl.clone();
 			let cancel_ctrl = ctrl.clone();
 			let confirm_ctrl = ctrl.clone();
-			modal_frame("セッションを削除", {
+			modal_frame(t!("sidebar.delete_session"), {
 				view()
 					.test_id("confirm-delete-session-dialog")
 					.w(px(420.0))
@@ -356,7 +360,7 @@ pub(super) fn confirm_delete_session_dialog(ctrl: &Controller) -> impl IntoEleme
 							.justify_between()
 							.child(icon_label(
 								Tabler::AlertTriangle,
-								"セッションを削除",
+								move || t!("sidebar.delete_session"),
 								move || theme().foreground,
 							))
 							.child(
@@ -367,19 +371,21 @@ pub(super) fn confirm_delete_session_dialog(ctrl: &Controller) -> impl IntoEleme
 									.rounded_md()
 									.on_press(move || close_ctrl.cancel_delete_session())
 									.child(
-										labeled_icon(Tabler::X, "閉じる")
-											.size(px(16.0))
-											.text_color(move || theme().muted_foreground),
+										labeled_icon_reactive(Tabler::X, move || {
+											t!("common.close")
+										})
+										.size(px(16.0))
+										.text_color(move || theme().muted_foreground),
 									),
 							),
 					)
 					.child(
-						text(format!("「{title}」を削除しますか？"))
+						text(t!("sidebar.delete_confirm", title = title))
 							.text_size(px(14.0))
 							.font_weight(FontWeight::SEMIBOLD),
 					)
 					.child(
-						text("この操作は取り消せません。")
+						text(move || t!("sidebar.delete_irreversible"))
 							.text_size(px(12.0))
 							.text_color(move || theme().muted_foreground),
 					)
@@ -398,9 +404,11 @@ pub(super) fn confirm_delete_session_dialog(ctrl: &Controller) -> impl IntoEleme
 									.border_color(move || theme().border)
 									.bg(move || theme().card)
 									.on_press(move || cancel_ctrl.cancel_delete_session())
-									.child(icon_label(Tabler::X, "キャンセル", move || {
-										theme().foreground
-									})),
+									.child(icon_label(
+										Tabler::X,
+										move || t!("common.cancel"),
+										move || theme().foreground,
+									)),
 							)
 							.child(
 								button()
@@ -410,9 +418,11 @@ pub(super) fn confirm_delete_session_dialog(ctrl: &Controller) -> impl IntoEleme
 									.rounded_md()
 									.bg(move || theme().destructive)
 									.on_press(move || confirm_ctrl.confirm_delete_session())
-									.child(icon_label(Tabler::Trash, "削除する", move || {
-										AdaptiveColor::rgb(0xffffff, 0xffffff)
-									})),
+									.child(icon_label(
+										Tabler::Trash,
+										move || t!("sidebar.delete_confirm_button"),
+										move || AdaptiveColor::rgb(0xffffff, 0xffffff),
+									)),
 							),
 					)
 			})

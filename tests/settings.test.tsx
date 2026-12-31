@@ -635,62 +635,41 @@ test("sets custom UI and code fonts in the interface settings tab", async () => 
   }
 });
 
-test("selects the interface language with human and machine translations apart", async () => {
+test("selects the interface language", async () => {
   // The system asks for English: the app follows it until a language is chosen.
   const app = await open("..", { ...WINDOW, locale: "en-US" });
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
   await app.press("id:settings-tab-interface");
   await app.waitFor("id:language-trigger");
-  // The app follows the test's locale (en-US), so the migrated label shows
-  // in English and the trigger says English is a human translation.
-  expect(app.texts()).toContain("Language");
-  expect(app.texts()).toContain("English (human translation)");
+  // The trigger shows the language currently in use (English, from the OS).
+  expect(app.texts()).toContain("Display language");
+  expect(app.texts().filter((text) => text === "English").length).toBe(1);
 
-  // The dropdown puts the "follow system" entry first, then the human
-  // translations under their own section caption, then the machine ones.
+  // The dropdown puts the "follow system" entry first, then every language.
   await app.press("id:language-trigger");
-  await app.waitFor("id:language-select");
-  expect(app.texts()).toContain("Follow system (default)");
-  expect(app.texts()).toContain("Human translation");
-  expect(app.texts()).toContain("日本語");
-  expect(app.texts()).toContain("English");
-  const followSystem = app.layout("text:Follow system (default)");
-  const humanHeader = app.layout("text:Human translation");
-  const japaneseItem = app.layout("text:日本語");
-  const englishItem = app.layout("text:English");
+  await app.waitFor("role:option[English]");
+  expect(app.texts()).toContain("Follow OS settings (default)");
+  const followSystem = app.layout("role:option[Follow OS settings (default)]");
+  const japaneseItem = app.layout("role:option[日本語]");
+  const englishItem = app.layout("role:option[English]");
   expect(
-    followSystem !== null &&
-      humanHeader !== null &&
-      japaneseItem !== null &&
-      englishItem !== null,
+    followSystem !== null && japaneseItem !== null && englishItem !== null,
   ).toBe(true);
-  if (followSystem && humanHeader && japaneseItem && englishItem) {
-    expect(humanHeader.y).toBeGreaterThan(followSystem.y);
-    expect(japaneseItem.y).toBeGreaterThan(humanHeader.y);
+  if (followSystem && japaneseItem && englishItem) {
+    expect(japaneseItem.y).toBeGreaterThan(followSystem.y);
     expect(englishItem.y).toBeGreaterThan(japaneseItem.y);
   }
 
-  // The search field filters the list, and filtering by a machine
-  // translation shows it under its own section caption, below the human
-  // ones.
-  await app.type("id:language-search", "de");
-  await app.waitUntil(() => app.shows("text:Deutsch"));
-  const machineHeader = app.layout("text:Machine translation");
-  const germanItem = app.layout("text:Deutsch");
-  expect(machineHeader !== null && germanItem !== null).toBe(true);
-  if (machineHeader && germanItem) {
-    expect(germanItem.y).toBeGreaterThan(machineHeader.y);
-  }
-  expect(app.shows("text:Human translation")).toBe(false);
+  // The search field filters the list.
+  await app.type("id:language-search", "日");
+  await app.waitUntil(() => app.shows("role:option[日本語]"));
+  expect(app.shows("role:option[English]")).toBe(false);
 
-  // Picking a machine translation switches the selector to it. German has
-  // no translations yet, so the catalog falls back to English.
-  await app.press("text:Deutsch");
-  await app.waitUntil(() =>
-    app.texts().includes("Deutsch (machine translation)"),
-  );
-  expect(app.texts()).toContain("Language");
+  // Picking Japanese switches the selector to it and the labels to Japanese.
+  await app.press("role:option[日本語]");
+  await app.waitUntil(() => app.texts().includes("表示言語"));
+  expect(app.texts().filter((text) => text === "日本語").length).toBe(1);
 
   // The setting survives closing and reopening the settings page.
   await app.press("id:close-settings-dialog");
@@ -699,32 +678,18 @@ test("selects the interface language with human and machine translations apart",
   await app.waitFor("id:settings-dialog");
   await app.press("id:settings-tab-interface");
   await app.waitFor("id:language-trigger");
-  expect(app.texts()).toContain("Deutsch (machine translation)");
+  expect(app.texts().filter((text) => text === "日本語").length).toBe(1);
 
-  // Picking a human translation shows its own name and quality, and the
-  // migrated labels follow the shown language (Japanese).
+  // Picking English switches the labels back to English.
   await app.press("id:language-trigger");
-  await app.waitFor("id:language-select");
-  await app.waitFor("text:日本語");
-  await app.press("text:日本語");
-  await app.waitUntil(() => app.texts().includes("日本語（人間が翻訳）"));
-  expect(app.texts()).toContain("表示言語");
-  expect(app.texts().some((s) => s.includes("アプリの表示に使う言語を選択します。"))).toBe(true);
+  await app.waitFor("role:option[English]");
+  await app.press("role:option[English]");
+  await app.waitUntil(() => app.texts().includes("Display language"));
 
-  // The sections are captioned in the language now shown.
+  // Following the system again returns to the test's locale (en-US).
   await app.press("id:language-trigger");
-  await app.waitFor("id:language-select");
-  await app.type("id:language-search", "de");
-  await app.waitFor("text:Deutsch");
-  expect(app.texts()).toContain("機械翻訳");
-  expect(app.texts()).toContain("Deutsch");
-
-  // Following the system again returns to the test's locale (en-US, English).
-  await app.clear("id:language-search");
-  await app.waitFor("text:OS の設定に従う（既定）");
-  await app.press("text:OS の設定に従う（既定）");
-  await app.waitUntil(() =>
-    app.texts().includes("English (human translation)"),
-  );
-  expect(app.texts()).toContain("Language");
+  await app.waitFor("role:option[Follow OS settings (default)]");
+  await app.press("role:option[Follow OS settings (default)]");
+  await app.waitUntil(() => app.texts().includes("Display language"));
+  expect(app.texts().filter((text) => text === "English").length).toBe(1);
 });

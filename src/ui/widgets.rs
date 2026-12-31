@@ -1,6 +1,7 @@
 //! Small helpers shared by the views: icons, captions, status labels.
 
 use nsh_base::{dialog, theme};
+use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
 use nsh_icon_tabler::{Icon, Tabler, icon};
 
@@ -56,9 +57,33 @@ pub(super) fn truncate(text: &str, max_chars: usize) -> String {
 		text.to_string()
 	} else {
 		let mut out: String = text.chars().take(max_chars).collect();
-		out.push_str("\n…(省略)");
+		out.push('\n');
+		out.push_str(&translate_or_key("common.truncated"));
 		out
 	}
+}
+
+/// The catalog text of `key`, or the key itself when outside the engine
+/// (unit tests of pure helpers run without NSH's reactive runtime, where
+/// `t!` would panic).
+pub(super) fn translate_or_key(key: &str) -> String {
+	if nsh_core::element::try_global::<nsh_core::i18n::Translations>().is_none() {
+		return key.to_string();
+	}
+	nsh_core::i18n::translate(key, None, &[])
+}
+
+/// [`translate_or_key`] with `%{name}` arguments filled, used by the pure
+/// controller helpers that unit tests also call.
+pub(super) fn translate_or_key_args(key: &str, args: &[(&str, String)]) -> String {
+	if nsh_core::element::try_global::<nsh_core::i18n::Translations>().is_none() {
+		return key.to_string();
+	}
+	let args: Vec<(&str, &dyn std::fmt::Display)> = args
+		.iter()
+		.map(|(name, value)| (*name, value as &dyn std::fmt::Display))
+		.collect();
+	nsh_core::i18n::translate(key, None, &args)
 }
 
 pub(super) fn display_path(path: &str) -> String {
@@ -66,19 +91,21 @@ pub(super) fn display_path(path: &str) -> String {
 }
 
 /// An icon beside its label, both in `color`. Icons come from
-/// `nsh-icon-tabler` and are drawn in the current text color.
-pub(super) fn icon_label<T: IntoReactive<AdaptiveColor> + 'static>(
-	glyph: Icon,
-	label: &str,
-	color: T,
-) -> impl IntoElement + use<T> {
+/// `nsh-icon-tabler` and are drawn in the current text color. The label
+/// may be a `t!` key's text (`String`), a `&'static str`, or a closure
+/// (`move || t!("key")`) so a language switch re-renders it.
+pub(super) fn icon_label<T, L>(glyph: Icon, label: L, color: T) -> impl IntoElement + use<T, L>
+where
+	T: IntoReactive<AdaptiveColor> + 'static,
+	L: IntoReactive<SharedString> + 'static,
+{
 	view()
 		.flex_row()
 		.items_center()
 		.gap_2()
 		.text_color(color)
 		.child(icon(glyph).size(px(16.0)))
-		.child(text(label.to_string()))
+		.child(text(label))
 }
 
 /// The left sidebar width in points: 280 on desktop surfaces, and a share of
@@ -100,6 +127,20 @@ pub(super) fn review_pane_width(window_width: f32, terminal: bool) -> f32 {
 	} else {
 		420.0
 	}
+}
+
+/// [`nsh_icon_tabler::labeled_icon`] whose label is a closure
+/// (`move || t!("key")`) so a language switch re-renders it.
+pub(super) fn labeled_icon_reactive(
+	src: impl IntoReactive<ImageSrc>,
+	label: impl IntoReactive<SharedString>,
+) -> Svg {
+	svg(src)
+		.size(px(nsh_icon::DEFAULT_SIZE))
+		.flex_shrink_0()
+		.accessible(true)
+		.role(AccessibilityRole::Image)
+		.label(label)
 }
 
 /// A tool call's icon, by its name.
@@ -173,7 +214,13 @@ mod tests {
 	}
 }
 
-pub(super) fn label(glyph: Icon, text_value: &str) -> impl IntoElement {
+/// A section heading: an icon beside a caption. The caption may be a plain
+/// string or a closure (`move || t!("key")`) so a language switch
+/// re-renders it.
+pub(super) fn label<L: IntoReactive<SharedString>>(
+	glyph: Icon,
+	text_value: L,
+) -> impl IntoElement + use<L> {
 	view()
 		.flex_row()
 		.items_center()
@@ -181,7 +228,7 @@ pub(super) fn label(glyph: Icon, text_value: &str) -> impl IntoElement {
 		.text_color(move || theme().muted_foreground)
 		.child(icon(glyph).size(px(14.0)))
 		.child(
-			text(text_value.to_string())
+			text(text_value)
 				.text_size(px(12.0))
 				.font_weight(FontWeight::SEMIBOLD),
 		)
@@ -205,8 +252,10 @@ pub(super) fn label_key(glyph: Icon, key: &'static str) -> impl IntoElement {
 }
 
 /// A small caption above a dialog field.
-pub(super) fn field_caption(caption: &str) -> impl IntoElement {
-	text(caption.to_string())
+pub(super) fn field_caption<L: IntoReactive<SharedString>>(
+	caption: L,
+) -> impl IntoElement + use<L> {
+	text(caption)
 		.text_size(px(12.0))
 		.text_color(move || theme().muted_foreground)
 }
@@ -214,7 +263,10 @@ pub(super) fn field_caption(caption: &str) -> impl IntoElement {
 /// The shared modal frame: fades in, dims and blurs the app behind it, and
 /// centers `panel` in a window-sized box. The session delete confirmation
 /// dialog uses this frame.
-pub(super) fn modal_frame(label: &'static str, panel: impl IntoElement) -> impl IntoElement {
+pub(super) fn modal_frame(
+	label: impl IntoReactive<SharedString>,
+	panel: impl IntoElement,
+) -> impl IntoElement {
 	dialog().label(label).animation(ModalAnimation::Fade).child(
 		view()
 			.w(move || Length::from(window().width))

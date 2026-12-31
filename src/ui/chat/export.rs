@@ -2,10 +2,10 @@
 
 use nsh_base::{button, input, theme};
 use nsh_core::prelude::*;
-use nsh_icon_tabler::{Tabler, icon, labeled_icon};
+use nsh_icon_tabler::{Tabler, icon};
 
 use crate::ui::controller::Controller;
-use crate::ui::widgets::{field_caption, icon_label, modal_frame};
+use crate::ui::widgets::{field_caption, icon_label, labeled_icon_reactive, modal_frame};
 
 /// The chat header's export button: opens the Markdown export modal when the
 /// conversation has messages.
@@ -43,7 +43,7 @@ pub(in crate::ui) fn export_button(ctrl: &Controller) -> AnyElement {
 					}
 				})
 				.child(icon(Tabler::FileExport).size(px(14.0)))
-				.child(text("エクスポート").text_size(px(12.0))),
+				.child(text(move || t!("export.action")).text_size(px(12.0))),
 		)
 		.into_element()
 }
@@ -70,7 +70,7 @@ pub(in crate::ui) fn export_dialog_panel(ctrl: &Controller) -> AnyElement {
 	let path_change = ctrl.clone();
 	let submit_ctrl = ctrl.clone();
 	let error_ctrl = ctrl.clone();
-	modal_frame("会話をエクスポート", {
+	modal_frame(t!("export.title"), {
 		view()
 			.test_id("export-dialog")
 			.w(px(520.0))
@@ -89,7 +89,7 @@ pub(in crate::ui) fn export_dialog_panel(ctrl: &Controller) -> AnyElement {
 					.justify_between()
 					.child(icon_label(
 						Tabler::FileExport,
-						"会話をエクスポート",
+						move || t!("export.title"),
 						move || theme().foreground,
 					))
 					.child(
@@ -100,18 +100,18 @@ pub(in crate::ui) fn export_dialog_panel(ctrl: &Controller) -> AnyElement {
 							.rounded_md()
 							.on_press(move || close_ctrl.close_export_dialog())
 							.child(
-								labeled_icon(Tabler::X, "閉じる")
+								labeled_icon_reactive(Tabler::X, move || t!("common.close"))
 									.size(px(16.0))
 									.text_color(move || theme().muted_foreground),
 							),
 					),
 			)
 			.child(
-				text("会話を Markdown ファイルとして保存します。")
+				text(move || t!("export.description"))
 					.text_size(px(12.0))
 					.text_color(move || theme().muted_foreground),
 			)
-			.child(field_caption("保存先"))
+			.child(field_caption(move || t!("export.path")))
 			.child(
 				view()
 					.w_full()
@@ -123,7 +123,7 @@ pub(in crate::ui) fn export_dialog_panel(ctrl: &Controller) -> AnyElement {
 							.test_id("export-path-input")
 							.flex_1()
 							.min_w_0()
-							.placeholder("例: C:\\Users\\...\\conversation.md")
+							.placeholder(move || t!("export.path_placeholder"))
 							.value(move || path_value.export_path.get())
 							.on_change(move |value: &str| path_change.set_export_path(value))
 							.on_submit(move |_: &str| submit_ctrl.confirm_export()),
@@ -138,13 +138,15 @@ pub(in crate::ui) fn export_dialog_panel(ctrl: &Controller) -> AnyElement {
 							.border_color(move || theme().border)
 							.bg(move || theme().card)
 							.on_press(move || pick_ctrl.pick_export_path())
-							.child(icon_label(Tabler::FolderSearch, "参照", move || {
-								theme().foreground
-							})),
+							.child(icon_label(
+								Tabler::FolderSearch,
+								move || t!("export.browse"),
+								move || theme().foreground,
+							)),
 					),
 			)
 			.child(dynamic(move || match error_ctrl.export_error.get() {
-				Some(error) => text(format!("エラー: {error}"))
+				Some(error) => text(t!("common.error", error = error))
 					.test_id("export-error")
 					.text_size(px(12.0))
 					.text_color(move || theme().destructive)
@@ -166,9 +168,11 @@ pub(in crate::ui) fn export_dialog_panel(ctrl: &Controller) -> AnyElement {
 							.border_color(move || theme().border)
 							.bg(move || theme().card)
 							.on_press(move || cancel_ctrl.close_export_dialog())
-							.child(icon_label(Tabler::X, "キャンセル", move || {
-								theme().foreground
-							})),
+							.child(icon_label(
+								Tabler::X,
+								move || t!("common.cancel"),
+								move || theme().foreground,
+							)),
 					)
 					.child(
 						button()
@@ -180,7 +184,7 @@ pub(in crate::ui) fn export_dialog_panel(ctrl: &Controller) -> AnyElement {
 							.on_press(move || confirm_ctrl.confirm_export())
 							.child(icon_label(
 								Tabler::FileExport,
-								"エクスポート",
+								move || t!("export.action"),
 								move || theme().primary_foreground,
 							)),
 					),

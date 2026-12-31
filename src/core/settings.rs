@@ -47,12 +47,13 @@ impl ThemeMode {
 	/// Every choice, in selector order.
 	pub const ALL: &'static [ThemeMode] = &[ThemeMode::System, ThemeMode::Light, ThemeMode::Dark];
 
-	/// The label shown in the settings dropdown.
-	pub fn label(self) -> &'static str {
+	/// The catalog key (`locales/`) of the label shown in the settings
+	/// dropdown.
+	pub fn label_key(self) -> &'static str {
 		match self {
-			ThemeMode::System => "システム",
-			ThemeMode::Light => "ライト",
-			ThemeMode::Dark => "ダーク",
+			ThemeMode::System => "enum.theme_mode_system",
+			ThemeMode::Light => "enum.theme_mode_light",
+			ThemeMode::Dark => "enum.theme_mode_dark",
 		}
 	}
 
@@ -86,11 +87,12 @@ impl SendKey {
 	/// Every choice, in selector order.
 	pub const ALL: &'static [SendKey] = &[SendKey::Enter, SendKey::CtrlEnter];
 
-	/// The label shown in the settings dropdown.
-	pub fn label(self) -> &'static str {
+	/// The catalog key (`locales/`) of the label shown in the settings
+	/// dropdown.
+	pub fn label_key(self) -> &'static str {
 		match self {
-			SendKey::Enter => "Enterで送信（デフォルト）",
-			SendKey::CtrlEnter => "Enter+Ctrlで送信",
+			SendKey::Enter => "enum.send_key_enter",
+			SendKey::CtrlEnter => "enum.send_key_ctrl_enter",
 		}
 	}
 

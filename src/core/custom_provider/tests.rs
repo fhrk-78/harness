@@ -210,12 +210,12 @@ fn templates_match_the_supported_catalog() {
 	assert_eq!(
 		ProviderTemplateCategory::ALL
 			.iter()
-			.map(|category| (category.key(), category.label()))
+			.map(|category| (category.key(), category.label_key()))
 			.collect::<Vec<_>>(),
 		vec![
-			("cloud", "クラウド"),
-			("gateway", "ゲートウェイ"),
-			("local", "ローカル"),
+			("cloud", "enum.template_category_cloud"),
+			("gateway", "enum.template_category_gateway"),
+			("local", "enum.template_category_local"),
 		]
 	);
 	assert_eq!(TEMPLATES.len(), 12);

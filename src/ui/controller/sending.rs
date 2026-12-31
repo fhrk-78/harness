@@ -64,9 +64,7 @@ impl Controller {
 				.iter()
 				.any(|p| matches!(p.status, ProposalStatus::Pending | ProposalStatus::Running))
 		{
-			self.error.set(Some(
-				"ツールや確認の処理中は即時送信できません。キューに追加してください。".into(),
-			));
+			self.error.set(Some(t!("chat.send_now_unavailable")));
 			return;
 		}
 		self.immediate_send.set(true);
@@ -85,8 +83,7 @@ impl Controller {
 			self.open_default_workspace();
 		}
 		if self.workspace.get_untracked().is_none() {
-			self.error
-				.set(Some("先にワークスペースを開いてください。".into()));
+			self.error.set(Some(t!("chat.workspace_required")));
 			return;
 		}
 		self.input_text.set(String::new());
@@ -322,7 +319,7 @@ impl Controller {
 						_ = wait_until_cancelled(&cancel_watch) => return,
 						_ = tokio::time::sleep(Duration::from_secs(300)) => {
 							cancel_watch.store(true, Ordering::SeqCst);
-							ctrl.error.set(Some("応答がタイムアウトしました (300秒)".into()));
+							ctrl.error.set(Some(t!("chat.response_timeout")));
 							ctrl.busy.set(false);
 							ctrl.tool_running.set(false);
 							ctrl.cancel.borrow_mut().take();
@@ -357,8 +354,7 @@ impl Controller {
 						ProviderEvent::ToolCalls(calls) => {
 							ctrl.streaming.set(false);
 							if ctrl.mode.get_untracked() != AgentMode::Action {
-								ctrl.error
-									.set(Some("Chat モードではツールを利用できません。".into()));
+								ctrl.error.set(Some(t!("chat.chat_mode_no_tools")));
 								ctrl.busy.set(false);
 								ctrl.cancel.borrow_mut().take();
 								ctrl.save_session();

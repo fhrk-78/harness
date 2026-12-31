@@ -5,12 +5,12 @@ use nsh_base::{link, theme};
 use nsh_core::prelude::*;
 use nsh_icon_tabler::Tabler;
 
-use super::super::widgets::label;
+use super::super::widgets::label_key;
 pub(super) fn about_panel() -> impl IntoElement + use<> {
 	view()
 		.flex_col()
 		.gap_3()
-		.child(label(Tabler::InfoCircle, "アプリ情報"))
+		.child(label_key(Tabler::InfoCircle, "about.title"))
 		.child(
 			view()
 				.flex_col()
@@ -21,7 +21,7 @@ pub(super) fn about_panel() -> impl IntoElement + use<> {
 				.border_color(move || theme().border)
 				.bg(move || theme().card)
 				.child(about_row(
-					"アプリ名",
+					"about.app_name",
 					view()
 						.test_id("about-app-name")
 						.child(
@@ -33,7 +33,7 @@ pub(super) fn about_panel() -> impl IntoElement + use<> {
 						.into_element(),
 				))
 				.child(about_row(
-					"バージョン",
+					"about.version",
 					view()
 						.test_id("about-version")
 						.child(
@@ -44,7 +44,7 @@ pub(super) fn about_panel() -> impl IntoElement + use<> {
 						.into_element(),
 				))
 				.child(about_row(
-					"作者",
+					"about.author",
 					view()
 						.test_id("about-author")
 						.child(
@@ -55,11 +55,11 @@ pub(super) fn about_panel() -> impl IntoElement + use<> {
 						.into_element(),
 				))
 				.child(about_row(
-					"ウェブサイト",
+					"about.website",
 					about_link("about-author-url", "https://hapichan.dev"),
 				))
 				.child(about_row(
-					"リポジトリ",
+					"about.repository",
 					about_link(
 						"about-repository-link",
 						"https://github.com/fhrk-78/harness",
@@ -68,13 +68,13 @@ pub(super) fn about_panel() -> impl IntoElement + use<> {
 		)
 }
 
-fn about_row(title: &str, value: impl IntoElement) -> impl IntoElement {
+fn about_row(title_key: &'static str, value: impl IntoElement) -> impl IntoElement {
 	view()
 		.flex_row()
 		.items_center()
 		.gap_3()
 		.child(
-			text(title.to_string())
+			text(move || t!(title_key))
 				.w(px(96.0))
 				.text_size(px(12.0))
 				.text_color(move || theme().muted_foreground),

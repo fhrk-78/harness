@@ -71,7 +71,7 @@ impl Controller {
 			.to_string();
 		if name.is_empty() {
 			self.custom_provider_error
-				.set(Some("独自プロバイダーの名前を入力してください。".into()));
+				.set(Some(t!("custom_providers.name_required")));
 			return;
 		}
 		let base_url =
@@ -90,7 +90,7 @@ impl Controller {
 			.any(|provider| provider.name.eq_ignore_ascii_case(&name))
 		{
 			self.custom_provider_error
-				.set(Some("同じ名前の独自プロバイダーがすでにあります。".into()));
+				.set(Some(t!("custom_providers.duplicate_name")));
 			return;
 		}
 		let id = {
@@ -340,7 +340,7 @@ impl Controller {
 			spawn(async move {
 				let result = rx
 					.await
-					.unwrap_or_else(|_| Err("モデル一覧の取得結果を受け取れませんでした".into()));
+					.unwrap_or_else(|_| Err(t!("providers.models_receive_failed")));
 				ctrl.apply_custom_provider_models(&id_owned, generation, result);
 			});
 		});

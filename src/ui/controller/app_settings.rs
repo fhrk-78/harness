@@ -157,9 +157,8 @@ impl Controller {
 			.unwrap_or_else(|| localization::DEFAULT_LOCALE.to_string())
 	}
 
-	/// The text the language selector's trigger shows: the shown language
-	/// and how it was translated (`日本語（人間が翻訳）`), in the language
-	/// now shown.
+	/// The text the language selector's trigger shows: the shown language's
+	/// own name (`日本語`, `English`).
 	pub(in crate::ui) fn language_trigger_label(&self) -> String {
 		let shown = self.shown_language();
 		match self
@@ -167,14 +166,7 @@ impl Controller {
 			.into_iter()
 			.find(|language| language.tag == shown)
 		{
-			Some(language) => {
-				let quality = t!(language.translation.quality_key());
-				t!(
-					"settings.language.selected",
-					language = language.display_name(),
-					quality = quality,
-				)
-			}
+			Some(language) => language.display_name().to_string(),
 			None => shown,
 		}
 	}

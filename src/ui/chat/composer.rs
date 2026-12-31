@@ -1,8 +1,9 @@
 //! Composer controls: candidate panels, attachments and mode/approval/model pickers.
 
+use super::super::widgets::labeled_icon_reactive;
 use nsh_base::{SelectEntry, SelectGroup, SelectItem, button, select, theme};
 use nsh_core::prelude::*;
-use nsh_icon_tabler::{Tabler, icon, labeled_icon};
+use nsh_icon_tabler::{Tabler, icon};
 
 use crate::agent::{AgentMode, ApprovalPolicy};
 use crate::ui::controller::{Controller, matching_slash_commands};
@@ -30,7 +31,7 @@ pub(super) fn attach_file_button(ctrl: &Controller) -> AnyElement {
 		.bg(move || theme().card)
 		.on_press(move || press_ctrl.pick_attachments())
 		.child(
-			labeled_icon(Tabler::Paperclip, "ファイルを添付")
+			labeled_icon_reactive(Tabler::Paperclip, move || t!("composer.attach_file"))
 				.size(px(16.0))
 				.text_color(move || theme().foreground),
 		)
@@ -88,9 +89,11 @@ pub(super) fn pending_attachments_panel(ctrl: &Controller) -> AnyElement {
 						.bg(move || theme().muted)
 						.on_press(move || remove_ctrl.remove_pending_attachment(index))
 						.child(
-							labeled_icon(Tabler::X, "添付を削除")
-								.size(px(12.0))
-								.text_color(move || theme().muted_foreground),
+							labeled_icon_reactive(Tabler::X, move || {
+								t!("composer.remove_attachment")
+							})
+							.size(px(12.0))
+							.text_color(move || theme().muted_foreground),
 						),
 				),
 		);
@@ -137,13 +140,13 @@ pub(super) fn mention_candidates(ctrl: &Controller, input_ref: ElementRef) -> An
 								.text_color(move || theme().muted_foreground),
 						)
 						.child(
-							text("ファイル・スキルを追加")
+							text(move || t!("composer.mention_title"))
 								.text_size(px(11.0))
 								.text_color(move || theme().muted_foreground),
 						),
 				)
 				.child(
-					text("↑↓ 選択 / Enter・Tab 決定")
+					text(move || t!("composer.candidate_hint"))
 						.text_size(px(10.0))
 						.text_color(move || theme().muted_foreground),
 				),
@@ -153,7 +156,7 @@ pub(super) fn mention_candidates(ctrl: &Controller, input_ref: ElementRef) -> An
 		let press_ctrl = ctrl.clone();
 		let label = candidate.label();
 		let press_label = label.clone();
-		let kind = candidate.kind_label();
+		let kind = t!(candidate.kind_label());
 		let description = candidate.description().map(str::to_string);
 		let test_id = format!(
 			"mention-candidate-{}",
@@ -264,13 +267,13 @@ pub(super) fn slash_command_candidates(ctrl: &Controller, input_ref: ElementRef)
 								.text_color(move || theme().muted_foreground),
 						)
 						.child(
-							text("スラッシュコマンド")
+							text(move || t!("composer.slash_title"))
 								.text_size(px(11.0))
 								.text_color(move || theme().muted_foreground),
 						),
 				)
 				.child(
-					text("↑↓ 選択 / Enter・Tab 決定")
+					text(move || t!("composer.candidate_hint"))
 						.text_size(px(10.0))
 						.text_color(move || theme().muted_foreground),
 				),
@@ -314,7 +317,7 @@ pub(super) fn slash_command_candidates(ctrl: &Controller, input_ref: ElementRef)
 						}),
 				)
 				.child(
-					text(command.description)
+					text(t!(command.description))
 						.text_size(px(11.0))
 						.text_color(move || {
 							if highlighted {
@@ -365,7 +368,7 @@ pub(super) fn mode_button(ctrl: &Controller, mode: AgentMode, test_id: &str) -> 
 		})
 		.on_press(move || press_ctrl.select_mode(mode))
 		.child(
-			text(mode.label().to_string())
+			text(t!(mode.label_key()))
 				.text_size(px(12.0))
 				.font_weight(FontWeight::SEMIBOLD)
 				.text_color(move || {
@@ -392,7 +395,7 @@ pub(super) fn approval_policy_select(ctrl: &Controller) -> AnyElement {
 		ApprovalPolicy::FullAccess,
 	]
 	.into_iter()
-	.map(|policy| SelectItem::new(policy.key(), policy.label()))
+	.map(|policy| SelectItem::new(policy.key(), t!(policy.label_key())))
 	.collect();
 	let change_ctrl = ctrl.clone();
 	let trigger_ctrl = ctrl.clone();
@@ -404,7 +407,7 @@ pub(super) fn approval_policy_select(ctrl: &Controller) -> AnyElement {
 			let ctrl = ctrl.clone();
 			move || Some(SharedString::from(ctrl.approval_policy.get().key()))
 		})
-		.accessibility_label("承認ポリシー")
+		.accessibility_label(t!("composer.approval_policy_a11y"))
 		.trigger(
 			view()
 				.test_id("approval-policy-trigger")
@@ -421,7 +424,7 @@ pub(super) fn approval_policy_select(ctrl: &Controller) -> AnyElement {
 				.text_color(move || theme().foreground)
 				.child(icon(Tabler::ShieldCheck).size(px(14.0)))
 				.child(
-					text(move || trigger_ctrl.approval_policy.get().label())
+					text(move || t!(trigger_ctrl.approval_policy.get().label_key()))
 						.text_size(px(12.0))
 						.number_of_lines(1),
 				)
@@ -445,9 +448,10 @@ pub(super) fn approval_policy_select(ctrl: &Controller) -> AnyElement {
 			}
 		})
 		.w(move || {
-			px(approval_policy_width(
-				width_ctrl.approval_policy.get().label(),
-			))
+			px(approval_policy_width(&t!(width_ctrl
+				.approval_policy
+				.get()
+				.label_key())))
 		})
 		.into_element()
 }
@@ -484,7 +488,7 @@ pub(super) fn selector_label(ctrl: &Controller) -> String {
 		Some(provider) if !model.is_empty() => {
 			format!("{} / {model}", ctrl.provider_label(&provider))
 		}
-		_ => "モデルを選択".to_string(),
+		_ => t!("composer.select_model"),
 	}
 }
 
@@ -524,13 +528,13 @@ pub(super) fn model_selector(ctrl: &Controller) -> AnyElement {
 				Some(SharedString::from(model_key(&provider, &model)))
 			}
 		})
-		.accessibility_label("モデル")
+		.accessibility_label(t!("composer.model_a11y"))
 		.searchable(true)
-		.search_placeholder("モデルを検索")
-		.search_accessibility_label("モデルを検索")
+		.search_placeholder(t!("composer.model_search"))
+		.search_accessibility_label(t!("composer.model_search"))
 		.search_test_id("chat-model-search")
 		.empty(
-			text("一致するモデルがありません")
+			text(move || t!("composer.model_no_match"))
 				.text_size(px(12.0))
 				.text_color(move || theme().muted_foreground),
 		)

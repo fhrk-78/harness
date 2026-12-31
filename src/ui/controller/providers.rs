@@ -325,7 +325,7 @@ impl Controller {
 			spawn(async move {
 				let result = rx
 					.await
-					.unwrap_or_else(|_| Err("モデル一覧の取得結果を受け取れませんでした".into()));
+					.unwrap_or_else(|_| Err(t!("providers.models_receive_failed")));
 				ctrl.apply_provider_models(&key, generation, result);
 			});
 		});

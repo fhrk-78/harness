@@ -75,12 +75,13 @@ impl ProviderTemplateCategory {
 		}
 	}
 
-	/// Japanese heading shown above the category's templates.
-	pub fn label(self) -> &'static str {
+	/// The catalog key (`locales/`) of the heading shown above the
+	/// category's templates.
+	pub fn label_key(self) -> &'static str {
 		match self {
-			ProviderTemplateCategory::Cloud => "クラウド",
-			ProviderTemplateCategory::Gateway => "ゲートウェイ",
-			ProviderTemplateCategory::Local => "ローカル",
+			ProviderTemplateCategory::Cloud => "enum.template_category_cloud",
+			ProviderTemplateCategory::Gateway => "enum.template_category_gateway",
+			ProviderTemplateCategory::Local => "enum.template_category_local",
 		}
 	}
 }

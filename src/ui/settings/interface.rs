@@ -1,11 +1,11 @@
 //! The "インターフェイス" tab: the appearance (theme) and the custom UI /
 //! code fonts and text sizes.
 
-use nsh_base::{SelectEntry, SelectGroup, SelectItem, input, select, theme};
+use nsh_base::{SelectEntry, SelectItem, input, select, theme};
 use nsh_core::prelude::*;
 use nsh_icon_tabler::{Tabler, icon};
 
-use crate::core::localization::{self, Translation};
+use crate::core::localization;
 use crate::core::settings::ThemeMode;
 
 use super::super::controller::Controller;
@@ -34,9 +34,9 @@ pub(super) fn interface_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 			view()
 				.flex_col()
 				.gap_2()
-				.child(label(Tabler::SunMoon, "テーマ"))
+				.child(label(Tabler::SunMoon, move || t!("interface.theme")))
 				.child(
-					text("アプリの外観を選択します。システムは OS のライト/ダーク設定に従います。")
+					text(move || t!("interface.theme_description"))
 						.text_size(px(12.0))
 						.text_color(move || theme().muted_foreground),
 				)
@@ -49,27 +49,25 @@ pub(super) fn interface_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 			view()
 				.flex_col()
 				.gap_2()
-				.child(label(Tabler::Typography, "UI フォント"))
+				.child(label(Tabler::Typography, move || t!("interface.ui_font")))
 				.child(
-					text("アプリの文字に使うフォントです。カンマ区切りでフォールバックを指定でき、空欄なら従来のフォントのままです。文字サイズは pt で、空欄なら OS の文字サイズに従います。")
+					text(move || t!("interface.ui_font_description"))
 						.text_size(px(12.0))
 						.text_color(move || theme().muted_foreground),
 				)
-				.child(field_caption("フォントファミリー（フォールバックもカンマ区切り）"))
+				.child(field_caption(move || t!("interface.font_family_label")))
 				.child(
 					input()
 						.test_id("ui-font-family-input")
 						.w_full()
-						.placeholder("例: Inter, 'Noto Sans JP', sans-serif")
+						.placeholder(move || t!("interface.ui_font_family_placeholder"))
 						.value({
 							let ctrl = ctrl.clone();
 							move || ctrl.ui_font_family_draft.get()
 						})
 						.on_change({
 							let ctrl = ctrl.clone();
-							move |value: &str| {
-								ctrl.ui_font_family_draft.set(value.to_string())
-							}
+							move |value: &str| ctrl.ui_font_family_draft.set(value.to_string())
 						})
 						.on_blur({
 							let ctrl = ctrl.clone();
@@ -80,12 +78,12 @@ pub(super) fn interface_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 							move |_: &str| ctrl.commit_ui_font_family()
 						}),
 				)
-				.child(field_caption("文字サイズ (pt)"))
+				.child(field_caption(move || t!("interface.font_size_label")))
 				.child(
 					input()
 						.test_id("ui-font-size-input")
 						.w_full()
-						.placeholder("既定 (14)")
+						.placeholder(move || t!("interface.ui_font_size_placeholder"))
 						.value({
 							let ctrl = ctrl.clone();
 							move || ctrl.ui_font_size_draft.get()
@@ -112,27 +110,25 @@ pub(super) fn interface_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 			view()
 				.flex_col()
 				.gap_2()
-				.child(label(Tabler::Code, "コードフォント"))
+				.child(label(Tabler::Code, move || t!("interface.code_font")))
 				.child(
-					text("Markdown のコードブロック・インラインコードと差分ビューに使うフォントです。カンマ区切りでフォールバックを指定でき、空欄なら従来のフォントのままです。文字サイズは pt で、空欄なら 13pt のままです。")
+					text(move || t!("interface.code_font_description"))
 						.text_size(px(12.0))
 						.text_color(move || theme().muted_foreground),
 				)
-				.child(field_caption("フォントファミリー（フォールバックもカンマ区切り）"))
+				.child(field_caption(move || t!("interface.font_family_label")))
 				.child(
 					input()
 						.test_id("code-font-family-input")
 						.w_full()
-						.placeholder("例: 'JetBrains Mono', Consolas, monospace")
+						.placeholder(move || t!("interface.code_font_family_placeholder"))
 						.value({
 							let ctrl = ctrl.clone();
 							move || ctrl.code_font_family_draft.get()
 						})
 						.on_change({
 							let ctrl = ctrl.clone();
-							move |value: &str| {
-								ctrl.code_font_family_draft.set(value.to_string())
-							}
+							move |value: &str| ctrl.code_font_family_draft.set(value.to_string())
 						})
 						.on_blur({
 							let ctrl = ctrl.clone();
@@ -143,12 +139,12 @@ pub(super) fn interface_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 							move |_: &str| ctrl.commit_code_font_family()
 						}),
 				)
-				.child(field_caption("文字サイズ (pt)"))
+				.child(field_caption(move || t!("interface.font_size_label")))
 				.child(
 					input()
 						.test_id("code-font-size-input")
 						.w_full()
-						.placeholder("既定 (13)")
+						.placeholder(move || t!("interface.code_font_size_placeholder"))
 						.value({
 							let ctrl = ctrl.clone();
 							move || ctrl.code_font_size_draft.get()
@@ -176,7 +172,7 @@ pub(super) fn interface_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 /// A font-size validation error shown under its input (`None`: nothing).
 fn font_error(error: Option<String>, test_id: &'static str) -> AnyElement {
 	match error {
-		Some(error) => text(format!("エラー: {error}"))
+		Some(error) => text(t!("common.error", error = error))
 			.test_id(test_id)
 			.text_size(px(12.0))
 			.text_color(move || theme().destructive)
@@ -185,26 +181,19 @@ fn font_error(error: Option<String>, test_id: &'static str) -> AnyElement {
 	}
 }
 
-/// The language dropdown: the language the app shows its text in, with
-/// the human translations and the machine translations in separate
-/// sections, plus a first entry that follows the user's preferred
-/// languages again.
+/// The language dropdown: the language the app shows its text in, plus a
+/// first entry that follows the user's preferred languages again.
 fn language_select(ctrl: &Controller) -> AnyElement {
 	let languages = ctrl.language_options();
 	let mut items: Vec<SelectItem> = vec![SelectItem::new(
 		FOLLOW_SYSTEM_VALUE,
 		t!("settings.language.follow_system"),
 	)];
-	for kind in Translation::ALL {
-		for language in &languages {
-			if language.translation != *kind {
-				continue;
-			}
-			items.push(
-				SelectItem::new(language.tag.clone(), language.display_name().to_string())
-					.group(t!(kind.group_key())),
-			);
-		}
+	for language in &languages {
+		items.push(SelectItem::new(
+			language.tag.clone(),
+			language.display_name().to_string(),
+		));
 	}
 	let value_ctrl = ctrl.clone();
 	let trigger_ctrl = ctrl.clone();
@@ -254,14 +243,6 @@ fn language_select(ctrl: &Controller) -> AnyElement {
 				.child(icon(Tabler::ChevronDown).size(px(14.0))),
 		)
 		.render_item(|entry: &SelectEntry| text(entry.title.clone()))
-		.render_group(|group: &SelectGroup| {
-			view().px_2().py_1().w_full().child(
-				text(group.title.clone())
-					.text_size(px(11.0))
-					.font_weight(FontWeight::SEMIBOLD)
-					.text_color(move || theme().muted_foreground),
-			)
-		})
 		.popup_style(|style| {
 			style
 				.bg(move || theme().popover)
@@ -293,7 +274,7 @@ const FOLLOW_SYSTEM_VALUE: &str = "@system";
 fn theme_select(ctrl: &Controller) -> AnyElement {
 	let items: Vec<SelectItem> = ThemeMode::ALL
 		.iter()
-		.map(|mode| SelectItem::new(mode.key(), mode.label()))
+		.map(|mode| SelectItem::new(mode.key(), t!(mode.label_key())))
 		.collect();
 	let value_ctrl = ctrl.clone();
 	let trigger_ctrl = ctrl.clone();
@@ -302,7 +283,7 @@ fn theme_select(ctrl: &Controller) -> AnyElement {
 		.test_id("theme-select")
 		.items(items)
 		.value(move || Some(SharedString::from(value_ctrl.theme_mode.get().key())))
-		.accessibility_label("テーマ")
+		.accessibility_label(t!("interface.theme"))
 		.trigger(
 			view()
 				.test_id("theme-trigger")
@@ -319,7 +300,7 @@ fn theme_select(ctrl: &Controller) -> AnyElement {
 				.text_color(move || theme().foreground)
 				.child(icon(Tabler::SunMoon).size(px(14.0)))
 				.child(
-					text(move || trigger_ctrl.theme_mode.get().label())
+					text(move || t!(trigger_ctrl.theme_mode.get().label_key()))
 						.text_size(px(12.0))
 						.number_of_lines(1),
 				)

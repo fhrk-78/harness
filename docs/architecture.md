@@ -24,7 +24,7 @@ src/
     subagent.rs         # `subagent` ツールの読み取り専用サブエージェント（バックグラウンド実行・状態/結果/キャンセル管理・SubagentManager）
     todo.rs             # エージェントが `set_goal` / `set_todo` で維持する目標と TODO（TodoStatus・TodoItem・正規化・プロンプトセクション・要約）
     custom_provider.rs  # 独自 OpenAI 互換プロバイダーの設定・正規化、テンプレート定義（クラウド/ゲートウェイ/ローカル）、/models からの最大コンテキストと料金メタデータ取得・解析・表示整形（CustomProviderConfig / ModelMetadata）
-    localization.rs     # 表示言語の一覧（Translation: Human / Machine、LANGUAGES）、Language（タグ・自称・翻訳の種別）、locales/ だけにあるタグの追加、OS の優先言語の突き合わせ（match_tag）と既定言語（DEFAULT_LOCALE = en）
+    localization.rs     # 表示言語の一覧（LANGUAGES）、Language（タグ・自称）、locales/ だけにあるタグの追加、OS の優先言語の突き合わせ（match_tag）と既定言語（DEFAULT_LOCALE = en）
     custom_provider/tests.rs # custom_provider の単体テスト
   agent/
     mod.rs              # プロバイダ非依存の型・AgentMode・ToolScope・ApprovalPolicy・AgentProvider trait・ProviderConfig・CompletionTarget/CustomEndpoint
@@ -125,9 +125,13 @@ UI とコアは `AgentProvider` trait と共通イベント（`TextDelta` / `Too
 
 - 文字列カタログは NSH 標準の i18n: リポジトリ直下の `locales/`（rust-i18n の形式、`en.yml` / `ja.yml` など 1 言語 1 ファイル）を NSH のビルドが読み込み、`nsh_core::t!`（Rust）/ `nsh/i18n` の `t`（TSX）で引く。`nsh check` は `locales/` から `.nsh/types/nsh/translations.d.ts` を生成してキーを型検査する。キーが無い言語は英語（`en`）へフォールバックし、`%{name}` が引数になる
 - 言語の切り替えは `nsh_core::i18n::set_locale`（`Controller::apply_language` が呼ぶ）。`t!` を読むビューは言語の変更に追従して再描画される。`Controller::new` で保存値（`settings.json` の `language`、`None` は OS の優先言語に従う）を適用する
-- 表示言語の一覧と分類は `src/core/localization.rs` の `LANGUAGES`（タグ・自称・`Translation::Human` / `Machine`）。日本語 (`ja`) と英語 (`en`) が人間が翻訳、それ以外は機械翻訳で、設定「インターフェイス」タブの `language-select` が `nsh_base::Select` のグループ（`SelectItem::group` + `render_group`）で「人間が翻訳」と「機械翻訳」を別セクションに並べる。`locales/` にだけ存在するタグ（`available_locales()`）は機械翻訳としてタグ名で追加する
+- 表示言語の一覧は `src/core/localization.rs` の `LANGUAGES`（タグ・自称）。設定「インターフェイス」タブの `language-select` は「OS の設定に従う（既定）」の下に一覧の言語をそのまま並べ、`locales/` にだけ存在するタグ（`available_locales()`）はタグ名で追加する
 - 自分の言語を選んでいないとき（`language: None`）は、OS の優先言語（`nsh_core::element::locale_settings().languages`）を `localization::match_tag` で利用可能な言語へ突き合わせ、一致しなければ英語にする（`Controller::shown_language`）
-- 未移行の UI 文字列は日本語の直値のまま（段階的に `t!` / `t` へ置き換える）。カタログのキーは `settings.interface.language*` / `settings.language.*` のみ
+- UI の文字列は `locales/ja.yml` のキーを `t!` で読む（ビュー・設定タブ・コントローラーのエラーメッセージ・スラッシュコマンド説明・`widgets` の共通ラベル）。`t!` を含む純粋ヘルパー（`controller/helpers.rs` のフォントサイズ検証・コマンド結果整形・添付エラーなど、単体テストが NSH ランタイムなしで呼ぶもの）は `widgets::translate_or_key_args` を使い、ランタイムが無いときはキーをそのまま返して panic しない
+- 表示言語に追従させるラベルはクロージャで渡す（`text(move || t!("key"))`、`label(glyph, move || t!("key"))`、`icon_label(glyph, move || t!("key"), color)`、`labeled_icon_reactive(icon, move || t!("key"))`、`modal_frame(t!("key"), panel)`、`field_caption(move || t!("key"))`）。文字列を直接渡すと最初の描画で確定し、言語を切り替えても再描画されない
+- ドメイン列挙のラベルはコア/エージェント側にカタログキーを返す `label_key()`（`ApprovalPolicy` / `SendKey` / `ThemeMode` / `TodoStatus` / `TemplateCategory` / `McpPurpose` / `AgentMode`）を置き、UI が `t!(x.label_key())` で翻訳する
+- カタログの言語: `locales/ja.yml` が日本語、`locales/en.yml` が英語。英語以外の言語用のファイルはまだ無く、選ぶと `en` にフォールバックする。`LANGUAGES` でコメントアウト中の言語（简体中文 / 繁體中文 / 한국어 / Deutsch / Français / Español / Português / Русский）は翻訳ファイルを追加してコメントを外すと選べるようになる
+- エージェントへ返すツール結果・LLM 向けプロンプト・システムプロンプトのデフォルトセグメントは英語/日本語の直値のまま（UI ではないため）
 ## 非同期・スレッドモデルと NSH の作法（`src/ui/`）
 
 - 状態は `signal(...)`。`Signal` / `ReadSignal` は `Copy`

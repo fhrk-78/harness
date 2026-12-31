@@ -1,49 +1,16 @@
-//! The app's languages: the locales it offers, which of them are human
-//! translations and which are machine translations, and the helpers that
-//! pick the language shown by default.
+//! The app's languages: the locales it offers and the helpers that pick the
+//! language shown by default.
 //!
 //! The texts live in `locales/` (rust-i18n's formats, bundled and read by
 //! NSH: `nsh_core::t!` / `set_locale` / `available_locales`), so nothing
 //! here depends on NSH's UI.
 //!
-//! Adding a language: add its `locales/<tag>.yml` and a row in [`LANGUAGES`]
-//! with its [`Translation`] quality. A tag that only exists in `locales/`
-//! is still offered (as a machine translation named by its tag) by
-//! [`options`].
+//! Adding a language: add its `locales/<tag>.yml` and a row in [`LANGUAGES`].
+//! A tag that only exists in `locales/` is still offered (named by its tag)
+//! by [`options`].
 
-/// How a language's text was made: by people, or by a machine.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Translation {
-	/// Translated by people.
-	Human,
-	/// Translated automatically (machine translation).
-	Machine,
-}
-
-impl Translation {
-	/// Every kind, in selector order.
-	pub const ALL: &'static [Translation] = &[Translation::Human, Translation::Machine];
-
-	/// The catalog key of the selector section's caption.
-	pub fn group_key(self) -> &'static str {
-		match self {
-			Translation::Human => "settings.language.group_human",
-			Translation::Machine => "settings.language.group_machine",
-		}
-	}
-
-	/// The catalog key of the quality word used in the trigger
-	/// (`日本語（人間が翻訳）`).
-	pub fn quality_key(self) -> &'static str {
-		match self {
-			Translation::Human => "settings.language.quality_human",
-			Translation::Machine => "settings.language.quality_machine",
-		}
-	}
-}
-
-/// One language the app can show its text in: its tag, the name to show
-/// in the selector (the language's own name) and who translated it.
+/// One language the app can show its text in: its tag and the name to show
+/// in the selector (the language's own name).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Language {
 	/// The BCP 47 tag used in `locales/` (`en`, `ja`, `zh-Hant`).
@@ -51,8 +18,6 @@ pub struct Language {
 	/// The language's own name (`English`, `日本語`), shown in the selector
 	/// whatever language the app shows.
 	pub native_name: String,
-	/// Whether people or a machine translated it.
-	pub translation: Translation,
 }
 
 impl Language {
@@ -62,22 +27,23 @@ impl Language {
 	}
 }
 
-/// One row of [`LANGUAGES`]: tag, own name and translation quality.
-pub type LanguageDef = (&'static str, &'static str, Translation);
+/// One row of [`LANGUAGES`]: tag and own name.
+pub type LanguageDef = (&'static str, &'static str);
 
-/// The languages the app offers, in selector order. Japanese and English
-/// are translated by people; the others are machine translations.
+/// The languages the app offers, in selector order.
 pub const LANGUAGES: &[LanguageDef] = &[
-	("ja", "日本語", Translation::Human),
-	("en", "English", Translation::Human),
-	("zh-Hans", "简体中文", Translation::Machine),
-	("zh-Hant", "繁體中文", Translation::Machine),
-	("ko", "한국어", Translation::Machine),
-	("de", "Deutsch", Translation::Machine),
-	("fr", "Français", Translation::Machine),
-	("es", "Español", Translation::Machine),
-	("pt", "Português", Translation::Machine),
-	("ru", "Русский", Translation::Machine),
+	("ja", "日本語"),
+	("en", "English"),
+	/*
+	("zh-Hans", "简体中文"),
+	("zh-Hant", "繁體中文"),
+	("ko", "한국어"),
+	("de", "Deutsch"),
+	("fr", "Français"),
+	("es", "Español"),
+	("pt", "Português"),
+	("ru", "Русский"),
+	*/
 ];
 
 /// The listed language for `tag`, if any.
@@ -92,16 +58,14 @@ fn language_of_def(def: &LanguageDef) -> Language {
 	Language {
 		tag: def.0.to_string(),
 		native_name: def.1.to_string(),
-		translation: def.2,
 	}
 }
 
 /// The languages to offer in the selector: every language in [`LANGUAGES`]
 /// (a language whose `locales/` file is missing yet shows English, NSH's
 /// fallback), plus any tag only `locales/` lists (`available`, NSH's
-/// `available_locales()`), as a machine translation named by its tag.
-/// Grouped by [`Translation`]; inside a group, the table's order, then the
-/// rest.
+/// `available_locales()`), named by its tag. The table's order first, then
+/// the rest.
 pub fn options(available: &[String]) -> Vec<Language> {
 	let mut languages: Vec<Language> = LANGUAGES.iter().map(language_of_def).collect();
 	for tag in available {
@@ -111,11 +75,8 @@ pub fn options(available: &[String]) -> Vec<Language> {
 		languages.push(Language {
 			tag: tag.clone(),
 			native_name: tag.clone(),
-			translation: Translation::Machine,
 		});
 	}
-	// `sort_by_key` is stable, so the order above is kept inside a group.
-	languages.sort_by_key(|language| language.translation);
 	languages
 }
 
@@ -184,63 +145,18 @@ mod tests {
 		tags.sort();
 		tags.dedup();
 		assert_eq!(tags.len(), LANGUAGES.len());
-		for &(tag, name, _) in LANGUAGES {
+		for &(tag, name) in LANGUAGES {
 			assert!(tag.len() >= 2, "{tag}");
 			assert!(
-				tag.bytes().next().is_some_and(|byte| byte.is_ascii_lowercase()),
+				tag.bytes()
+					.next()
+					.is_some_and(|byte| byte.is_ascii_lowercase()),
 				"{tag}"
 			);
 			assert!(!name.is_empty(), "{tag}");
 		}
-		// Human translations come first in selector order.
-		let machine = LANGUAGES
-			.iter()
-			.position(|def| def.2 == Translation::Machine)
-			.unwrap_or(LANGUAGES.len());
-		assert!(
-			LANGUAGES[..machine]
-				.iter()
-				.all(|def| def.2 == Translation::Human)
-		);
-		assert!(
-			LANGUAGES[machine..]
-				.iter()
-				.all(|def| def.2 == Translation::Machine)
-		);
-	}
-
-	#[test]
-	fn japanese_and_english_are_human_translations() {
-		assert_eq!(language("ja").unwrap().translation, Translation::Human);
-		assert_eq!(language("en").unwrap().translation, Translation::Human);
-		for &(tag, .., translation) in LANGUAGES {
-			if tag != "ja" && tag != "en" {
-				assert_eq!(translation, Translation::Machine, "{tag}");
-			}
-		}
 		assert!(language("id").is_none());
 		assert_eq!(language("ja").unwrap().display_name(), "日本語");
-	}
-
-	#[test]
-	fn translation_catalog_keys_are_distinct() {
-		assert_eq!(
-			Translation::Human.group_key(),
-			"settings.language.group_human"
-		);
-		assert_eq!(
-			Translation::Machine.group_key(),
-			"settings.language.group_machine"
-		);
-		assert_eq!(
-			Translation::Human.quality_key(),
-			"settings.language.quality_human"
-		);
-		assert_eq!(
-			Translation::Machine.quality_key(),
-			"settings.language.quality_machine"
-		);
-		assert_eq!(Translation::ALL.len(), 2);
 	}
 
 	#[test]
@@ -260,12 +176,15 @@ mod tests {
 			"zh-Hant".to_string(),
 		];
 		assert_eq!(match_tag(["zh-CN"], &chinese).as_deref(), Some("zh-Hans"));
-		assert_eq!(match_tag(["zh-Hant-TW"], &chinese).as_deref(), Some("zh-Hant"));
+		assert_eq!(
+			match_tag(["zh-Hant-TW"], &chinese).as_deref(),
+			Some("zh-Hant")
+		);
 		assert_eq!(match_tag(["zh"], &chinese).as_deref(), Some("zh-Hans"));
 	}
 
 	#[test]
-	fn options_lists_every_listed_language_and_adds_unknown_locale_tags_as_machine() {
+	fn options_lists_every_listed_language_and_adds_unknown_locale_tags() {
 		let available: Vec<String> = vec!["en".to_string(), "ja".to_string(), "id".to_string()];
 		let languages = options(&available);
 		// Every listed language is offered even before its translations exist.
@@ -276,27 +195,31 @@ mod tests {
 				def.0
 			);
 		}
-		assert!(languages.iter().any(|l| l.tag == "ja" && l.native_name == "日本語"));
-		assert!(!languages.iter().any(|l| l.tag == "ja" && l.native_name == "ja"));
-		// A tag only `locales/` lists is added as a machine translation named
-		// by its tag.
+		assert!(
+			languages
+				.iter()
+				.any(|l| l.tag == "ja" && l.native_name == "日本語")
+		);
+		assert!(
+			!languages
+				.iter()
+				.any(|l| l.tag == "ja" && l.native_name == "ja")
+		);
+		// A tag only `locales/` lists is added named by its tag.
 		let indonesian = languages
 			.iter()
 			.find(|language| language.tag == "id")
 			.expect("id is offered from its translations");
-		assert_eq!(indonesian.translation, Translation::Machine);
 		assert_eq!(indonesian.native_name, "id");
+		// The listed languages keep the table's order, then the rest.
+		assert_eq!(languages[0].tag, LANGUAGES[0].0);
+		assert_eq!(
+			languages[LANGUAGES.len() - 1].tag,
+			LANGUAGES[LANGUAGES.len() - 1].0
+		);
+		assert_eq!(languages[LANGUAGES.len()].tag, "id");
 		assert!(is_available("ja", &available));
 		assert!(is_available("id", &available));
 		assert!(!is_available("sv", &available));
-		// Human translations come before machine translations.
-		let machine_at = languages
-			.iter()
-			.position(|language| language.translation == Translation::Machine)
-			.unwrap();
-		assert_eq!(machine_at, 2);
-		assert!(languages[..machine_at]
-			.iter()
-			.all(|language| language.translation == Translation::Human));
 	}
 }

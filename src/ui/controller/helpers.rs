@@ -18,7 +18,7 @@ use crate::core::session;
 use crate::core::settings::{self, McpTransport, ThemeMode};
 use crate::core::skills::SkillCatalog;
 use crate::core::workspace::{CommandOutput, ProposalStatus, Workspace};
-use crate::ui::widgets::truncate;
+use crate::ui::widgets::{translate_or_key_args, truncate};
 
 use super::McpDraftTransport;
 
@@ -35,11 +35,11 @@ pub(in crate::ui) struct SlashCommand {
 pub(in crate::ui) const SLASH_COMMANDS: &[SlashCommand] = &[
 	SlashCommand {
 		name: "/compact",
-		description: "古い会話を要約してコンテキストを圧縮",
+		description: "slash.compact",
 	},
 	SlashCommand {
 		name: "/exit",
-		description: "アプリを終了",
+		description: "slash.exit",
 	},
 ];
 
@@ -89,8 +89,8 @@ impl MentionCandidate {
 	/// The caption shown after the label (`ファイル` / `スキル`).
 	pub(in crate::ui) fn kind_label(&self) -> &'static str {
 		match self {
-			MentionCandidate::File { .. } => "ファイル",
-			MentionCandidate::Skill { .. } => "スキル",
+			MentionCandidate::File { .. } => "controller.mention_file",
+			MentionCandidate::Skill { .. } => "controller.mention_skill",
 		}
 	}
 
@@ -149,9 +149,9 @@ pub(in crate::ui) fn collect_picked_attachments(
 	let mut errors = Vec::new();
 	for file in files {
 		if matches!(file.status, PickedStatus::TooLarge) {
-			errors.push(format!(
-				"{}: ファイルが大きすぎます（最大 1 MiB）",
-				file.name
+			errors.push(translate_or_key_args(
+				"controller.attachment_too_large",
+				&[("name", file.name)],
 			));
 			continue;
 		}
@@ -196,7 +196,7 @@ pub(in crate::ui) fn build_mcp_transport(
 		McpDraftTransport::Stdio => {
 			let command = command.trim().to_string();
 			if command.is_empty() {
-				return Err("MCP サーバーのコマンドを入力してください。".into());
+				return Err(translate_or_key_args("mcp.command_required", &[]));
 			}
 			let args = args.split_whitespace().map(str::to_string).collect();
 			let env = mcp::parse_env_lines(env_text)?;
@@ -205,7 +205,7 @@ pub(in crate::ui) fn build_mcp_transport(
 		McpDraftTransport::Http => {
 			let url = url.trim().to_string();
 			if url.is_empty() {
-				return Err("MCP サーバーの URL を入力してください。".into());
+				return Err(translate_or_key_args("mcp.url_required", &[]));
 			}
 			let headers = mcp::parse_header_lines(headers_text)?;
 			Ok(McpTransport::Http { url, headers })
@@ -225,10 +225,10 @@ pub(in crate::ui) enum AgentStatus {
 
 impl AgentStatus {
 	/// The label shown in the chat header.
-	pub(in crate::ui) fn label(self) -> &'static str {
+	pub(in crate::ui) fn label_key(self) -> &'static str {
 		match self {
-			AgentStatus::Responding => "応答中",
-			AgentStatus::RunningTools => "ツール実行中",
+			AgentStatus::Responding => "chat.status_responding",
+			AgentStatus::RunningTools => "chat.status_running_tools",
 		}
 	}
 }
@@ -421,15 +421,20 @@ pub(in crate::ui) fn parse_font_size(input: &str) -> Result<Option<f32>, String>
 		return Ok(None);
 	}
 	let Ok(size) = text.parse::<f32>() else {
-		return Err(format!("文字サイズは数値で入力してください: {text}"));
+		return Err(translate_or_key_args(
+			"interface.font_size_not_number",
+			&[("text", text.to_string())],
+		));
 	};
 	if !size.is_finite()
 		|| !(settings::MIN_FONT_SIZE_PT..=settings::MAX_FONT_SIZE_PT).contains(&size)
 	{
-		return Err(format!(
-			"文字サイズは {}〜{} pt の範囲で入力してください。",
-			settings::MIN_FONT_SIZE_PT,
-			settings::MAX_FONT_SIZE_PT
+		return Err(translate_or_key_args(
+			"interface.font_size_out_of_range",
+			&[
+				("min", settings::MIN_FONT_SIZE_PT.to_string()),
+				("max", settings::MAX_FONT_SIZE_PT.to_string()),
+			],
 		));
 	}
 	Ok(Some(size))
@@ -466,7 +471,7 @@ pub(in crate::ui) fn command_result(output: &CommandOutput) -> (ProposalStatus, 
 		detail.push('\n');
 	}
 	if output.cancelled {
-		let reason = "キャンセルされました".to_string();
+		let reason = translate_or_key_args("controller.command_cancelled", &[]);
 		let content = if detail.trim().is_empty() {
 			"Cancelled by the user. The command was stopped.".to_string()
 		} else {
@@ -478,7 +483,7 @@ pub(in crate::ui) fn command_result(output: &CommandOutput) -> (ProposalStatus, 
 		return (ProposalStatus::Failed(reason), content);
 	}
 	if output.timed_out {
-		let reason = "タイムアウト (120秒)".to_string();
+		let reason = translate_or_key_args("controller.command_timeout", &[]);
 		return (
 			ProposalStatus::Failed(reason.clone()),
 			format!("Command failed ({reason}):\n{}", detail.trim()),
@@ -494,7 +499,8 @@ pub(in crate::ui) fn command_result(output: &CommandOutput) -> (ProposalStatus, 
 			format!("Command finished (exit code {code}):\n{}", detail.trim()),
 		)
 	} else {
-		let reason = format!("終了コード {code}");
+		let reason =
+			translate_or_key_args("controller.command_exit_code", &[("code", code.clone())]);
 		(
 			ProposalStatus::Failed(reason.clone()),
 			format!("Command failed ({reason}):\n{}", detail.trim()),
@@ -549,7 +555,13 @@ mod tests {
 		assert_eq!(agent_status(false, true), Some(AgentStatus::RunningTools));
 		// Streaming a reply wins over a tool that is still finishing.
 		assert_eq!(agent_status(true, true), Some(AgentStatus::Responding));
-		assert_eq!(AgentStatus::Responding.label(), "応答中");
-		assert_eq!(AgentStatus::RunningTools.label(), "ツール実行中");
+		assert_eq!(
+			AgentStatus::Responding.label_key(),
+			"chat.status_responding"
+		);
+		assert_eq!(
+			AgentStatus::RunningTools.label_key(),
+			"chat.status_running_tools"
+		);
 	}
 }
