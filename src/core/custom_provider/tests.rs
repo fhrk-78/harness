@@ -58,6 +58,17 @@ fn defaults_missing_api_to_openai_and_serializes_gemini() {
 	assert_eq!(raw["api"], serde_json::json!("gemini"));
 	let openai_raw = serde_json::to_value(&openai).unwrap();
 	assert_eq!(openai_raw["api"], serde_json::json!("openai"));
+
+	let claude: CustomProviderConfig = serde_json::from_value(serde_json::json!({
+		"id": "custom-3",
+		"name": "Claude",
+		"base_url": "https://api.anthropic.com/v1",
+		"api": "claude"
+	}))
+	.unwrap();
+	assert_eq!(claude.api, CustomProviderApi::Claude);
+	let claude_raw = serde_json::to_value(&claude).unwrap();
+	assert_eq!(claude_raw["api"], serde_json::json!("claude"));
 }
 
 #[test]
@@ -70,12 +81,162 @@ fn detects_the_gemini_api_from_its_host() {
 		api_from_base_url("https://GENERATIVELANGUAGE.googleapis.com/v1/"),
 		Some(CustomProviderApi::Gemini)
 	);
+	assert_eq!(
+		api_from_base_url("https://api.anthropic.com/v1"),
+		Some(CustomProviderApi::Claude)
+	);
+	assert_eq!(
+		api_from_base_url("https://API.ANTHROPIC.COM/v1/"),
+		Some(CustomProviderApi::Claude)
+	);
 	assert_eq!(api_from_base_url("https://api.openai.com/v1"), None);
 	assert_eq!(api_from_base_url("not a url"), None);
 	assert_eq!(
 		gemini_endpoint("https://generativelanguage.googleapis.com/v1beta/"),
 		"https://generativelanguage.googleapis.com/v1beta/"
 	);
+	assert_eq!(
+		claude_endpoint("https://api.anthropic.com/v1/"),
+		"https://api.anthropic.com/v1/"
+	);
+}
+
+#[test]
+fn fetches_claude_models_with_api_key_and_version_headers() {
+	let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+	let addr = listener.local_addr().unwrap();
+	let server = std::thread::spawn(move || {
+		let (mut stream, _) = listener.accept().unwrap();
+		let mut request = Vec::new();
+		let mut buffer = [0u8; 4096];
+		loop {
+			let n = stream.read(&mut buffer).unwrap();
+			if n == 0 {
+				break;
+			}
+			request.extend_from_slice(&buffer[..n]);
+			if String::from_utf8_lossy(&request).contains("\r\n\r\n") {
+				break;
+			}
+		}
+		let text = String::from_utf8_lossy(&request).to_string();
+		let body = serde_json::json!({
+			"data": [
+				{
+					"id": "claude-sonnet-4-5",
+					"display_name": "Claude Sonnet 4.5",
+					"max_input_tokens": 200000,
+					"max_tokens": 64000
+				},
+				{
+					"id": "claude-haiku-4-5",
+					"max_input_tokens": 200000
+				}
+			],
+			"has_more": false,
+			"last_id": "claude-haiku-4-5"
+		})
+		.to_string();
+		let response = format!(
+			"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+			body.len(),
+			body
+		);
+		stream.write_all(response.as_bytes()).unwrap();
+		text
+	});
+	let models = fetch_models(
+		CustomProviderApi::Claude,
+		&format!("http://{addr}/v1/"),
+		"claude-key",
+	)
+	.unwrap();
+	let request = server.join().unwrap();
+	assert!(request.starts_with("GET /v1/models HTTP/1.1"), "{request}");
+	let lower = request.to_ascii_lowercase();
+	assert!(lower.contains("x-api-key: claude-key"), "{request}");
+	assert!(lower.contains("anthropic-version: 2023-06-01"), "{request}");
+	assert!(!lower.contains("authorization:"), "{request}");
+	assert_eq!(models.len(), 2);
+	assert_eq!(models[0].id, "claude-sonnet-4-5");
+	assert_eq!(models[0].max_context_tokens, Some(200_000));
+	assert_eq!(models[1].id, "claude-haiku-4-5");
+	assert_eq!(models[1].max_context_tokens, Some(200_000));
+}
+
+#[test]
+fn follows_claude_models_pagination() {
+	let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+	let addr = listener.local_addr().unwrap();
+	let server = std::thread::spawn(move || {
+		let mut requests = Vec::new();
+		for page in 0..2 {
+			let (mut stream, _) = listener.accept().unwrap();
+			let mut request = Vec::new();
+			let mut buffer = [0u8; 4096];
+			loop {
+				let n = stream.read(&mut buffer).unwrap();
+				if n == 0 {
+					break;
+				}
+				request.extend_from_slice(&buffer[..n]);
+				if String::from_utf8_lossy(&request).contains("\r\n\r\n") {
+					break;
+				}
+			}
+			requests.push(String::from_utf8_lossy(&request).to_string());
+			let (body, has_more, last_id) = if page == 0 {
+				(
+					serde_json::json!({
+						"data": [{ "id": "claude-opus-4-5", "max_input_tokens": 200000 }],
+						"has_more": true,
+						"last_id": "claude-opus-4-5"
+					}),
+					true,
+					"claude-opus-4-5",
+				)
+			} else {
+				(
+					serde_json::json!({
+						"data": [{ "id": "claude-sonnet-4-5", "max_input_tokens": 200000 }],
+						"has_more": false,
+						"last_id": "claude-sonnet-4-5"
+					}),
+					false,
+					"claude-sonnet-4-5",
+				)
+			};
+			let _ = (has_more, last_id);
+			let body = body.to_string();
+			let response = format!(
+				"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+				body.len(),
+				body
+			);
+			stream.write_all(response.as_bytes()).unwrap();
+		}
+		requests
+	});
+	let models = fetch_models(
+		CustomProviderApi::Claude,
+		&format!("http://{addr}/v1/"),
+		"claude-key",
+	)
+	.unwrap();
+	let requests = server.join().unwrap();
+	assert!(
+		requests[0].starts_with("GET /v1/models HTTP/1.1"),
+		"{}",
+		requests[0]
+	);
+	assert!(
+		requests[1].starts_with("GET /v1/models?after_id=claude-opus-4-5 HTTP/1.1"),
+		"{}",
+		requests[1]
+	);
+	assert_eq!(models.len(), 2);
+	assert_eq!(models[0].id, "claude-opus-4-5");
+	assert_eq!(models[1].id, "claude-sonnet-4-5");
 }
 
 #[test]
@@ -109,11 +270,17 @@ fn fetches_gemini_models_with_the_goog_api_key_header() {
 		stream.write_all(response.as_bytes()).unwrap();
 		text
 	});
-	let models =
-		fetch_models(CustomProviderApi::Gemini, &format!("http://{addr}/v1beta/"), "gem-key")
-			.unwrap();
+	let models = fetch_models(
+		CustomProviderApi::Gemini,
+		&format!("http://{addr}/v1beta/"),
+		"gem-key",
+	)
+	.unwrap();
 	let request = server.join().unwrap();
-	assert!(request.starts_with("GET /v1beta/models HTTP/1.1"), "{request}");
+	assert!(
+		request.starts_with("GET /v1beta/models HTTP/1.1"),
+		"{request}"
+	);
 	let lower = request.to_ascii_lowercase();
 	assert!(lower.contains("x-goog-api-key: gem-key"), "{request}");
 	assert!(!lower.contains("authorization:"), "{request}");
@@ -339,7 +506,7 @@ fn templates_match_the_supported_catalog() {
 			("local", "enum.template_category_local"),
 		]
 	);
-	assert_eq!(TEMPLATES.len(), 13);
+	assert_eq!(TEMPLATES.len(), 14);
 	let expected = [
 		(
 			ProviderTemplateCategory::Cloud,
@@ -352,6 +519,12 @@ fn templates_match_the_supported_catalog() {
 			"Gemini",
 			"https://generativelanguage.googleapis.com/v1beta",
 			CustomProviderApi::Gemini,
+		),
+		(
+			ProviderTemplateCategory::Cloud,
+			"Claude",
+			"https://api.anthropic.com/v1",
+			CustomProviderApi::Claude,
 		),
 		(
 			ProviderTemplateCategory::Cloud,
@@ -433,7 +606,7 @@ fn templates_match_the_supported_catalog() {
 			.iter()
 			.filter(|template| template.category == ProviderTemplateCategory::Cloud)
 			.count(),
-		6
+		7
 	);
 	assert_eq!(
 		TEMPLATES
@@ -560,7 +733,8 @@ fn fetches_models_with_bearer_token_from_a_local_server() {
 		stream.write_all(response.as_bytes()).unwrap();
 		String::from_utf8_lossy(&request).to_string()
 	});
-	let error = fetch_models(CustomProviderApi::OpenAi, &format!("http://{addr}/v1"), "").unwrap_err();
+	let error =
+		fetch_models(CustomProviderApi::OpenAi, &format!("http://{addr}/v1"), "").unwrap_err();
 	let request = server.join().unwrap();
 	assert!(!request.to_ascii_lowercase().contains("authorization:"));
 	assert!(error.contains("HTTP 401"), "{error}");

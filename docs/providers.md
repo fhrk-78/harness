@@ -2,10 +2,10 @@
 
 ## 方針
 
-プロバイダー管理と実際の API 呼び出しは [genai](https://github.com/jeremychone/rust-genai) crate（`genai = "0.7"`）に委ねる。独自のチャット送信 HTTP 実装・Responses API のリクエスト組み立て・旧 `providers.json`・プリセット一覧は持たない。独自プロバイダー（OpenAI 互換 / Gemini API）は `settings.json` の `custom_providers` で管理し、送信は genai の OpenAI または Gemini アダプターへエンドポイントとキーを差し替えて委ねる（`/models` のメタデータ取得のみ `reqwest` を使う）。
+プロバイダー管理と実際の API 呼び出しは [genai](https://github.com/jeremychone/rust-genai) crate（`genai = "0.7"`）に委ねる。独自のチャット送信 HTTP 実装・Responses API のリクエスト組み立て・旧 `providers.json`・プリセット一覧は持たない。独自プロバイダー（OpenAI 互換 / Gemini API / Claude API）は `settings.json` の `custom_providers` で管理し、送信は genai の OpenAI・Gemini または Anthropic アダプターへエンドポイントとキーを差し替えて委ねる（`/models` のメタデータ取得のみ `reqwest` を使う）。
 
 - 組み込みプロバイダーは `genai::adapter::AdapterKind` の一覧（`AdapterKind::all()`）をそのまま使う
-- さらに設定「プロバイダー」タブで、独自の **OpenAI 互換プロバイダー / Gemini API プロバイダー** を複数登録・管理できる（`settings.json` の `custom_providers`）。独自プロバイダーは `{base_url}/models` からモデル一覧・最大コンテキスト・料金を取得し、モデルごとのメタデータとして `settings.json` に保持する
+- さらに設定「プロバイダー」タブで、独自の **OpenAI 互換プロバイダー / Gemini API プロバイダー / Claude API プロバイダー** を複数登録・管理できる（`settings.json` の `custom_providers`）。独自プロバイダーは `{base_url}/models` からモデル一覧・最大コンテキスト・料金を取得し、モデルごとのメタデータとして `settings.json` に保持する
 - モデルの送信・ストリーミング・ツール呼び出し・補助モデル（タイトル生成・承認判定・圧縮）は、組み込みも独自も genai の `Client` 経由（独自は OpenAI アダプターのエンドポイントを差し替え）。独自のチャット送信 HTTP 実装・プリセット一覧・旧 `providers.json` は持たない。`/models` のメタデータ取得だけ `reqwest` を使う
 - アプリが持つ設定は「プロバイダーのオン/オフ」「API キーの上書き」「取得したモデル一覧とメタデータ」
 - 実際の genai 連携は `src/agent/genai_provider.rs` に集約する（NSH 非依存）
@@ -92,7 +92,7 @@
 
 ### 通常ターン
 
-- `Controller::active_provider` が `GenaiProvider`（`src/agent/genai_provider.rs`）を作り、`ProviderConfig { kind, model, api_keys, agents_md, skills_catalog, prompt_settings, mode, mcp_tools, tool_scope, custom_endpoint }` を渡す（独自プロバイダーでは `custom_endpoint` に `CustomEndpoint { base_url, api_key, api }` を入れ、`kind` は `api` に応じて `AdapterKind::OpenAI`（OpenAI 互換）または `AdapterKind::Gemini`）。`Controller::build_provider(ToolScope)` が通常ターン（`ToolScope::All`）とサブエージェント（`ToolScope::ReadOnly`）を作り分ける
+- `Controller::active_provider` が `GenaiProvider`（`src/agent/genai_provider.rs`）を作り、`ProviderConfig { kind, model, api_keys, agents_md, skills_catalog, prompt_settings, mode, mcp_tools, tool_scope, custom_endpoint }` を渡す（独自プロバイダーでは `custom_endpoint` に `CustomEndpoint { base_url, api_key, api }` を入れ、`kind` は `api` に応じて `AdapterKind::OpenAI`（OpenAI 互換）・`AdapterKind::Gemini`・`AdapterKind::Anthropic`（Claude））。`Controller::build_provider(ToolScope)` が通常ターン（`ToolScope::All`）とサブエージェント（`ToolScope::ReadOnly`）を作り分ける
 - `GenaiProvider::stream_turn` はワーカースレッドで genai の `Client` を作り、`Client::exec_chat_stream(ModelIden::new(kind, model), ChatRequest, ChatOptions)` を実行する
 - `ChatRequest` は `ChatRequest::from_system(system_prompt(...))` に `ChatMessage` を追加して作る:
   - `ProviderMessage::User` → `ChatMessage::user`
@@ -106,7 +106,7 @@
 
 ### 補助モデル（タイトル生成・承認判定・コンテキスト圧縮）
 
-- `src/agent/helper/mod.rs` の `complete_text` → `genai_provider::complete_text` が `CompletionTarget { provider_key, model, api_keys, custom_endpoint }` を受け取り、genai なら `Client::exec_chat(ModelIden::new(kind, model), ...)`、独自なら `build_custom_client` の対応アダプター（OpenAI または Gemini）のクライアントで `ChatRequest::from_user(prompt).with_system(chat用システムプロンプト)` を実行し、`into_first_text()` を返す（非ストリーミング、ツールなし）
+- `src/agent/helper/mod.rs` の `complete_text` → `genai_provider::complete_text` が `CompletionTarget { provider_key, model, api_keys, custom_endpoint }` を受け取り、genai なら `Client::exec_chat(ModelIden::new(kind, model), ...)`、独自なら `build_custom_client` の対応アダプター（OpenAI・Gemini または Anthropic）のクライアントで `ChatRequest::from_user(prompt).with_system(chat用システムプロンプト)` を実行し、`into_first_text()` を返す（非ストリーミング、ツールなし）
 - `title::generate_title` / `approval::judge_action` / `compact::summarize` は `CompletionTarget` を受け取る（`Controller::make_completion_target` が `custom:<id>` を独自エンドポイントへ、genai キーをアダプターと API キー上書きへ解決する）
 - セッションタイトル: 最初のユーザーメッセージ送信時に、設定の `title_model`（有効なプロバイダーのみ）があればバックグラウンドで `generate_title` を呼ぶ。返答は `clean_title` で整形し、`apply_generated_title` がセッション ID で保存先を探して更新する。未設定・失敗時は先頭メッセージ由来のタイトルのまま
 - 承認判定: `ApprovalPolicy::Auto` は `judge_model` があれば `judge_action` をバックグラウンド実行し、`low` のときだけ提案を自動承認する。`medium` / `high`・失敗・未設定時は手動確認に残す
@@ -198,7 +198,7 @@ nsh run
 - プロバイダー登録/編集/削除ダイアログ（`register_dialog.rs`）は genai 移行に伴い削除した
 - プロバイダー一覧は `src/ui/settings/providers/mod.rs`、MCP サーバー一覧・追加フォーム・編集モーダルは `src/ui/settings/mcp/mod.rs` に分離している。各プロバイダーのカードは外側を静的なツリーで組み、オン/オフ・取得状態・選択中カードのモデルドロップダウンだけを内側の `dynamic` にする（API キー入力欄を `dynamic` の外に置くことで、1文字入力するたびに再構築されてフォーカスが外れるのを防ぐ）
 - モデルのドロップダウンは `nsh_base::select()` を `searchable(true)`・`search_test_id("provider-model-search")` で使い、`value` は選択中プロバイダーが一致し `selected_model` が空でないときだけ `Some(...)`、それ以外は `None` を返す（トリガーも同じ条件でモデル名を表示し、未選択時は空にする）
-- 独自プロバイダー一覧は `src/ui/settings/providers/mod.rs` にあり、プロバイダータブ内の内側タブで genai と分ける。genai タブは `provider-genai-panel`（説明・`provider-search-input`・genai カード）、独自プロバイダータブは `provider-custom-panel` / `custom-providers-section`（説明・テンプレート・追加フォーム・カード一覧）を表示する。テンプレートは `custom-provider-templates` に3カテゴリ（`custom-template-category-cloud` / `gateway` / `local`、`Cloud` / `Network` / `DeviceDesktop` アイコン）でボタン `custom-provider-template-{id}` を並べ、押すと `Controller::apply_custom_provider_template` が名前・URL・API 形式を埋める（API キーは保持）。Gemini テンプレート（`custom-provider-template-gemini`、`https://generativelanguage.googleapis.com/v1beta`）は `api: gemini`。追加フォームは `custom-provider-name-input` / `custom-provider-url-input` / `custom-provider-key-input` と `add-custom-provider` / `clear-custom-provider-draft`、エラーは `custom-provider-add-error`。カードは登録順の `custom-provider-{index}`・`toggle-custom-provider-{index}`・`custom-provider-key-input-{index}`・`refresh-custom-provider-{index}`・`remove-custom-provider-{index}`、選択中カードにはモデル一覧のアコーディオン `custom-provider-models`（トリガー `toggle-custom-provider-models-{index}`、既定で折りたたみ）と各モデル `custom-model-{index}`（最大コンテキスト・1M トークンあたり料金を表示し、押すとそのモデルを選択）を表示する。展開状態は `Controller::custom_provider_models_expanded`（プロバイダ ID ごと）に持ち、設定を開き直すとリセットされる
+- 独自プロバイダー一覧は `src/ui/settings/providers/mod.rs` にあり、プロバイダータブ内の内側タブで genai と分ける。genai タブは `provider-genai-panel`（説明・`provider-search-input`・genai カード）、独自プロバイダータブは `provider-custom-panel` / `custom-providers-section`（説明・テンプレート・追加フォーム・カード一覧）を表示する。テンプレートは `custom-provider-templates` に3カテゴリ（`custom-template-category-cloud` / `gateway` / `local`、`Cloud` / `Network` / `DeviceDesktop` アイコン）でボタン `custom-provider-template-{id}` を並べ、押すと `Controller::apply_custom_provider_template` が名前・URL・API 形式を埋める（API キーは保持）。Gemini テンプレート（`custom-provider-template-gemini`、`https://generativelanguage.googleapis.com/v1beta`）は `api: gemini`、Claude テンプレート（`custom-provider-template-claude`、`https://api.anthropic.com/v1`）は `api: claude`。追加フォームは `custom-provider-name-input` / `custom-provider-url-input` / `custom-provider-key-input` と `add-custom-provider` / `clear-custom-provider-draft`、エラーは `custom-provider-add-error`。カードは登録順の `custom-provider-{index}`・`toggle-custom-provider-{index}`・`custom-provider-key-input-{index}`・`refresh-custom-provider-{index}`・`remove-custom-provider-{index}`、選択中カードにはモデル一覧のアコーディオン `custom-provider-models`（トリガー `toggle-custom-provider-models-{index}`、既定で折りたたみ）と各モデル `custom-model-{index}`（最大コンテキスト・1M トークンあたり料金を表示し、押すとそのモデルを選択）を表示する。展開状態は `Controller::custom_provider_models_expanded`（プロバイダ ID ごと）に持ち、設定を開き直すとリセットされる
 
 
 

@@ -223,6 +223,7 @@ providers:
   no_models: モデルがありません
   source_tabs_a11y: プロバイダー種別
 custom_providers:
+  api_claude: Claude API
   api_gemini: Gemini API
   api_key_label: API キー（任意）
   api_key_placeholder: "例: sk-...（不要なら空）"
@@ -230,7 +231,7 @@ custom_providers:
   base_url_label: ベース URL
   base_url_placeholder: "例: https://example.com/v1"
   card_api_key_placeholder: API キー（ローカルなら不要）
-  description: OpenAI 互換または Gemini API の /models エンドポイントからモデル一覧・最大コンテキスト・料金を取得して保持します。追加したプロバイダは genai と同様にモデル選択へ表示されます。
+  description: OpenAI 互換・Gemini API・Claude API の /models エンドポイントからモデル一覧・最大コンテキスト・料金を取得して保持します。追加したプロバイダは genai と同様にモデル選択へ表示されます。
   duplicate_name: 同じ名前の独自プロバイダーがすでにあります。
   empty: 独自プロバイダーは登録されていません。
   model_count: "%{count} 件"

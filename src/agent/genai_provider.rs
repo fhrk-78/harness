@@ -124,9 +124,9 @@ pub(crate) fn build_client(api_keys: &BTreeMap<String, String>) -> Result<Client
 
 /// Builds a genai client for a custom endpoint, sending the custom provider's
 /// key as its credential (Bearer for OpenAI-compatible, `x-goog-api-key` for
-/// Gemini). genai requires a non-empty key for these adapters, so anonymous
-/// local endpoints receive a placeholder token (servers that require no auth
-/// ignore it).
+/// Gemini, `x-api-key` for Claude). genai requires a non-empty key for these
+/// adapters, so anonymous local endpoints receive a placeholder token (servers
+/// that require no auth ignore it).
 pub(crate) fn build_custom_client(
 	api: crate::core::custom_provider::CustomProviderApi,
 	base_url: &str,
@@ -137,6 +137,7 @@ pub(crate) fn build_custom_client(
 	let endpoint = match api {
 		CustomProviderApi::OpenAi => crate::core::custom_provider::genai_endpoint(base_url),
 		CustomProviderApi::Gemini => crate::core::custom_provider::gemini_endpoint(base_url),
+		CustomProviderApi::Claude => crate::core::custom_provider::claude_endpoint(base_url),
 	};
 	let key = api_key.trim();
 	let auth = if key.is_empty() {
@@ -158,6 +159,7 @@ pub(crate) fn custom_adapter_kind(
 	match api {
 		CustomProviderApi::OpenAi => AdapterKind::OpenAI,
 		CustomProviderApi::Gemini => AdapterKind::Gemini,
+		CustomProviderApi::Claude => AdapterKind::Anthropic,
 	}
 }
 

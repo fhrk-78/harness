@@ -1,6 +1,6 @@
 //! User-defined model providers. Each provider has a stable id, display name,
-//! base URL, optional API key, the API shape it speaks (OpenAI-compatible or
-//! the native Gemini API) and the model metadata last fetched from `/models`
+//! base URL, optional API key, the API shape it speaks (OpenAI-compatible,
+//! Gemini or Claude) and the model metadata last fetched from `/models`
 //! (maximum context and per-token pricing).
 //!
 //! Nothing here depends on NSH: settings persistence and the UI/controller
@@ -25,6 +25,9 @@ pub enum CustomProviderApi {
 	OpenAi,
 	/// Native Google Gemini API (`{base_url}/models`, `:generateContent`).
 	Gemini,
+	/// Anthropic Claude Messages API (`{base_url}/models`,
+	/// `{base_url}/messages`).
+	Claude,
 }
 
 impl CustomProviderApi {
@@ -33,12 +36,17 @@ impl CustomProviderApi {
 		match self {
 			CustomProviderApi::OpenAi => "custom_providers.api_openai",
 			CustomProviderApi::Gemini => "custom_providers.api_gemini",
+			CustomProviderApi::Claude => "custom_providers.api_claude",
 		}
 	}
 }
 
 /// Upper bound on a `/models` response body read into memory.
 const MAX_MODELS_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+
+/// The `anthropic-version` header value the Claude Messages API requires
+/// (matches genai's Anthropic adapter).
+const ANTHROPIC_VERSION: &str = "2023-06-01";
 
 /// The pricing fields kept for one model, in cost per token (as returned by
 /// `/models`). Missing fields stay `None`.
@@ -117,7 +125,8 @@ pub struct ProviderTemplate {
 	pub name: &'static str,
 	pub base_url: &'static str,
 	/// API shape the provider speaks (`OpenAi` for OpenAI-compatible
-	/// gateways, `Gemini` for the native Gemini API).
+	/// gateways, `Gemini` for the native Gemini API, `Claude` for the
+	/// Anthropic Messages API).
 	pub api: CustomProviderApi,
 }
 
@@ -143,6 +152,13 @@ pub const TEMPLATES: &[ProviderTemplate] = &[
 		name: "Gemini",
 		base_url: "https://generativelanguage.googleapis.com/v1beta",
 		api: CustomProviderApi::Gemini,
+	},
+	ProviderTemplate {
+		category: ProviderTemplateCategory::Cloud,
+		id: "claude",
+		name: "Claude",
+		base_url: "https://api.anthropic.com/v1",
+		api: CustomProviderApi::Claude,
 	},
 	ProviderTemplate {
 		category: ProviderTemplateCategory::Cloud,
@@ -318,15 +334,16 @@ pub fn validate_base_url(raw: &str) -> Result<String, String> {
 }
 
 /// Detects the API shape of a base URL when it is known from the host:
-/// Google's Gemini endpoint (`generativelanguage.googleapis.com`) speaks the
-/// native Gemini API. Other URLs keep the default OpenAI-compatible shape.
+/// `generativelanguage.googleapis.com` speaks the native Gemini API and
+/// `api.anthropic.com` speaks the Anthropic (Claude) Messages API. Other URLs
+/// keep the default OpenAI-compatible shape.
 pub fn api_from_base_url(base_url: &str) -> Option<CustomProviderApi> {
 	let url = reqwest::Url::parse(&normalize_base_url(base_url)).ok()?;
-	if url
-		.host_str()
-		.is_some_and(|host| host.eq_ignore_ascii_case("generativelanguage.googleapis.com"))
-	{
+	let host = url.host_str()?;
+	if host.eq_ignore_ascii_case("generativelanguage.googleapis.com") {
 		Some(CustomProviderApi::Gemini)
+	} else if host.eq_ignore_ascii_case("api.anthropic.com") {
+		Some(CustomProviderApi::Claude)
 	} else {
 		None
 	}
@@ -346,6 +363,12 @@ pub fn genai_endpoint(base_url: &str) -> String {
 /// The base endpoint genai's Gemini adapter expects (trailing slash; it
 /// appends `models/{model}:generateContent`).
 pub fn gemini_endpoint(base_url: &str) -> String {
+	format!("{}/", normalize_base_url(base_url))
+}
+
+/// The base endpoint genai's Anthropic (Claude) adapter expects (trailing
+/// slash; it appends `messages`).
+pub fn claude_endpoint(base_url: &str) -> String {
 	format!("{}/", normalize_base_url(base_url))
 }
 
@@ -430,10 +453,12 @@ fn runtime() -> &'static tokio::runtime::Runtime {
 
 /// Fetches `{base_url}/models` with an optional credential and parses the
 /// model ids, maximum context and pricing. OpenAI-compatible providers send
-/// the key as `Authorization: Bearer`; Gemini providers send it as
-/// `x-goog-api-key`. The request times out after 30 seconds and the response
-/// body is capped; parsing failures and non-2xx responses are returned as
-/// errors.
+/// the key as `Authorization: Bearer`, Gemini as `x-goog-api-key`, and Claude
+/// as `x-api-key` with the `anthropic-version` header. Claude's paginated
+/// `/models` response is followed through `has_more` / `last_id` (at most
+/// [`MAX_MODEL_PAGES`] pages). The request times out after 30 seconds and the
+/// response body is capped; parsing failures and non-2xx responses are
+/// returned as errors.
 pub fn fetch_models(
 	api: CustomProviderApi,
 	base_url: &str,
@@ -442,41 +467,103 @@ pub fn fetch_models(
 	let url = models_url(base_url);
 	let token = api_key.trim().to_string();
 	runtime().block_on(async move {
-		let mut request = shared_client()
-			.get(&url)
-			.header("Accept", "application/json");
-		if !token.is_empty() {
-			request = match api {
-				CustomProviderApi::OpenAi => request.bearer_auth(token),
-				CustomProviderApi::Gemini => request.header("x-goog-api-key", token),
+		let mut models: Vec<ModelMetadata> = Vec::new();
+		let mut after_id: Option<String> = None;
+		for _ in 0..MAX_MODEL_PAGES {
+			let page_url = match &after_id {
+				Some(id) => {
+					let mut parsed = reqwest::Url::parse(&url)
+						.map_err(|error| format!("モデル一覧の URL が不正です: {error}"))?;
+					parsed.query_pairs_mut().append_pair("after_id", id);
+					parsed.to_string()
+				}
+				None => url.clone(),
 			};
-		}
-			let mut response = request
-			.send()
-			.await
-			.map_err(|error| format!("モデル一覧を取得できません: {error}"))?;
-		let status = response.status();
-		if !status.is_success() {
-			return Err(format!("モデル一覧を取得できません: HTTP {status}"));
-		}
-		let mut bytes = Vec::new();
-		while let Some(chunk) = response
-			.chunk()
-			.await
-			.map_err(|error| format!("モデル一覧を読み込めません: {error}"))?
-		{
-			if bytes.len().saturating_add(chunk.len()) > MAX_MODELS_RESPONSE_BYTES {
-				return Err("モデル一覧のレスポンスが大きすぎます。".into());
+			let body = fetch_page(api, &page_url, &token).await?;
+			let (page_models, next) = match api {
+				CustomProviderApi::OpenAi | CustomProviderApi::Claude => {
+					let page_models = parse_models_response(&body)?;
+					(page_models, claude_next_page(api, &body, &after_id))
+				}
+				CustomProviderApi::Gemini => (parse_gemini_models_response(&body)?, None),
+			};
+			models.extend(page_models);
+			match next {
+				Some(next) if Some(&next) != after_id.as_ref() => after_id = Some(next),
+				_ => break,
 			}
-			bytes.extend_from_slice(&chunk);
 		}
-		let body: Value = serde_json::from_slice(&bytes)
-			.map_err(|error| format!("モデル一覧の JSON を解析できません: {error}"))?;
-		match api {
-			CustomProviderApi::OpenAi => parse_models_response(&body),
-			CustomProviderApi::Gemini => parse_gemini_models_response(&body),
-		}
+		Ok(normalize_models(&models))
 	})
+}
+
+/// Upper bound on the pages followed on a paginated `/models` endpoint.
+const MAX_MODEL_PAGES: usize = 20;
+
+/// The next page cursor for a Claude `/models` response, when `has_more` is
+/// true and a `last_id` is present.
+fn claude_next_page(
+	api: CustomProviderApi,
+	body: &Value,
+	after_id: &Option<String>,
+) -> Option<String> {
+	if api != CustomProviderApi::Claude {
+		return None;
+	}
+	let object = body.as_object()?;
+	if object.get("has_more").and_then(Value::as_bool) != Some(true) {
+		return None;
+	}
+	let last_id = object
+		.get("last_id")
+		.and_then(Value::as_str)
+		.map(|id| id.trim().to_string())
+		.filter(|id| !id.is_empty())?;
+	// Guard against a server that repeats the same cursor forever.
+	if after_id.as_deref() == Some(last_id.as_str()) {
+		return None;
+	}
+	Some(last_id)
+}
+
+/// Sends one `/models` request with the API's auth headers and returns the
+/// parsed JSON body.
+async fn fetch_page(api: CustomProviderApi, url: &str, token: &str) -> Result<Value, String> {
+	let mut request = shared_client()
+		.get(url)
+		.header("Accept", "application/json");
+	if !token.is_empty() {
+		request = match api {
+			CustomProviderApi::OpenAi => request.bearer_auth(token.to_string()),
+			CustomProviderApi::Gemini => request.header("x-goog-api-key", token),
+			CustomProviderApi::Claude => request
+				.header("x-api-key", token)
+				.header("anthropic-version", ANTHROPIC_VERSION),
+		};
+	} else if api == CustomProviderApi::Claude {
+		request = request.header("anthropic-version", ANTHROPIC_VERSION);
+	}
+	let mut response = request
+		.send()
+		.await
+		.map_err(|error| format!("モデル一覧を取得できません: {error}"))?;
+	let status = response.status();
+	if !status.is_success() {
+		return Err(format!("モデル一覧を取得できません: HTTP {status}"));
+	}
+	let mut bytes = Vec::new();
+	while let Some(chunk) = response
+		.chunk()
+		.await
+		.map_err(|error| format!("モデル一覧を読み込めません: {error}"))?
+	{
+		if bytes.len().saturating_add(chunk.len()) > MAX_MODELS_RESPONSE_BYTES {
+			return Err("モデル一覧のレスポンスが大きすぎます。".into());
+		}
+		bytes.extend_from_slice(&chunk);
+	}
+	serde_json::from_slice(&bytes)
+		.map_err(|error| format!("モデル一覧の JSON を解析できません: {error}"))
 }
 
 fn shared_client() -> &'static reqwest::Client {
@@ -515,11 +602,11 @@ pub fn parse_models_response(body: &Value) -> Result<Vec<ModelMetadata>, String>
 		let max_context_tokens = first_u64(
 			object,
 			&[
-				&["context_length"], // OpenRouter, xAI, Groq, Inworld AI, and many more
+				&["context_length"],   // OpenRouter, xAI, Groq, Inworld AI, and many more
 				&["max_input_tokens"], // Anthropic
-				&["context_window"], // DeepSeek, Vercel AI Gateway
-				&["max_model_len"], // vLLM
-				&["max_tokens"], // Anthropic
+				&["context_window"],   // DeepSeek, Vercel AI Gateway
+				&["max_model_len"],    // vLLM
+				&["max_tokens"],       // Anthropic
 				&["top_provider", "context_length"], // OpenRouter?
 				&["limit", "context"], // OpenCode
 				&["model_info", "context_window"], // Alibaba Cloud
@@ -531,24 +618,24 @@ pub fn parse_models_response(body: &Value) -> Result<Vec<ModelMetadata>, String>
 				object,
 				&[
 					&["pricing", "prompt"], // OpenRouter, Groq, Inworld AI
-					&["pricing", "input"], // Vercel AI Gateway
+					&["pricing", "input"],  // Vercel AI Gateway
 					&["input_cost_per_token"],
 					&["prompt_cost_per_token"],
 					&["prompt_token_cost"],
 					&["cost", "text", "input", "price"], // OpenCode
-					&["prompt_text_token_price"], // xAI
+					&["prompt_text_token_price"],        // xAI
 				],
 			),
 			output: first_price(
 				object,
 				&[
 					&["pricing", "completion"], // OpenRouter, Groq, Inworld AI
-					&["pricing", "output"], // Vercel AI Gateway
+					&["pricing", "output"],     // Vercel AI Gateway
 					&["output_cost_per_token"],
 					&["completion_cost_per_token"],
 					&["completion_token_cost"],
 					&["cost", "text", "output", "price"], // OpenCode
-					&["completion_text_token_price"], // xAI
+					&["completion_text_token_price"],     // xAI
 				],
 			),
 			cache_read: first_price(
@@ -626,7 +713,11 @@ pub fn parse_gemini_models_response(body: &Value) -> Result<Vec<ModelMetadata>, 
 		}
 		let max_context_tokens = first_u64(
 			object,
-			&[&["inputTokenLimit"], &["outputTokenLimit"], &["context_length"]],
+			&[
+				&["inputTokenLimit"],
+				&["outputTokenLimit"],
+				&["context_length"],
+			],
 		);
 		let pricing = ModelPricing {
 			input: first_price(

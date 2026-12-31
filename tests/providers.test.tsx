@@ -250,6 +250,7 @@ test("fills custom provider templates grouped by category", async () => {
   for (const id of [
     "openai",
     "gemini",
+    "claude",
     "deepseek",
     "xai",
     "groq",
@@ -278,6 +279,19 @@ test("fills custom provider templates grouped by category", async () => {
   expect(
     app.texts().some((t) => t.includes("Gemini API / https://generativelanguage.googleapis.com/v1beta")),
   ).toBe(true);
+  await app.press("id:remove-custom-provider-0");
+  await app.waitUntil(() => !app.shows("id:custom-provider-0"));
+  await app.clear("id:custom-provider-key-input");
+
+  // The Claude template fills the Anthropic API base URL; adding it creates
+  // a provider card labelled as Claude API.
+  await app.press("id:custom-provider-template-claude");
+  expect(app.value("id:custom-provider-name-input")).toBe("Claude");
+  expect(app.value("id:custom-provider-url-input")).toBe("https://api.anthropic.com/v1");
+  await app.type("id:custom-provider-key-input", "sk-ant");
+  await app.press("id:add-custom-provider");
+  await app.waitFor("id:custom-provider-0");
+  expect(app.texts().some((t) => t.includes("Claude API / https://api.anthropic.com/v1"))).toBe(true);
   await app.press("id:remove-custom-provider-0");
   await app.waitUntil(() => !app.shows("id:custom-provider-0"));
   await app.clear("id:custom-provider-key-input");

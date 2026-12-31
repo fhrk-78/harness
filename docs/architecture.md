@@ -23,7 +23,7 @@ src/
     export.rs           # 会話の Markdown エクスポート（時系列のトランスクリプト、添付・ツール呼び出しのフェンス、タイトルからの安全なファイル名と既定保存先）
     subagent.rs         # `subagent` ツールの読み取り専用サブエージェント（バックグラウンド実行・状態/結果/キャンセル管理・SubagentManager）
     todo.rs             # エージェントが `set_goal` / `set_todo` で維持する目標と TODO（TodoStatus・TodoItem・正規化・プロンプトセクション・要約）
-    custom_provider.rs  # 独自プロバイダー（OpenAI 互換 / Gemini API）の設定・正規化、テンプレート定義（クラウド/ゲートウェイ/ローカル）、/models からの最大コンテキストと料金メタデータ取得・解析・表示整形（CustomProviderConfig / CustomProviderApi / ModelMetadata）
+    custom_provider.rs  # 独自プロバイダー（OpenAI 互換 / Gemini API / Claude API）の設定・正規化、テンプレート定義（クラウド/ゲートウェイ/ローカル）、/models からの最大コンテキストと料金メタデータ取得・解析・表示整形（CustomProviderConfig / CustomProviderApi / ModelMetadata）
     localization.rs     # 表示言語の一覧（LANGUAGES）、Language（タグ・自称）、locales/ だけにあるタグの追加、OS の優先言語の突き合わせ（match_tag）と既定言語（DEFAULT_LOCALE = en）
     custom_provider/tests.rs # custom_provider の単体テスト
   agent/
