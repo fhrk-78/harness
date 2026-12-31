@@ -257,3 +257,68 @@ test("sets the session goal and todo list with the set_goal and set_todo tools",
   }
 });
 
+
+test("clears the todo list on the next message once every item is completed", async () => {
+  const dir = makeWorkspace("todo-clear");
+  await mkdir(dir, { recursive: true });
+  try {
+    const app = await open("..", WINDOW_READY);
+    await app.type("id:workspace-input", dir);
+    await app.submit("id:workspace-input");
+
+    // The agent sets a list whose every item is completed.
+    await app.type("id:message-input", "TODO 完了にして");
+    await app.press("id:send");
+    await app.waitFor("text:TODO をすべて完了にしました。 完了です。");
+    await app.waitFor("id:send");
+    await app.waitFor("id:todo-list");
+    expect(app.texts()).toContain("2/2");
+    await app.press("id:toggle-tool-calls-1");
+    await app.waitUntil(() => app.texts().some((t) => t.includes("Todo list updated: 2 件 (完了 2 / 進行中 0 / 未着手 0)")));
+
+    // The completed list stays visible until the next user message arrives.
+    await app.type("id:message-input", "hello.txt を作成して");
+    await app.press("id:send");
+    // The new message clears the finished list immediately: the review pane
+    // no longer shows it while the next turn runs.
+    await app.waitUntil(() => !app.shows("id:todo-list"));
+    await app.waitFor("id:approve");
+    expect(app.shows("id:todo-list")).toBe(false);
+    await app.press("id:approve");
+    await app.waitFor("text:変更を適用しました。完了です。");
+    await app.waitFor("id:send");
+    expect(app.shows("id:todo-list")).toBe(false);
+  } finally {
+    await removeWorkspace(dir);
+  }
+});
+
+test("keeps a todo list with unfinished items when the next message is sent", async () => {
+  const dir = makeWorkspace("todo-keep");
+  await mkdir(dir, { recursive: true });
+  try {
+    const app = await open("..", WINDOW_READY);
+    await app.type("id:workspace-input", dir);
+    await app.submit("id:workspace-input");
+
+    // 1 of 3 completed: the list is not finished work, so it stays.
+    await app.type("id:message-input", "TODO を設定して");
+    await app.press("id:send");
+    await app.waitFor("text:目標と TODO を設定しました。 完了です。");
+    await app.waitFor("id:send");
+    await app.waitFor("id:todo-list");
+    expect(app.texts()).toContain("1/3");
+
+    await app.type("id:message-input", "hello.txt を作成して");
+    await app.press("id:send");
+    await app.waitFor("id:approve");
+    expect(app.shows("id:todo-list")).toBe(true);
+    expect(app.texts()).toContain("1/3");
+    await app.press("id:approve");
+    await app.waitFor("text:変更を適用しました。完了です。");
+    await app.waitFor("id:send");
+    expect(app.shows("id:todo-list")).toBe(true);
+  } finally {
+    await removeWorkspace(dir);
+  }
+});

@@ -121,6 +121,9 @@ impl Controller {
 			self.save_session();
 			return;
 		}
+		// A finished todo list (every item completed) belongs to the previous
+		// message: a new user message clears it before the turn starts.
+		self.clear_finished_todos();
 		self.conversation
 			.update(|messages| messages.push(user_message));
 		let messages = self.conversation.get_untracked();
@@ -430,9 +433,19 @@ impl Controller {
 		self.queued_messages.update(|queue| {
 			queue.remove(0);
 		});
+		self.clear_finished_todos();
 		self.conversation.update(|messages| messages.push(next));
 		self.save_session();
 		self.start_turn(self.conversation.get_untracked());
 		true
+	}
+
+	/// Clears the session's todo list when every item is completed (the
+	/// list is finished work): a new user message starts a new task, so the
+	/// review pane and the system prompt do not keep the old checklist.
+	pub(super) fn clear_finished_todos(&self) {
+		if todo::all_completed(&self.todos.get_untracked()) {
+			self.todos.set(Vec::new());
+		}
 	}
 }

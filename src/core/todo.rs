@@ -152,6 +152,15 @@ pub fn todo_section(todos: &[TodoItem]) -> Option<String> {
 	))
 }
 
+/// Whether every todo item is completed (and the list is not empty): the
+/// list is finished work, so a new user message clears it.
+pub fn all_completed(todos: &[TodoItem]) -> bool {
+	!todos.is_empty()
+		&& todos
+			.iter()
+			.all(|item| item.status == TodoStatus::Completed)
+}
+
 /// A one-line summary of the todo list for the tool result, e.g.
 /// `2 件 (完了 1 / 進行中 1 / 未着手 0)`.
 pub fn summarize(todos: &[TodoItem]) -> String {
@@ -261,6 +270,14 @@ mod tests {
 			todo_section(&todos).unwrap(),
 			"# Todo\n\nYour current todo list ([ ] pending, [~] in progress, [x] done):\n\n- [x] one\n- [~] two\n- [ ] three"
 		);
+		// Every item completed clears the list on the next message; an empty
+		// list or one with unfinished items does not.
+		assert!(!all_completed(&[]));
+		assert!(!all_completed(&todos));
+		assert!(all_completed(&[TodoItem {
+			content: "one".into(),
+			status: TodoStatus::Completed,
+		}]));
 		assert_eq!(summarize(&todos), "3 件 (完了 1 / 進行中 1 / 未着手 1)");
 		assert_eq!(TodoStatus::from_key("DONE"), Some(TodoStatus::Completed));
 		assert_eq!(

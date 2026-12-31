@@ -44,7 +44,7 @@ cargo run          # Win32 バックエンドで直接起動
 |---|---|
 | `tests/approval.test.tsx` | 差分・コマンドの承認と拒否、承認待ち中の停止 |
 | `tests/onboarding.test.tsx` | 初回起動のオンボーディング画面（テーマ・送信キー・レスポンス通知）、完了後のスキップ、選択内容の反映 |
-| `tests/tools.test.tsx` | `search_files`、連続ツール呼び出しのアコーディオン、`ask_user`、`subagent`、`set_goal` / `set_todo`（TODO リストとセッション復元） |
+| `tests/tools.test.tsx` | `search_files`、連続ツール呼び出しのアコーディオン、`ask_user`、`subagent`、`set_goal` / `set_todo`（TODO リストとセッション復元、完了済みリストの自動クリア） |
 | `tests/chat.test.tsx` | Action/Chat モード、承認ポリシー、会話キュー、コピー、エクスポート、`@` メンション、ファイル添付、ヘッダーの作業中ステータス、長文の折り返し |
 | `tests/settings.test.tsx` | 設定フルページのタブ、スキル、情報、システムプロンプト、ミニモデル、自動圧縮、通知、送信キー、テーマ、表示言語（一覧・検索・保存値の保持・OS の設定に従う）、フォント |
 | `tests/providers.test.tsx` | 「プロバイダー」タブの genai / 独自プロバイダー内タブ、genai 一覧・検索・オン/オフ、独自プロバイダーのテンプレート・管理と `/models` メタデータ保持、モデル選択 |
@@ -62,6 +62,7 @@ cargo run          # Win32 バックエンドで直接起動
 - 連続するツール呼び出しと結果のグループ化: Mock に「連続検索」を含むメッセージを送ると `search_files` を2ステップ連続実行し、間のエージェント応答（「順番に検索します」「1件目を確認しました」「続けて検索します」）は既定で表示される。2回のツール呼び出しと2件の結果は細切れにならず1つのアコーディオンにまとまり、ヘッダーは「ツール呼び出し・結果（4 件）」1つだけ（`app.texts()` で確認）、既定では引数・結果行とも非表示。`toggle-tool-calls-1` を押すと `ツール: search_files` が2件と `notes.txt:1: first match` / `notes.txt:2: second match` が時系列順に表示される
 
 - TODO リスト: Mock に「TODO」を含むメッセージを送ると `set_goal`（目標は UI 非表示）と `set_todo`（3件: 調査=完了 / 実装=進行中 / テスト=未着手）が承認なしで実行され、ツール結果に `Todo list updated: 3 件 (完了 1 / 進行中 1 / 未着手 1)` が返る。右レビューペイン上部の `todo-list` に見出し `ToDo` と完了数 `1/3`、各行 `todo-item-{index}` と状態ラベル（`完了` / `進行中` / `未着手`）が表示される。`new-conversation` で新しいセッションに移ると `todo-list` は消え、`session-1` に戻すと復元される（セッションごとに保存）
+- 完了済み TODO リストの自動クリア: Mock に「TODO 完了」を含むメッセージを送ると `set_todo` が全項目 `completed` のリスト（調査・実装の 2 件）を設定し、`todo-list` に `2/2` が表示され、ツール結果は `Todo list updated: 2 件 (完了 2 / 進行中 0 / 未着手 0)` になる。続けて別のメッセージ（「hello.txt を作成して」）を送ると、送信時点（`send_composer_message` の会話追加前）で `Controller::clear_finished_todos` がリストを空にし、レビューペインの `todo-list` が消えて承認後も表示されない。未着手・進行中の項目が残るリスト（`TODO を設定して` の `1/3`）は次のメッセージを送ってもクリアされず残る。`todo::all_completed` は `src/core/todo.rs` の単体テストで、空リスト・未完了を含むリストは false、全項目完了は true になることを確認する
 - ヘッダーのステータス: 作業中だけ `chat-status` に `応答中` / `ツール実行中` を表示し、待機・アイドル時は空になる。「ゆっくり」を含む依頼は Mock がチャンクごとに 400ms 待ってストリームするので `応答中` を観察でき、承認待ち（`approve` 表示中）は `chat-status` を出さない。承認後は `id:send` が戻り `chat-status` が消える。「サブエージェントに待機して調査させて」は `ツール実行中` を観察できる（`tests/chat.test.tsx`）
 - ツール履歴のページング: Mock に「大量検索」を含むメッセージを送ると `search_files` を6回呼び出し、呼び出し6件＋結果6件の「ツール呼び出し・結果（12 件）」アコーディオンになる。展開直後は最新10件（呼び出し3〜6と結果6件）だけが表示され、古い呼び出し1・2は非表示で `show-more-tool-calls-1`「もっと表示」が表示される。押すと古い2件が追加表示され、ボタンが消える。ページ分割の純粋関数 `tool_entry_pages` は `src/ui/chat.rs` の単体テストで最新ページ優先・ページ内時系列・10件境界を確認する
 - オンボーディング（初回起動）: ヘッドレスでは `open("..", WINDOW)` のように `storage` を渡さないと `onboarding` 画面が表示され、`workspace-input` は無い。`onboarding-step` に `ステップ 1 / 3` と「テーマ」、`onboarding-back` は非表示、`theme-trigger` がある。テーマを選んで `onboarding-next` → `ステップ 2 / 3`「送信キー」→ `onboarding-next` → `ステップ 3 / 3`「レスポンス通知」と進み、`onboarding-back` で戻れる。最後のステップでは `onboarding-next` のラベルが「はじめる」になり、押すと `onboarding` が消えて `workspace-input` が表示される。`app.storage().onboarding` に `"theme_mode":"dark"` / `"send_key":"ctrl-enter"` / `"notify_response":true` が保存され、選択は設定ページの値（`toggle-notify-response` など）と一致する。`helpers.ts` の `WINDOW_READY`（`storage: { onboarding: ... }`）で開くテストはオンボーディングをスキップしてメイン画面から始まる

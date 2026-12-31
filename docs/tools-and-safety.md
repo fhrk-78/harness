@@ -66,13 +66,14 @@
 
 ### 目標と TODO（`set_goal` / `set_todo` ツール）
 
-- 実体は `src/core/todo.rs`（NSH 非依存）。`TodoStatus`（`Pending` / `InProgress` / `Completed`）、`TodoItem { content, status }`、`parse_goal` / `parse_todos` / `goal_section` / `todo_section` / `summarize` を置く
+- 実体は `src/core/todo.rs`（NSH 非依存）。`TodoStatus`（`Pending` / `InProgress` / `Completed`）、`TodoItem { content, status }`、`parse_goal` / `parse_todos` / `all_completed` / `goal_section` / `todo_section` / `summarize` を置く
 - どちらも読み取り専用扱いの自動実行ツール（承認不要）。`Controller::handle_tool_calls` の `"set_goal"` / `"set_todo"` 分岐が `todo::parse_goal` / `todo::parse_todos` の結果を `Controller::goal` / `Controller::todos` に反映し、`save_session` で `SessionData::goal` / `SessionData::todos` に保存する
 - `set_goal` は `{ goal }` を受け取る（`goal` が無ければ `Error: goal が必要です`）。trim し 2,000 文字で切り詰め、空文字なら解除。目標はエージェント自身のための状態で UI には表示しない（`# Goal` セクションとして Action モードのシステムプロンプトにだけ載る）
 - `set_todo` は `{ todos: [{ content, status }] }` を受け取り、リストを丸ごと置き換える。空 content の項目はスキップ、未知の status は `pending` にフォールバック、最大 20 件・各 200 文字。空配列でクリア。コンテキストには成功時に `Todo list updated: 3 件 (完了 1 / 進行中 1 / 未着手 1)` のような結果を返す
 - システムプロンプトは `system_prompt::compose_with_state(..., PromptState { goal, todos })` が組み立て、Action モードのときだけ `# Goal` / `# Todo` セクションを追記する（Chat モードでは載せない）。`Controller::system_prompt_tokens` / `context::system_tokens_with_state` も同じ状態を含めて推定する
 - 右レビューペイン上部の `todo_section`（`todo-list`）が `Controller::todos` を表示する。見出しに `ToDo` と完了数（`1/3`）、各行 `todo-item-{index}` に状態アイコン（`CircleCheck` / `Loader2` / `Circle`）・内容・状態ラベル（`完了` / `進行中` / `未着手`）を並べる。TODO が空のときは何も表示しない
 - セッションごとに保存し、セッション切替・新しい会話で復元・クリアされる
+- 完了済みリストの自動クリア: 全項目が `completed` の TODO リスト（空でない）は直前の依頼のやり残しではなく完了した作業なので、次のユーザーメッセージ送信時に harness 側（`Controller::clear_finished_todos`）が自動でクリアして空にする（`todo::all_completed`）。新しいユーザーメッセージを送るとき（`send_composer_message`）と、キューから次のメッセージを送るとき（`start_next_queued_message`）に、会話へメッセージを積む前に判定して `Controller::todos` を空にし、`save_session` で保存する（右レビューペインの `todo-list` は次のターン開始時点で消え、システムプロンプトの `# Todo` も載らなくなる）。未着手・進行中の項目が残るリストはクリアしない
 
 ## スキル（`.agents/skills`）
 
