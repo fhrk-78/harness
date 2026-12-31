@@ -2,10 +2,10 @@
 // prompt, mini models, auto compaction, notifications, send keys and themes.
 import { expect, open, test } from "nsh/test";
 import { mkdir, rmdir, unlink, writeFile } from "fs/promises";
-import { makeWorkspace, removeWorkspace, WINDOW } from "./helpers";
+import { makeWorkspace, removeWorkspace, WINDOW, WINDOW_READY } from "./helpers";
 
 test("settings dialog opens from the bottom of the sidebar with tabs", async () => {
-  const app = await open("..", WINDOW);
+  const app = await open("..", WINDOW_READY);
   // The settings button sits at the bottom of the sidebar.
   const settingsButton = app.layout("id:open-settings-dialog");
   expect(settingsButton !== null).toBe(true);
@@ -88,7 +88,7 @@ test("toggles recognized skills in the skills settings tab", async () => {
     "---\nname: beta-skill\ndescription: Beta skill for tests\n---\n\n# Beta\n",
   );
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     // A workspace skill is discovered once its workspace is open.
     await app.type("id:workspace-input", dir);
     await app.submit("id:workspace-input");
@@ -134,7 +134,7 @@ test("toggles recognized skills in the skills settings tab", async () => {
 });
 
 test("shows app info and opens author and repository links", async () => {
-  const app = await open("..", WINDOW);
+  const app = await open("..", WINDOW_READY);
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
   await app.press("id:settings-tab-about");
@@ -162,7 +162,7 @@ test("shows app info and opens author and repository links", async () => {
 });
 
 test("manages titled system prompt segments and default toggles", async () => {
-  const app = await open("..", WINDOW);
+  const app = await open("..", WINDOW_READY);
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
   await app.press("id:settings-tab-system-prompt");
@@ -252,7 +252,7 @@ test("manages titled system prompt segments and default toggles", async () => {
 });
 
 test("configures the mini models for session titles and approval judgement", async () => {
-  const app = await open("..", WINDOW);
+  const app = await open("..", WINDOW_READY);
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
   await app.waitFor("id:title-model-trigger");
@@ -310,7 +310,7 @@ test("configures the mini models for session titles and approval judgement", asy
 });
 
 test("configures automatic compression in the general settings tab", async () => {
-  const app = await open("..", WINDOW);
+  const app = await open("..", WINDOW_READY);
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
   await app.waitFor("id:toggle-auto-compact");
@@ -334,7 +334,7 @@ test("configures response notifications in the general settings tab", async () =
   const dir = makeWorkspace("notify");
   await mkdir(dir, { recursive: true });
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     await app.press("id:open-settings-dialog");
     await app.waitFor("id:settings-dialog");
     await app.waitFor("id:toggle-notify-response");
@@ -381,7 +381,7 @@ test("inserts a newline with Shift+Enter and sends with Enter by default", async
   const dir = makeWorkspace("send-key-default");
   await mkdir(dir, { recursive: true });
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     await app.type("id:workspace-input", dir);
     await app.submit("id:workspace-input");
     await app.waitFor("id:message-input");
@@ -412,7 +412,7 @@ test("switches to Ctrl+Enter sending from the general settings tab", async () =>
   const dir = makeWorkspace("send-key-ctrl");
   await mkdir(dir, { recursive: true });
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     await app.press("id:open-settings-dialog");
     await app.waitFor("id:settings-dialog");
     await app.waitFor("id:send-key-trigger");
@@ -476,7 +476,7 @@ test("switches to Ctrl+Enter sending from the general settings tab", async () =>
 });
 
 test("switches the app theme between system, light and dark", async () => {
-  const app = await open("..", { ...WINDOW, colorScheme: "dark" });
+  const app = await open("..", { ...WINDOW_READY, colorScheme: "dark" });
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
   // The theme moved from 全般 to the インターフェイス tab.
@@ -539,7 +539,7 @@ test("sets custom UI and code fonts in the interface settings tab", async () => 
   const dir = makeWorkspace("fonts");
   await mkdir(dir, { recursive: true });
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     await app.press("id:open-settings-dialog");
     await app.waitFor("id:settings-dialog");
     // The interface tab holds the theme and the font settings.
@@ -637,7 +637,7 @@ test("sets custom UI and code fonts in the interface settings tab", async () => 
 
 test("selects the interface language", async () => {
   // The system asks for English: the app follows it until a language is chosen.
-  const app = await open("..", { ...WINDOW, locale: "en-US" });
+  const app = await open("..", { ...WINDOW_READY, locale: "en-US" });
   await app.press("id:open-settings-dialog");
   await app.waitFor("id:settings-dialog");
   await app.press("id:settings-tab-interface");

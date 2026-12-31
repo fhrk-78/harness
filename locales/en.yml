@@ -313,3 +313,16 @@ enum:
   mcp_purpose_browseruse: Browser automation
   mcp_purpose_search_empty: No search providers have been registered.
   mcp_purpose_browseruse_empty: No browser automation providers have been registered.
+onboarding:
+  back: Back
+  description: Set your theme, send key and response notifications before you start.
+  next: Next
+  notify_response_description: Show an OS notification when an agent response completes. Not shown in the TUI.
+  notify_response_title: Response notifications
+  send_key_description: Choose the key that sends a message (Shift+Enter adds a newline). The TUI always sends with Enter.
+  send_key_title: Send key
+  start: Get started
+  step: "Step %{current} of %{total}"
+  theme_description: Choose the app appearance. System follows the OS light/dark setting.
+  theme_title: Theme
+  title: Welcome to fhrk-78/harness

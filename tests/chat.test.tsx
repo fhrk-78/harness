@@ -2,13 +2,13 @@
 // exporting messages, @ mentions and message wrapping.
 import { expect, open, test } from "nsh/test";
 import { exists, mkdir, readFile, rmdir, unlink, writeFile } from "fs/promises";
-import { makeWorkspace, removeWorkspace, WINDOW } from "./helpers";
+import { makeWorkspace, removeWorkspace, WINDOW, WINDOW_READY } from "./helpers";
 
 test("switches between Action and Chat modes next to the model selector", async () => {
   const dir = makeWorkspace("modes");
   await mkdir(dir, { recursive: true });
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     await app.type("id:workspace-input", dir);
     await app.submit("id:workspace-input");
     await app.waitFor("id:chat-mode-action");
@@ -41,7 +41,7 @@ test("switches approval policy between manual, auto and full access", async () =
   const dir = makeWorkspace("approval-policy");
   await mkdir(dir, { recursive: true });
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     await app.type("id:workspace-input", dir);
     await app.submit("id:workspace-input");
     await app.waitFor("id:approval-policy-trigger");
@@ -79,7 +79,7 @@ test("shows a status while the agent is working and nothing when idle", async ()
   const dir = makeWorkspace("status");
   await mkdir(dir, { recursive: true });
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     await app.type("id:workspace-input", dir);
     await app.submit("id:workspace-input");
     // With nothing to do there is no status in the chat header.
@@ -111,7 +111,7 @@ test("shows ツール実行中 while a sub-agent tool call is running", async ()
   const dir = makeWorkspace("status-tools");
   await mkdir(dir, { recursive: true });
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     await app.type("id:workspace-input", dir);
     await app.submit("id:workspace-input");
     await app.type("id:message-input", "サブエージェントに待機して調査させて");
@@ -129,7 +129,7 @@ test("queues a message while a proposal is pending and sends it after the turn",
   const dir = makeWorkspace("message-queue");
   await mkdir(dir, { recursive: true });
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     await app.type("id:workspace-input", dir);
     await app.submit("id:workspace-input");
     await app.type("id:message-input", "hello.txt を作成して");
@@ -154,7 +154,7 @@ test("copies individual messages from below each message", async () => {
   const dir = makeWorkspace("copy");
   await mkdir(dir, { recursive: true });
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     // There is no copy button in the top bar before a conversation starts.
     expect(app.shows("id:copy-chat")).toBe(false);
 
@@ -215,7 +215,7 @@ test("shows a short-lived notice at the top after copying a message", async () =
   const dir = makeWorkspace("copy-notice");
   await mkdir(dir, { recursive: true });
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     await app.type("id:workspace-input", dir);
     await app.submit("id:workspace-input");
     await app.type("id:message-input", "hello.txt を作成して");
@@ -257,7 +257,7 @@ test("exports the conversation to a Markdown file", async () => {
   const dir = makeWorkspace("export");
   await mkdir(dir, { recursive: true });
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     // The export button is disabled while the conversation is empty.
     expect(app.shows("id:export-conversation")).toBe(true);
     let blocked = false;
@@ -339,7 +339,7 @@ test("attaches workspace files and skills with @ mentions", async () => {
     "---\nname: alpha-skill\ndescription: Alpha skill for tests\n---\n\n# Alpha body\n",
   );
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     await app.type("id:workspace-input", dir);
     await app.submit("id:workspace-input");
     await app.waitFor("id:session-0");
@@ -400,7 +400,7 @@ test("attaches files picked with the attach button", async () => {
   const dir = makeWorkspace("attachments");
   await mkdir(dir, { recursive: true });
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     await app.type("id:workspace-input", dir);
     await app.submit("id:workspace-input");
     await app.waitFor("id:session-0");
@@ -510,7 +510,7 @@ test("scrolls the thread to the latest message from the chat header", async () =
   const dir = makeWorkspace("scroll-latest");
   await mkdir(dir, { recursive: true });
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     // The header button exists and is disabled while the conversation is empty.
     expect(app.shows("id:scroll-to-latest")).toBe(true);
     expect(app.texts()).toContain("最新のメッセージを表示する");
@@ -574,7 +574,7 @@ test("wraps long user messages inside the chat column", async () => {
   const dir = makeWorkspace("wrap");
   await mkdir(dir, { recursive: true });
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     await app.type("id:workspace-input", dir);
     await app.submit("id:workspace-input");
     await app.type(

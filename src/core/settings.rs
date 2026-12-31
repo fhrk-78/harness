@@ -11,6 +11,66 @@ use crate::core::custom_provider::{self, CustomProviderConfig};
 const FILE_NAME: &str = "settings.json";
 /// Version of the settings file schema written by this build.
 pub(crate) const SCHEMA_VERSION: u32 = 1;
+/// `schema_version` of onboarding choices kept in the app's key-value
+/// storage (`nsh/storage`).
+const ONBOARDING_STORAGE_VERSION: u32 = 1;
+/// Key of the onboarding entry in the app's key-value storage.
+pub(crate) const ONBOARDING_STORAGE_KEY: &str = "onboarding";
+
+/// The choices made on the first-launch onboarding screen, kept in the
+/// app's storage (`nsh/storage`, `storage.json` in `data_dir`) so they
+/// apply when the headless test runner has no `data_dir` either. A missing
+/// or unreadable entry means "show onboarding", which is what a first
+/// launch sees.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OnboardingSettings {
+	/// Schema version of the stored entry.
+	#[serde(default)]
+	pub schema_version: u32,
+	pub theme_mode: ThemeMode,
+	pub send_key: SendKey,
+	pub notify_response: bool,
+}
+
+impl Default for OnboardingSettings {
+	fn default() -> Self {
+		Self {
+			schema_version: ONBOARDING_STORAGE_VERSION,
+			theme_mode: ThemeMode::default(),
+			send_key: SendKey::default(),
+			notify_response: false,
+		}
+	}
+}
+
+/// Applies onboarding choices to an [`AppSettings`] (used when the
+/// settings could not be saved yet, e.g. no data directory).
+impl AppSettings {
+	/// The settings with `onboarding`'s choices applied.
+	pub fn with_onboarding(mut self, onboarding: &OnboardingSettings) -> Self {
+		self.theme_mode = onboarding.theme_mode;
+		self.send_key = onboarding.send_key;
+		self.notify_response = onboarding.notify_response;
+		self
+	}
+}
+
+/// Parses the stored onboarding entry. `None` when the text is missing or
+/// not valid onboarding JSON (the screen is shown again).
+pub fn parse_onboarding(text: Option<&str>) -> Option<OnboardingSettings> {
+	let mut onboarding: OnboardingSettings = serde_json::from_str(text?).ok()?;
+	onboarding.schema_version = ONBOARDING_STORAGE_VERSION;
+	Some(onboarding)
+}
+
+/// Serializes onboarding choices for storage.
+pub fn onboarding_to_json(onboarding: &OnboardingSettings) -> String {
+	serde_json::to_string(&OnboardingSettings {
+		schema_version: ONBOARDING_STORAGE_VERSION,
+		..onboarding.clone()
+	})
+	.unwrap_or_default()
+}
 
 /// Default text size in points for the app's UI (`None` in the settings
 /// follows the system's text size, which is this at scale 1).

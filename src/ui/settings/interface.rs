@@ -271,7 +271,7 @@ fn language_select(ctrl: &Controller) -> AnyElement {
 const FOLLOW_SYSTEM_VALUE: &str = "@system";
 
 /// The appearance dropdown: system, light or dark.
-fn theme_select(ctrl: &Controller) -> AnyElement {
+pub(in crate::ui) fn theme_select(ctrl: &Controller) -> AnyElement {
 	let items: Vec<SelectItem> = ThemeMode::ALL
 		.iter()
 		.map(|mode| SelectItem::new(mode.key(), t!(mode.label_key())))

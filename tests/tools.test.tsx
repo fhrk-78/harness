@@ -2,7 +2,7 @@
 // results are folded into one accordion per run.
 import { expect, open, test } from "nsh/test";
 import { mkdir, writeFile } from "fs/promises";
-import { makeWorkspace, removeWorkspace, WINDOW } from "./helpers";
+import { makeWorkspace, removeWorkspace, WINDOW_READY } from "./helpers";
 
 test("searches workspace files with a regex without approval", async () => {
   const dir = makeWorkspace("search");
@@ -10,7 +10,7 @@ test("searches workspace files with a regex without approval", async () => {
   await writeFile(`${dir}/notes.txt`, "first line\nSearch Target here\nlast line\n");
   await writeFile(`${dir}/other.txt`, "no match\n");
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     await app.type("id:workspace-input", dir);
     await app.submit("id:workspace-input");
     await app.type("id:message-input", "ファイルを検索して");
@@ -39,7 +39,7 @@ test("groups consecutive tool calls and results into one accordion", async () =>
   await mkdir(dir, { recursive: true });
   await writeFile(`${dir}/notes.txt`, "first match\nsecond match\n");
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     await app.type("id:workspace-input", dir);
     await app.submit("id:workspace-input");
     await app.type("id:message-input", "連続検索して");
@@ -78,7 +78,7 @@ test("shows the newest 10 tool entries first and reveals older entries with も�
     "Search Target 1\nSearch Target 2\nSearch Target 3\nSearch Target 4\nSearch Target 5\nSearch Target 6\n",
   );
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     await app.type("id:workspace-input", dir);
     await app.submit("id:workspace-input");
     await app.type("id:message-input", "大量検索して");
@@ -115,7 +115,7 @@ test("asks clarifying questions with the ask_user tool", async () => {
   const dir = makeWorkspace("ask-user");
   await mkdir(dir, { recursive: true });
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     // Enable notifications so the question notification path is exercised too.
     await app.press("id:open-settings-dialog");
     await app.waitFor("id:settings-dialog");
@@ -167,7 +167,7 @@ test("runs read-only sub-agents through the subagent tool", async () => {
   await mkdir(dir, { recursive: true });
   await writeFile(`${dir}/notes.txt`, "Search Target line\n");
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     await app.type("id:workspace-input", dir);
     await app.submit("id:workspace-input");
     await app.type("id:message-input", "サブエージェントに調査させて");
@@ -199,7 +199,7 @@ test("sets the session goal and todo list with the set_goal and set_todo tools",
   const dir = makeWorkspace("todo");
   await mkdir(dir, { recursive: true });
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     await app.type("id:workspace-input", dir);
     await app.submit("id:workspace-input");
     // No todo list is shown before the agent sets one.

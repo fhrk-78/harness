@@ -62,6 +62,45 @@ pub(super) enum SettingsTab {
 	About,
 }
 
+/// The steps of the first-launch onboarding screen, in screen order: theme,
+/// send key and response notifications.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum OnboardingStep {
+	/// Choose the appearance (system, light or dark).
+	#[default]
+	Theme,
+	/// Choose which key sends a chat message.
+	SendKey,
+	/// Choose whether to show OS notifications when a response completes.
+	NotifyResponse,
+}
+
+impl OnboardingStep {
+	/// Every step, in screen order.
+	pub(super) const ALL: &'static [OnboardingStep] = &[
+		OnboardingStep::Theme,
+		OnboardingStep::SendKey,
+		OnboardingStep::NotifyResponse,
+	];
+
+	/// The 1-based position shown in the step caption.
+	pub(super) fn number(self) -> usize {
+		Self::ALL
+			.iter()
+			.position(|step| *step == self)
+			.map_or(1, |index| index + 1)
+	}
+
+	/// The step after this one (`None` on the last step).
+	pub(super) fn next(self) -> Option<OnboardingStep> {
+		Self::ALL
+			.iter()
+			.position(|step| *step == self)
+			.and_then(|index| Self::ALL.get(index + 1))
+			.copied()
+	}
+}
+
 /// The provider settings tab's inner tabs: genai adapters or custom
 /// OpenAI-compatible providers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -283,6 +322,9 @@ pub(crate) struct Controller {
 	/// Text of the short-lived notice shown at the top of the screen after
 	/// copying a chat message (`None`: hidden).
 	pub(super) copy_notice: Signal<Option<String>>,
+	/// Where the first-launch onboarding screen stands: `Some(step)` while it
+	/// is shown (`None`: main screen).
+	pub(super) onboarding: Signal<Option<OnboardingStep>>,
 	/// Whether the conversation export modal is open, the chosen save path,
 	/// and its validation/write error.
 	pub(super) export_open: Signal<bool>,
@@ -345,7 +387,26 @@ impl Controller {
 			.as_deref()
 			.map(system_prompt::load)
 			.unwrap_or_default();
-		let app_settings = data_dir.as_deref().map(settings::load).unwrap_or_default();
+		// First-launch onboarding: its stored choices put the theme, send key
+		// and notifications in place before the first paint; with nothing
+		// stored the onboarding screen is shown.
+		let stored_onboarding = settings::parse_onboarding(
+			nsh_core::storage::Storage::get_item(settings::ONBOARDING_STORAGE_KEY).as_deref(),
+		);
+		let app_settings = match data_dir.as_deref().map(settings::load) {
+			// The settings file is the source of truth when it exists (it is
+			// written during onboarding too, so a quit mid-way keeps the picks).
+			Some(saved) => saved,
+			// Without a settings file (headless runs), the stored onboarding
+			// choices are the saved values.
+			None => AppSettings::default()
+				.with_onboarding(&stored_onboarding.clone().unwrap_or_default()),
+		};
+		// The stored entry marks onboarding as finished; without it the screen
+		// is shown again (even with a settings file from a quit mid-way).
+		let onboarding_step = stored_onboarding
+			.is_none()
+			.then_some(OnboardingStep::default());
 		let auto_compact = app_settings.auto_compact;
 		let send_key = app_settings.send_key;
 		let theme_mode = app_settings.theme_mode;
@@ -464,6 +525,7 @@ impl Controller {
 			expanded_tool_groups: signal(BTreeSet::new()),
 			tool_group_pages: signal(BTreeMap::new()),
 			copy_notice: signal(None),
+			onboarding: signal(onboarding_step),
 			export_open: signal(false),
 			export_path: signal(String::new()),
 			export_error: signal(None),

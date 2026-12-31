@@ -175,7 +175,7 @@ fn send_key_note() -> AnyElement {
 }
 
 /// The send-key dropdown: Enter sends or Ctrl+Enter sends (disabled in TUI).
-fn send_key_select(ctrl: &Controller) -> AnyElement {
+pub(in crate::ui) fn send_key_select(ctrl: &Controller) -> AnyElement {
 	let terminal = Controller::is_terminal_idiom();
 	let items: Vec<SelectItem> = SendKey::ALL
 		.iter()
