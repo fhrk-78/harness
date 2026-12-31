@@ -1,5 +1,6 @@
 # v26.2.0
 
+- Enhance: インストールスクリプト `install/install.ps1` と `install/install.sh` を追加し、GitHub Release に `install.ps1` / `install.sh` として添付する。`releases/latest/download` から TUI の `.zip`（Windows）または `.tar.gz`（Linux）をダウンロードし、`%LOCALAPPDATA%\Programs\harness\bin`（Windows）または `~/.local/bin`（Linux、`~/.local/share/harness/f7h` へのシンボリックリンク）に `f7h` / `f7h.exe` を配置して PATH に登録する。README と `docs/overview.md` に使い方を追記
 - Enhance: Windows / Linux の TUI パッケージの実行ファイル名を `f7h`（Windows は `f7h.exe`）に変更。`nsh package --target tui` は `nsh.json` の `"name"`（`fhrk78-harness`）から `fhrk78harness` を生成するため、リリースワークフロー（`.github/workflows/release.yml`）と README のビルド手順でリネームし、Linux は `.tar.gz` を再作成するようにした
 - Enhance: リリースの GitHub Release 本文を `CHANGELOG.md` から取得するようにし、リリース処理を `scripts/release.mjs`（`check` / `body`）に集約。`softprops/action-gh-release` の `generate_release_notes: true` を `body_path: release-notes.md` に置き換え、バージョン一致の検証も `scripts/release.mjs check` を使うようにした。見出しが無いバージョンは Release へのリンクにフォールバックする
 - Enhance: 全項目が `completed` になった TODO リストを、次のユーザーメッセージ送信時に harness 側で自動クリアするようにした（`todo::all_completed` / `Controller::clear_finished_todos`）。新しいメッセージを送るとき（`send_composer_message`）とキューから次を送るとき（`start_next_queued_message`）に会話へ積む前に判定し、`Controller::todos` を空にして保存する。未着手・進行中の項目が残るリストは残す。Mock に「TODO 完了」を追加し E2E テストを追加、`docs/` を更新

@@ -126,7 +126,7 @@ genai ベースのプロバイダー管理・モデル切替・独自プロバ�
 
 ## リリース
 
-`v26.2.0` のような **semver の `v*` タグ**（`v<major>.<minor>.<patch>`、任意で `-<prerelease>` を付けた `v26.3.0-beta.1` など）を push すると、`.github/workflows/release.yml` が windows-latest と ubuntu-latest でパッケージをビルドし、GitHub Release を作成して以下の 5 ファイルを添付する。`-` を含むタグは prerelease として作成される。
+`v26.2.0` のような **semver の `v*` タグ**（`v<major>.<minor>.<patch>`、任意で `-<prerelease>` を付けた `v26.3.0-beta.1` など）を push すると、`.github/workflows/release.yml` が windows-latest と ubuntu-latest でパッケージをビルドし、GitHub Release を作成して以下の 7 ファイルを添付する。`-` を含むタグは prerelease として作成される。
 
 最初にタグのバージョン（先頭の `v` を除いた文字列）が `Cargo.toml` と `nsh.json` の `version` に一致するか検証する（例: `v26.2.0` は `26.2.0` が必須）。一致しない場合はビルドせず失敗する。
 最初にタグのバージョン（先頭の `v` を除いた文字列）が `Cargo.toml` と `nsh.json` の `version` に一致するか検証する（例: `v26.2.0` は `26.2.0` が必須）。一致しない場合はビルドせず失敗する。この検証と Release 本文の生成は `scripts/release.mjs` が行う（`node scripts/release.mjs check <tag>` / `node scripts/release.mjs body <tag>`）。Release 本文は `CHANGELOG.md` の該当バージョンの見出し（`# v<version>` または `# <version>`、旧 `26.beta-2` 形式は `# 26.beta-2`）から次の `# ` 見出しまでの内容を取得し、`softprops/action-gh-release` に `body_path: release-notes.md` として渡す（`generate_release_notes: true` は使わない）。`CHANGELOG.md` に該当する見出しが無ければ Release へのリンクにフォールバックする
@@ -136,6 +136,7 @@ genai ベースのプロバイダー管理・モデル切替・独自プロバ�
 - Linux GUI: `fhrk78-harness-x86_64.AppImage`（`nsh package --target linux --format appimage`）
 - Linux GUI: `fhrk78-harness.flatpak`（`nsh package --target linux --format flatpak`。マニフェストは `out/linux-flatpak/flatpak/dev.hapichan.harness.yml` に書かれるがリリースには添付しない）
 - Linux TUI: `fhrk78-harness-tui-linux.tar.gz`（展開した中の実行ファイルは `f7h`）
+- インストールスクリプト: `install.ps1`（Windows TUI）/ `install.sh`（Linux TUI）。`releases/latest/download` から `.zip` / `.tar.gz` を取得し、`%LOCALAPPDATA%\Programs\harness\bin` / `~/.local/bin` に `f7h`（Windows は `f7h.exe`）を配置して PATH に登録する（Linux は `~/.local/share/harness/f7h` へのシンボリックリンク、Windows はユーザー PATH に追加）
 
 Linux GUI の `.tar.gz`（`out/linux/fhrk78-harness.tar.gz`）はリリースに含めない。
 

@@ -198,6 +198,12 @@ jobs:
         shell: bash
         run: node scripts/release.mjs body "$GITHUB_REF_NAME" > release-notes.md
 
+      - name: Stage install scripts
+        shell: bash
+        run: |
+          mkdir -p release-assets
+          cp install/install.ps1 install/install.sh release-assets/
+
       - name: Download Windows GUI
         uses: actions/download-artifact@v8
         with:
@@ -242,3 +248,5 @@ jobs:
             release-assets/fhrk78-harness-x86_64.AppImage
             release-assets/fhrk78-harness.flatpak
             release-assets/fhrk78-harness-tui-linux.tar.gz
+            release-assets/install.ps1
+            release-assets/install.sh

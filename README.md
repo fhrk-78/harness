@@ -20,6 +20,18 @@ AIに作らせてるAIハーネス
 
 https://github.com/fhrk-78/harness/releases
 
+TUI（`f7h`）はインストールスクリプトでも入れられる（`%LOCALAPPDATA%\Programs\harness\bin` / `~/.local/bin` に配置して PATH に登録）。
+
+```powershell
+# Windows (PowerShell)
+irm https://github.com/fhrk-78/harness/releases/latest/download/install.ps1 | iex
+```
+
+```bash
+# Linux (TUI)
+curl -fsSL https://github.com/fhrk-78/harness/releases/latest/download/install.sh | sh
+```
+
 ```bash
 # Linux GUI (AppImage)
 chmod +x fhrk78-harness-x86_64.AppImage
