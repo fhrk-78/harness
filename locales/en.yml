@@ -46,6 +46,7 @@ chat:
   queue: Queue
   response_timeout: "Response timed out (300 seconds)"
   resume_queue: "Resume queue (%{count})"
+  scroll_to_latest: Scroll to latest message
   send: Send
   send_now: Send now
   send_now_unavailable: Cannot send immediately while a tool is running or confirmation is pending. Add the message to the queue instead.

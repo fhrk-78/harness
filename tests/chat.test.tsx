@@ -506,6 +506,70 @@ test("attaches files picked with the attach button", async () => {
   }
 });
 
+test("scrolls the thread to the latest message from the chat header", async () => {
+  const dir = makeWorkspace("scroll-latest");
+  await mkdir(dir, { recursive: true });
+  try {
+    const app = await open("..", WINDOW);
+    // The header button exists and is disabled while the conversation is empty.
+    expect(app.shows("id:scroll-to-latest")).toBe(true);
+    expect(app.texts()).toContain("最新のメッセージを表示する");
+    const scrollButton = app.layout("id:scroll-to-latest");
+    const exportButton = app.layout("id:export-conversation");
+    expect(scrollButton !== null && exportButton !== null).toBe(true);
+    if (scrollButton && exportButton) {
+      // The header keeps the three buttons side by side without overflowing.
+      expect(scrollButton.x).toBeGreaterThan(280);
+      expect(scrollButton.x + scrollButton.width).toBeLessThanOrEqual(exportButton.x);
+      expect(exportButton.x + exportButton.width).toBeLessThanOrEqual(WINDOW.width - 420);
+    }
+    let blocked = false;
+    try {
+      await app.press("id:scroll-to-latest");
+    } catch {
+      blocked = true;
+    }
+    expect(blocked).toBe(true);
+
+    await app.type("id:workspace-input", dir);
+    await app.submit("id:workspace-input");
+    // Three long turns make the thread taller than the viewport. Each turn
+    // adds 4 messages: user, assistant proposal, tool result, final answer.
+    for (let turn = 0; turn < 3; turn++) {
+      await app.type(
+        "id:message-input",
+        `長い会話 ${turn} ` + "折り返しを確認するためのメッセージです。".repeat(16),
+      );
+      await app.press("id:send");
+      await app.waitFor("id:approve");
+      await app.press("id:reject");
+      await app.waitUntil(() => !app.shows("id:approve"));
+      await app.waitFor("id:send");
+    }
+    expect(app.shows("id:chat-message-11")).toBe(true);
+    const latestAtBottom = app.layout("id:chat-message-11");
+    expect(latestAtBottom !== null).toBe(true);
+
+    // Scrolling up in the thread moves the latest message out of view.
+    await app.scroll("id:chat-thread", -100000);
+    await app.waitUntil(() => app.layout("id:chat-message-11")?.clipped === true);
+    const scrolledAway = app.layout("id:chat-message-11");
+    expect(scrolledAway?.clipped).toBe(true);
+
+    // The header button brings the latest message back into view at the bottom.
+    await app.press("id:scroll-to-latest");
+    await app.waitUntil(() => app.layout("id:chat-message-11")?.clipped === false);
+    const latest = app.layout("id:chat-message-11");
+    expect(latest !== null).toBe(true);
+    if (latest && latestAtBottom) {
+      expect(latest.clipped).toBe(false);
+      expect(Math.abs(latest.y - latestAtBottom.y)).toBeLessThan(2);
+    }
+  } finally {
+    await removeWorkspace(dir);
+  }
+});
+
 test("wraps long user messages inside the chat column", async () => {
   const dir = makeWorkspace("wrap");
   await mkdir(dir, { recursive: true });

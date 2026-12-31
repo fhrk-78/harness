@@ -142,6 +142,7 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 								None => view().into_element(),
 							}
 						}))
+						.child(scroll_to_latest_button(&ctrl, thread_ref))
 						.child(export_button(&ctrl))
 						.child(
 							button()
@@ -174,6 +175,7 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 		.child(
 			scroll()
 				.element_ref(&thread_ref)
+				.test_id("chat-thread")
 				.flex_1()
 				.w_full()
 				.min_h_0()
@@ -473,6 +475,49 @@ pub(super) fn chat_pane(ctrl: &Controller) -> impl IntoElement {
 						})),
 				),
 		)
+}
+
+/// The chat header's button that scrolls the thread back to the newest
+/// message (disabled while the conversation is empty).
+fn scroll_to_latest_button(ctrl: &Controller, thread_ref: ElementRef) -> AnyElement {
+	let disabled_ctrl = ctrl.clone();
+	let bg_ctrl = ctrl.clone();
+	let color_ctrl = ctrl.clone();
+	button()
+		.test_id("scroll-to-latest")
+		.px_3()
+		.py_2()
+		.rounded_md()
+		.border_1()
+		.border_color(move || theme().border)
+		.disabled(move || disabled_ctrl.conversation.get().is_empty())
+		.bg(move || {
+			if bg_ctrl.conversation.get().is_empty() {
+				theme().muted
+			} else {
+				theme().card
+			}
+		})
+		.on_press(move || thread_ref.scroll_to_end(false))
+		.child(
+			view()
+				.flex_row()
+				.items_center()
+				.gap_2()
+				.text_color(move || {
+					if color_ctrl.conversation.get().is_empty() {
+						theme().muted_foreground
+					} else {
+						theme().foreground
+					}
+				})
+				.child(icon(Tabler::ArrowBarDown).size(px(14.0)))
+				.child(
+					text(move || t!("chat.scroll_to_latest"))
+						.text_size(px(12.0)),
+				),
+		)
+		.into_element()
 }
 
 /// A small icon button that copies one chat message to the clipboard.

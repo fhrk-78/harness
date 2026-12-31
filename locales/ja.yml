@@ -45,6 +45,7 @@ chat:
   queue: キュー
   response_timeout: 応答がタイムアウトしました (300秒)
   resume_queue: "キュー再開 (%{count})"
+  scroll_to_latest: 最新のメッセージを表示する
   send: 送信
   send_now: 即時送信
   send_now_unavailable: ツールや確認の処理中は即時送信できません。キューに追加してください。
