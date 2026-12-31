@@ -75,12 +75,13 @@ impl ProviderTemplateCategory {
 		}
 	}
 
-	/// Japanese heading shown above the category's templates.
-	pub fn label(self) -> &'static str {
+	/// The catalog key (`locales/`) of the heading shown above the
+	/// category's templates.
+	pub fn label_key(self) -> &'static str {
 		match self {
-			ProviderTemplateCategory::Cloud => "クラウド",
-			ProviderTemplateCategory::Gateway => "ゲートウェイ",
-			ProviderTemplateCategory::Local => "ローカル",
+			ProviderTemplateCategory::Cloud => "enum.template_category_cloud",
+			ProviderTemplateCategory::Gateway => "enum.template_category_gateway",
+			ProviderTemplateCategory::Local => "enum.template_category_local",
 		}
 	}
 }
@@ -431,36 +432,41 @@ pub fn parse_models_response(body: &Value) -> Result<Vec<ModelMetadata>, String>
 		let max_context_tokens = first_u64(
 			object,
 			&[
-				&["context_length"],
-				&["max_input_tokens"],
-				&["context_window"],
-				&["max_model_len"],
-				&["max_tokens"],
-				&["top_provider", "context_length"],
-				&["limit", "context"],
+				&["context_length"], // OpenRouter, xAI, and many more
+				&["max_input_tokens"], // Anthropic
+				&["context_window"], // DeepSeek
+				&["max_model_len"], // vLLM
+				&["max_tokens"], // Anthropic
+				&["top_provider", "context_length"], // OpenRouter?
+				&["limit", "context"], // OpenCode?
+				&["model_info", "context_window"], // Alibaba Cloud
+				&["inputTokenLimit"], // Gemini
+				&["max_context_length"], // Mistral AI
 			],
 		);
 		let pricing = ModelPricing {
 			input: first_price(
 				object,
 				&[
-					&["pricing", "prompt"],
+					&["pricing", "prompt"], // OpenRouter
 					&["pricing", "input"],
 					&["input_cost_per_token"],
 					&["prompt_cost_per_token"],
 					&["prompt_token_cost"],
 					&["cost", "text", "input", "price"],
+					&["prompt_text_token_price"], // xAI
 				],
 			),
 			output: first_price(
 				object,
 				&[
-					&["pricing", "completion"],
+					&["pricing", "completion"], // OpenRouter
 					&["pricing", "output"],
 					&["output_cost_per_token"],
 					&["completion_cost_per_token"],
 					&["completion_token_cost"],
 					&["cost", "text", "output", "price"],
+					&["completion_text_token_price"], // xAI
 				],
 			),
 			cache_read: first_price(

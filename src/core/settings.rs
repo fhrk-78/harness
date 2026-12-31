@@ -11,6 +11,66 @@ use crate::core::custom_provider::{self, CustomProviderConfig};
 const FILE_NAME: &str = "settings.json";
 /// Version of the settings file schema written by this build.
 pub(crate) const SCHEMA_VERSION: u32 = 1;
+/// `schema_version` of onboarding choices kept in the app's key-value
+/// storage (`nsh/storage`).
+const ONBOARDING_STORAGE_VERSION: u32 = 1;
+/// Key of the onboarding entry in the app's key-value storage.
+pub(crate) const ONBOARDING_STORAGE_KEY: &str = "onboarding";
+
+/// The choices made on the first-launch onboarding screen, kept in the
+/// app's storage (`nsh/storage`, `storage.json` in `data_dir`) so they
+/// apply when the headless test runner has no `data_dir` either. A missing
+/// or unreadable entry means "show onboarding", which is what a first
+/// launch sees.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OnboardingSettings {
+	/// Schema version of the stored entry.
+	#[serde(default)]
+	pub schema_version: u32,
+	pub theme_mode: ThemeMode,
+	pub send_key: SendKey,
+	pub notify_response: bool,
+}
+
+impl Default for OnboardingSettings {
+	fn default() -> Self {
+		Self {
+			schema_version: ONBOARDING_STORAGE_VERSION,
+			theme_mode: ThemeMode::default(),
+			send_key: SendKey::default(),
+			notify_response: false,
+		}
+	}
+}
+
+/// Applies onboarding choices to an [`AppSettings`] (used when the
+/// settings could not be saved yet, e.g. no data directory).
+impl AppSettings {
+	/// The settings with `onboarding`'s choices applied.
+	pub fn with_onboarding(mut self, onboarding: &OnboardingSettings) -> Self {
+		self.theme_mode = onboarding.theme_mode;
+		self.send_key = onboarding.send_key;
+		self.notify_response = onboarding.notify_response;
+		self
+	}
+}
+
+/// Parses the stored onboarding entry. `None` when the text is missing or
+/// not valid onboarding JSON (the screen is shown again).
+pub fn parse_onboarding(text: Option<&str>) -> Option<OnboardingSettings> {
+	let mut onboarding: OnboardingSettings = serde_json::from_str(text?).ok()?;
+	onboarding.schema_version = ONBOARDING_STORAGE_VERSION;
+	Some(onboarding)
+}
+
+/// Serializes onboarding choices for storage.
+pub fn onboarding_to_json(onboarding: &OnboardingSettings) -> String {
+	serde_json::to_string(&OnboardingSettings {
+		schema_version: ONBOARDING_STORAGE_VERSION,
+		..onboarding.clone()
+	})
+	.unwrap_or_default()
+}
 
 /// Default text size in points for the app's UI (`None` in the settings
 /// follows the system's text size, which is this at scale 1).
@@ -47,12 +107,13 @@ impl ThemeMode {
 	/// Every choice, in selector order.
 	pub const ALL: &'static [ThemeMode] = &[ThemeMode::System, ThemeMode::Light, ThemeMode::Dark];
 
-	/// The label shown in the settings dropdown.
-	pub fn label(self) -> &'static str {
+	/// The catalog key (`locales/`) of the label shown in the settings
+	/// dropdown.
+	pub fn label_key(self) -> &'static str {
 		match self {
-			ThemeMode::System => "システム",
-			ThemeMode::Light => "ライト",
-			ThemeMode::Dark => "ダーク",
+			ThemeMode::System => "enum.theme_mode_system",
+			ThemeMode::Light => "enum.theme_mode_light",
+			ThemeMode::Dark => "enum.theme_mode_dark",
 		}
 	}
 
@@ -86,11 +147,12 @@ impl SendKey {
 	/// Every choice, in selector order.
 	pub const ALL: &'static [SendKey] = &[SendKey::Enter, SendKey::CtrlEnter];
 
-	/// The label shown in the settings dropdown.
-	pub fn label(self) -> &'static str {
+	/// The catalog key (`locales/`) of the label shown in the settings
+	/// dropdown.
+	pub fn label_key(self) -> &'static str {
 		match self {
-			SendKey::Enter => "Enterで送信（デフォルト）",
-			SendKey::CtrlEnter => "Enter+Ctrlで送信",
+			SendKey::Enter => "enum.send_key_enter",
+			SendKey::CtrlEnter => "enum.send_key_ctrl_enter",
 		}
 	}
 
@@ -241,6 +303,10 @@ pub struct AppSettings {
 	/// Custom text size in points for Markdown code and diff views. `None`
 	/// keeps [`CODE_DEFAULT_FONT_SIZE_PT`].
 	pub code_font_size: Option<f32>,
+	/// The language the app shows its text in (a BCP 47 tag such as `ja` or
+	/// `en`). `None` follows the user's preferred languages matched against
+	/// the available languages, falling back to English.
+	pub language: Option<String>,
 	/// API key overrides per provider key (genai `AdapterKind` lowercase).
 	/// Missing or empty falls back to the adapter's environment variable.
 	pub provider_api_keys: BTreeMap<String, String>,
@@ -274,6 +340,7 @@ impl Default for AppSettings {
 			ui_font_size: None,
 			code_font_family: None,
 			code_font_size: None,
+			language: None,
 			provider_api_keys: BTreeMap::new(),
 			provider_enabled: BTreeMap::new(),
 			disabled_skills: Vec::new(),
@@ -304,6 +371,11 @@ fn normalize_font_family(family: Option<&str>) -> Option<String> {
 
 fn normalize_font_size(size: Option<f32>) -> Option<f32> {
 	size.filter(|size| size.is_finite() && (MIN_FONT_SIZE_PT..=MAX_FONT_SIZE_PT).contains(size))
+}
+
+fn normalize_language(language: Option<&str>) -> Option<String> {
+	let language = language?.trim();
+	(!language.is_empty()).then(|| language.to_string())
 }
 
 fn normalize_api_keys(keys: &BTreeMap<String, String>) -> BTreeMap<String, String> {
@@ -440,6 +512,7 @@ pub fn load(data_dir: &Path) -> AppSettings {
 	settings.ui_font_size = normalize_font_size(settings.ui_font_size);
 	settings.code_font_family = normalize_font_family(settings.code_font_family.as_deref());
 	settings.code_font_size = normalize_font_size(settings.code_font_size);
+	settings.language = normalize_language(settings.language.as_deref());
 	settings.provider_api_keys = normalize_api_keys(&settings.provider_api_keys);
 	settings.provider_enabled = normalize_enabled(&settings.provider_enabled);
 	settings.disabled_skills = normalize_disabled_skills(&settings.disabled_skills);
@@ -464,6 +537,7 @@ pub fn save(data_dir: &Path, settings: &AppSettings) -> Result<(), String> {
 		ui_font_size: normalize_font_size(settings.ui_font_size),
 		code_font_family: normalize_font_family(settings.code_font_family.as_deref()),
 		code_font_size: normalize_font_size(settings.code_font_size),
+		language: normalize_language(settings.language.as_deref()),
 		provider_api_keys: normalize_api_keys(&settings.provider_api_keys),
 		provider_enabled: normalize_enabled(&settings.provider_enabled),
 		disabled_skills: normalize_disabled_skills(&settings.disabled_skills),

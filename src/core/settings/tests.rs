@@ -41,6 +41,7 @@ fn round_trips_helper_models_and_falls_back_on_invalid_files() {
 		ui_font_size: Some(15.0),
 		code_font_family: Some(" 'JetBrains Mono', monospace ".into()),
 		code_font_size: Some(12.5),
+		language: Some(" ja ".into()),
 		provider_api_keys: api_keys,
 		provider_enabled,
 		disabled_skills: vec![
@@ -146,6 +147,7 @@ fn round_trips_helper_models_and_falls_back_on_invalid_files() {
 			ui_font_size: Some(15.0),
 			code_font_family: Some("'JetBrains Mono', monospace".into()),
 			code_font_size: Some(12.5),
+			language: Some("ja".into()),
 			provider_api_keys: expected_api_keys,
 			provider_enabled: expected_provider_enabled,
 			disabled_skills: vec!["alpha".into(), "hide-skill".into()],
@@ -214,6 +216,7 @@ fn round_trips_helper_models_and_falls_back_on_invalid_files() {
 	assert_eq!(loaded.ui_font_size, None);
 	assert_eq!(loaded.code_font_family, None);
 	assert_eq!(loaded.code_font_size, None);
+	assert_eq!(loaded.language, None);
 	assert!(loaded.provider_api_keys.is_empty());
 	assert!(loaded.provider_enabled.is_empty());
 	assert!(loaded.disabled_skills.is_empty());
@@ -311,6 +314,21 @@ fn normalizes_font_settings() {
 }
 
 #[test]
+fn normalizes_language_setting() {
+	assert_eq!(normalize_language(None), None);
+	assert_eq!(normalize_language(Some("   ")), None);
+	assert_eq!(normalize_language(Some(" ja ")), Some("ja".into()));
+	let dir = temp_dir("language");
+	std::fs::create_dir_all(&dir).unwrap();
+	std::fs::write(path(&dir), r#"{"language":"  ja-JP  "}"#).unwrap();
+	assert_eq!(load(&dir).language.as_deref(), Some("ja-JP"));
+	// Older files without `language` follow the user's languages.
+	std::fs::write(path(&dir), r#"{"title_model":null}"#).unwrap();
+	assert_eq!(load(&dir).language, None);
+	let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn legacy_mcp_transports_default_to_empty_env_and_headers() {
 	let dir = temp_dir("mcp-legacy");
 	std::fs::create_dir_all(&dir).unwrap();
@@ -344,4 +362,36 @@ fn legacy_mcp_transports_default_to_empty_env_and_headers() {
 		loaded.mcp_servers[1].transport
 	);
 	let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn round_trips_and_rejects_onboarding_entries() {
+	// Missing or unreadable entries mean: show the onboarding screen.
+	assert!(parse_onboarding(None).is_none());
+	assert!(parse_onboarding(Some("not json")).is_none());
+	assert!(parse_onboarding(Some("{}")).is_none());
+
+	let choices = OnboardingSettings {
+		schema_version: SCHEMA_VERSION,
+		theme_mode: ThemeMode::Dark,
+		send_key: SendKey::CtrlEnter,
+		notify_response: true,
+	};
+	let raw = onboarding_to_json(&choices);
+	let parsed = parse_onboarding(Some(&raw)).unwrap();
+	assert_eq!(parsed.theme_mode, ThemeMode::Dark);
+	assert_eq!(parsed.send_key, SendKey::CtrlEnter);
+	assert!(parsed.notify_response);
+
+	// The stored choices put theme, send key and notifications into settings.
+	let settings = AppSettings::default().with_onboarding(&parsed);
+	assert_eq!(settings.theme_mode, ThemeMode::Dark);
+	assert_eq!(settings.send_key, SendKey::CtrlEnter);
+	assert!(settings.notify_response);
+
+	// Defaults round-trip too (system theme, Enter to send, notifications off).
+	let defaults = parse_onboarding(Some(&onboarding_to_json(&OnboardingSettings::default()))).unwrap();
+	assert_eq!(defaults.theme_mode, ThemeMode::System);
+	assert_eq!(defaults.send_key, SendKey::Enter);
+	assert!(!defaults.notify_response);
 }

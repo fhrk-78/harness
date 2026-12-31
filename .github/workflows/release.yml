@@ -3,9 +3,7 @@ name: Release
 on:
   push:
     tags:
-      - "*.alpha-*"
-      - "*.beta-*"
-      - "*.release-*"
+      - "v*"
 
 permissions:
   contents: write
@@ -18,37 +16,7 @@ jobs:
 
       - name: Verify tag matches Cargo.toml and nsh.json
         shell: bash
-        run: |
-          tag="${GITHUB_REF_NAME}"
-          if ! [[ "$tag" =~ ^([0-9]+)\.(alpha|beta|release)-([0-9]+)$ ]]; then
-            echo "::error::Invalid release tag: $tag"
-            exit 1
-          fi
-          year="${BASH_REMATCH[1]}"
-          channel="${BASH_REMATCH[2]}"
-          number="${BASH_REMATCH[3]}"
-          if [ "$number" -lt 1 ]; then
-            echo "::error::Release number must be at least 1: $tag"
-            exit 1
-          fi
-          case "$channel" in
-            alpha) major=0 ;;
-            beta) major=1 ;;
-            release) major=2 ;;
-          esac
-          expected="$year.$major.$((number - 1))"
-          cargo_version=$(awk '
-            { sub(/\r$/, "") }
-            /^\[/ { section = $0 }
-            section == "[package]" && /^version *=/ {
-              sub(/^version *= *"/, ""); sub(/".*$/, ""); print; exit
-            }
-          ' Cargo.toml)
-          nsh_version=$(python3 -c 'import json; print(json.load(open("nsh.json"))["version"])')
-          if [ "$cargo_version" != "$expected" ] || [ "$nsh_version" != "$expected" ]; then
-            echo "::error::$tag expects version $expected, but Cargo.toml has $cargo_version and nsh.json has $nsh_version"
-            exit 1
-          fi
+        run: node scripts/release.mjs check "$GITHUB_REF_NAME"
 
   build-windows:
     needs: check-version
@@ -100,6 +68,10 @@ jobs:
       - name: Package Windows TUI
         run: nsh package --target tui -o out/tui-windows
 
+      - name: Rename Windows TUI executable
+        shell: pwsh
+        run: Rename-Item -Path "out/tui-windows/fhrk78-harness/fhrk78harness.exe" -NewName "f7h.exe"
+
       - name: Archive Windows TUI
         shell: pwsh
         run: Compress-Archive -Path "out/tui-windows/fhrk78-harness" -DestinationPath "out/tui-windows/fhrk78-harness-tui-windows.zip" -Force
@@ -127,7 +99,9 @@ jobs:
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgtk-4-dev clang pkg-config libssl-dev
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-4-dev clang pkg-config libssl-dev \
+            flatpak flatpak-builder
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -137,11 +111,31 @@ jobs:
         with:
           version: v0.10.1
 
-      - name: Package Linux GUI
-        run: nsh package --target linux -o out/linux
+      # `nsh package --target linux --format appimage` runs appimagetool on
+      # PATH (or NSH_APPIMAGETOOL). The release is pinned by its SHA-256.
+      - name: Install appimagetool
+        run: |
+          url="https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage"
+          curl -fsSL -o appimagetool "$url"
+          echo "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  appimagetool" | sha256sum -c -
+          chmod +x appimagetool
+          sudo mv appimagetool /usr/local/bin/appimagetool
 
-      - name: Rename Linux GUI archive
-        run: mv out/linux/fhrk78-harness.tar.gz out/linux/fhrk78-harness-linux.tar.gz
+      # `nsh package --target linux --format flatpak` writes the manifest and,
+      # with flatpak-builder and flatpak installed, builds the `.flatpak`
+      # bundle on the GNOME runtime from flathub. `--user` keeps the runtime
+      # and SDK in the runner's home, and Ubuntu's AppArmor policy needs
+      # unprivileged user namespaces for bubblewrap.
+      - name: Set up Flathub
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+
+      - name: Package Linux GUI as AppImage
+        run: nsh package --target linux --format appimage -o out/linux
+
+      - name: Package Linux GUI as Flatpak
+        run: nsh package --target linux --format flatpak -o out/linux-flatpak
 
       - name: Pin bundled nshm crates to NSH 0.10.1
         run: |
@@ -163,14 +157,26 @@ jobs:
       - name: Package Linux TUI
         run: nsh package --target tui -o out/tui-linux
 
+      - name: Rename Linux TUI executable and re-archive
+        run: |
+          mv out/tui-linux/fhrk78-harness/fhrk78harness out/tui-linux/fhrk78-harness/f7h
+          tar -czf out/tui-linux/fhrk78-harness.tar.gz -C out/tui-linux fhrk78-harness
+
       - name: Rename Linux TUI archive
         run: mv out/tui-linux/fhrk78-harness.tar.gz out/tui-linux/fhrk78-harness-tui-linux.tar.gz
 
-      - name: Upload Linux GUI
+      - name: Upload Linux GUI AppImage
         uses: actions/upload-artifact@v7
         with:
-          name: linux-gui
-          path: out/linux/fhrk78-harness-linux.tar.gz
+          name: linux-appimage
+          path: out/linux/fhrk78-harness-x86_64.AppImage
+          if-no-files-found: error
+
+      - name: Upload Linux GUI Flatpak
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-flatpak
+          path: out/linux-flatpak/fhrk78-harness.flatpak
           if-no-files-found: error
 
       - name: Upload Linux TUI
@@ -186,6 +192,18 @@ jobs:
       - build-linux
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
+
+      - name: Generate release notes from CHANGELOG.md
+        shell: bash
+        run: node scripts/release.mjs body "$GITHUB_REF_NAME" > release-notes.md
+
+      - name: Stage install scripts
+        shell: bash
+        run: |
+          mkdir -p release-assets
+          cp install/install.ps1 install/install.sh release-assets/
+
       - name: Download Windows GUI
         uses: actions/download-artifact@v8
         with:
@@ -198,10 +216,16 @@ jobs:
           name: windows-tui
           path: release-assets
 
-      - name: Download Linux GUI
+      - name: Download Linux GUI AppImage
         uses: actions/download-artifact@v8
         with:
-          name: linux-gui
+          name: linux-appimage
+          path: release-assets
+
+      - name: Download Linux GUI Flatpak
+        uses: actions/download-artifact@v8
+        with:
+          name: linux-flatpak
           path: release-assets
 
       - name: Download Linux TUI
@@ -215,11 +239,14 @@ jobs:
         with:
           name: ${{ github.ref_name }}
           tag_name: ${{ github.ref_name }}
-          prerelease: ${{ contains(github.ref_name, '.alpha-') || contains(github.ref_name, '.beta-') }}
-          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          body_path: release-notes.md
           fail_on_unmatched_files: true
           files: |
             release-assets/fhrk78-harness-setup.exe
             release-assets/fhrk78-harness-tui-windows.zip
-            release-assets/fhrk78-harness-linux.tar.gz
+            release-assets/fhrk78-harness-x86_64.AppImage
+            release-assets/fhrk78-harness.flatpak
             release-assets/fhrk78-harness-tui-linux.tar.gz
+            release-assets/install.ps1
+            release-assets/install.sh

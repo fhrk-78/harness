@@ -64,9 +64,7 @@ impl Controller {
 				.iter()
 				.any(|p| matches!(p.status, ProposalStatus::Pending | ProposalStatus::Running))
 		{
-			self.error.set(Some(
-				"ツールや確認の処理中は即時送信できません。キューに追加してください。".into(),
-			));
+			self.error.set(Some(t!("chat.send_now_unavailable")));
 			return;
 		}
 		self.immediate_send.set(true);
@@ -85,8 +83,7 @@ impl Controller {
 			self.open_default_workspace();
 		}
 		if self.workspace.get_untracked().is_none() {
-			self.error
-				.set(Some("先にワークスペースを開いてください。".into()));
+			self.error.set(Some(t!("chat.workspace_required")));
 			return;
 		}
 		self.input_text.set(String::new());
@@ -124,6 +121,9 @@ impl Controller {
 			self.save_session();
 			return;
 		}
+		// A finished todo list (every item completed) belongs to the previous
+		// message: a new user message clears it before the turn starts.
+		self.clear_finished_todos();
 		self.conversation
 			.update(|messages| messages.push(user_message));
 		let messages = self.conversation.get_untracked();
@@ -322,7 +322,7 @@ impl Controller {
 						_ = wait_until_cancelled(&cancel_watch) => return,
 						_ = tokio::time::sleep(Duration::from_secs(300)) => {
 							cancel_watch.store(true, Ordering::SeqCst);
-							ctrl.error.set(Some("応答がタイムアウトしました (300秒)".into()));
+							ctrl.error.set(Some(t!("chat.response_timeout")));
 							ctrl.busy.set(false);
 							ctrl.tool_running.set(false);
 							ctrl.cancel.borrow_mut().take();
@@ -357,8 +357,7 @@ impl Controller {
 						ProviderEvent::ToolCalls(calls) => {
 							ctrl.streaming.set(false);
 							if ctrl.mode.get_untracked() != AgentMode::Action {
-								ctrl.error
-									.set(Some("Chat モードではツールを利用できません。".into()));
+								ctrl.error.set(Some(t!("chat.chat_mode_no_tools")));
 								ctrl.busy.set(false);
 								ctrl.cancel.borrow_mut().take();
 								ctrl.save_session();
@@ -434,9 +433,19 @@ impl Controller {
 		self.queued_messages.update(|queue| {
 			queue.remove(0);
 		});
+		self.clear_finished_todos();
 		self.conversation.update(|messages| messages.push(next));
 		self.save_session();
 		self.start_turn(self.conversation.get_untracked());
 		true
+	}
+
+	/// Clears the session's todo list when every item is completed (the
+	/// list is finished work): a new user message starts a new task, so the
+	/// review pane and the system prompt do not keep the old checklist.
+	pub(super) fn clear_finished_todos(&self) {
+		if todo::all_completed(&self.todos.get_untracked()) {
+			self.todos.set(Vec::new());
+		}
 	}
 }

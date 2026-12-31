@@ -2,13 +2,13 @@
 // written or run, and stopping while a proposal is pending rejects it.
 import { expect, open, test } from "nsh/test";
 import { exists, mkdir, readFile } from "fs/promises";
-import { makeWorkspace, removeWorkspace, WINDOW } from "./helpers";
+import { makeWorkspace, removeWorkspace, WINDOW_READY } from "./helpers";
 
 test("approves a proposed change and writes the file", async () => {
   const dir = makeWorkspace("approve");
   await mkdir(dir, { recursive: true });
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     await app.type("id:workspace-input", dir);
     await app.submit("id:workspace-input");
     expect(app.value("id:workspace-input")).toContain(dir.split("/").pop()!);
@@ -50,7 +50,7 @@ test("rejects a proposed change and leaves the workspace untouched", async () =>
   const dir = makeWorkspace("reject");
   await mkdir(dir, { recursive: true });
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     await app.type("id:workspace-input", dir);
     await app.submit("id:workspace-input");
 
@@ -70,7 +70,7 @@ test("approves a proposed command and shows its output", async () => {
   const dir = makeWorkspace("command");
   await mkdir(dir, { recursive: true });
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     await app.type("id:workspace-input", dir);
     await app.submit("id:workspace-input");
     await app.type("id:message-input", "コマンドを実行して");
@@ -103,7 +103,7 @@ test("rejects a proposed command without running it", async () => {
   const dir = makeWorkspace("command-reject");
   await mkdir(dir, { recursive: true });
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     await app.type("id:workspace-input", dir);
     await app.submit("id:workspace-input");
     await app.type("id:message-input", "コマンドを実行して");
@@ -123,7 +123,7 @@ test("stopping while awaiting approval rejects the proposal", async () => {
   const dir = makeWorkspace("stop");
   await mkdir(dir, { recursive: true });
   try {
-    const app = await open("..", WINDOW);
+    const app = await open("..", WINDOW_READY);
     await app.type("id:workspace-input", dir);
     await app.submit("id:workspace-input");
     await app.type("id:message-input", "hello.txt を作成して");

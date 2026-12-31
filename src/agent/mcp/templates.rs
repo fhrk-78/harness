@@ -35,18 +35,18 @@ impl McpPurpose {
 	}
 
 	/// The category heading shown in the server list.
-	pub(crate) fn label(self) -> &'static str {
+	pub(crate) fn label_key(self) -> &'static str {
 		match self {
-			McpPurpose::Search => "検索プロバイダー",
-			McpPurpose::BrowserUse => "ブラウザ操作",
+			McpPurpose::Search => "enum.mcp_purpose_search",
+			McpPurpose::BrowserUse => "enum.mcp_purpose_browseruse",
 		}
 	}
 
 	/// Empty-state text when no server is in this category.
-	pub(crate) fn empty_label(self) -> &'static str {
+	pub(crate) fn empty_label_key(self) -> &'static str {
 		match self {
-			McpPurpose::Search => "登録済みの検索プロバイダーはありません。",
-			McpPurpose::BrowserUse => "登録済みのブラウザ操作プロバイダーはありません。",
+			McpPurpose::Search => "enum.mcp_purpose_search_empty",
+			McpPurpose::BrowserUse => "enum.mcp_purpose_browseruse_empty",
 		}
 	}
 

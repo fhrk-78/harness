@@ -7,16 +7,16 @@ use nsh_icon_tabler::Tabler;
 use crate::core::skills::SkillScope;
 
 use super::super::controller::Controller;
-use super::super::widgets::label;
+use super::super::widgets::label_key;
 use super::segment_toggle_button;
 pub(super) fn skills_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 	let ctrl = ctrl.clone();
 	view()
 		.flex_col()
 		.gap_3()
-		.child(label(Tabler::Book, "スキル"))
+		.child(label_key(Tabler::Book, "skills.title"))
 		.child(
-			text("現在認識しているスキルです。オフにしたスキルはスキルカタログと read_skill から除外されます。")
+			text(move || t!("skills.description"))
 				.text_size(px(12.0))
 				.text_color(move || theme().muted_foreground),
 		)
@@ -28,7 +28,7 @@ pub(super) fn skills_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 					.flex_col()
 					.gap_2()
 					.child(
-						text("認識しているスキルはありません。~/.agents/skills やワークスペースの .agents/skills に <name>/SKILL.md を置くと表示されます。")
+						text(move || t!("skills.empty"))
 							.text_size(px(12.0))
 							.text_color(move || theme().muted_foreground),
 					)
@@ -39,9 +39,9 @@ pub(super) fn skills_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 				let enabled = !disabled.iter().any(|name| name == &skill.name);
 				let toggle_ctrl = ctrl.clone();
 				let skill_name = skill.name.clone();
-				let scope = match skill.scope {
-					SkillScope::User => "ユーザー",
-					SkillScope::Workspace => "ワークスペース",
+				let scope_key = match skill.scope {
+					SkillScope::User => "skills.scope_user",
+					SkillScope::Workspace => "skills.scope_workspace",
 				};
 				column = column.child(
 					view()
@@ -52,13 +52,7 @@ pub(super) fn skills_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 						.rounded_md()
 						.border_1()
 						.border_color(move || theme().border)
-						.bg(move || {
-							if enabled {
-								theme().card
-							} else {
-								theme().muted
-							}
-						})
+						.bg(move || if enabled { theme().card } else { theme().muted })
 						.child(
 							view()
 								.flex_1()
@@ -89,7 +83,7 @@ pub(super) fn skills_panel(ctrl: &Controller) -> impl IntoElement + use<> {
 										}),
 								)
 								.child(
-									text(format!("スコープ: {scope}"))
+									text(move || t!("skills.scope", scope = t!(scope_key)))
 										.text_size(px(11.0))
 										.text_color(move || theme().muted_foreground),
 								),

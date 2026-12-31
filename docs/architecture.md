@@ -1,4 +1,4 @@
-﻿# アーキテクチャ
+# アーキテクチャ
 
 ## ディレクトリ構成
 
@@ -9,7 +9,7 @@ src/
   core/                 # NSH 非依存のドメインモジュール（cargo test で検証）
     mod.rs
     storage.rs          # 半永続保存ディレクトリ `~/.fhrk78-harness` の解決（main.rs 用）
-    settings.rs         # AppSettings / ModelChoice / SendKey / ThemeMode / フォント設定 / provider_api_keys / provider_enabled / disabled_skills / mcp_servers（McpServerConfig・McpTransport）/ custom_providers と settings.json の保存・復元
+    settings.rs         # AppSettings / ModelChoice / SendKey / ThemeMode / フォント設定 / language（表示言語の保存値）/ provider_api_keys / provider_enabled / disabled_skills / mcp_servers（McpServerConfig・McpTransport）/ custom_providers と settings.json の保存・復元、OnboardingSettings（オンボーディングの選択の JSON 化・解析、onboarding ストレージキー）
     settings/tests.rs   # settings の単体テスト
     session.rs          # セッションの保存・復元（sessions/index.json + sessions/<id>.json、旧 session.json 移行、待機中の `ask_user` 質問 PendingQuestion の保存・復元）
     workspace.rs        # パス検証、読み書き、正規表現検索（search_files の単一/複数ファイル検索）、ChangeProposal、適用・競合検出、コマンド実行
@@ -24,6 +24,7 @@ src/
     subagent.rs         # `subagent` ツールの読み取り専用サブエージェント（バックグラウンド実行・状態/結果/キャンセル管理・SubagentManager）
     todo.rs             # エージェントが `set_goal` / `set_todo` で維持する目標と TODO（TodoStatus・TodoItem・正規化・プロンプトセクション・要約）
     custom_provider.rs  # 独自 OpenAI 互換プロバイダーの設定・正規化、テンプレート定義（クラウド/ゲートウェイ/ローカル）、/models からの最大コンテキストと料金メタデータ取得・解析・表示整形（CustomProviderConfig / ModelMetadata）
+    localization.rs     # 表示言語の一覧（LANGUAGES）、Language（タグ・自称）、locales/ だけにあるタグの追加、OS の優先言語の突き合わせ（match_tag）と既定言語（DEFAULT_LOCALE = en）
     custom_provider/tests.rs # custom_provider の単体テスト
   agent/
     mod.rs              # プロバイダ非依存の型・AgentMode・ToolScope・ApprovalPolicy・AgentProvider trait・ProviderConfig・CompletionTarget/CustomEndpoint
@@ -42,14 +43,15 @@ src/
       compact.rs        # コンテキスト圧縮（古い会話の要約、直近メッセージの保持、要約プロンプト）
       compact/tests.rs  # compact の単体テスト
   ui/
-    mod.rs              # shell（設定フルページ / ワークスペースレイアウトの切替、削除確認・MCP 編集・エクスポートの各モーダル）と main_pane
+    mod.rs              # shell（オンボーディング / 設定フルページ / ワークスペースレイアウトの切替、削除確認・MCP 編集・エクスポートの各モーダル）と main_pane
+    onboarding.rs       # 初回起動のオンボーディング画面（テーマ・送信キー・レスポンス通知の 3 ステップ）
     controller.rs       # Controller（シグナル状態と new()）
     controller/
       helpers.rs        # Controller の純粋関数（スラッシュコマンド候補、メンション候補、通知プレビュー、コンテキスト上限解決、コマンド結果整形、MCP フォーム変換）
       providers.rs      # genai プロバイダーの有効判定・モデル一覧・選択・API キー上書き
       custom_providers.rs # 独自プロバイダーの追加・削除・オン/オフ・モデル取得
       sessions.rs       # セッションとワークスペースの切替・保存・削除
-      app_settings.rs   # 設定（モード・承認ポリシー・テーマ・フォント・スキル・ミニモデル・プロンプトセグメント）
+      app_settings.rs   # 設定（モード・承認ポリシー・テーマ・フォント・表示言語 language_options / shown_language / select_language / apply_language・スキル・ミニモデル・プロンプトセグメント）
       input.rs          # コンポーザー（入力・候補・添付・エクスポート・質問・ツールグループ）
       mcp_servers.rs    # MCP サーバーの追加・編集・削除・接続状態イベント
       subagents.rs      # サブエージェントのイベント・状態・`subagent` ツール呼び出し
@@ -65,7 +67,7 @@ src/
     settings/
       mod.rs            # 設定フルページの骨組み（全般〜情報タブの縦タブ、ヘッダー、スクロール内容、タブ切替、segment_toggle_button）
       general.rs        # 「全般」タブ（ミニモデル、送信キー、自動圧縮、レスポンス通知）
-      interface.rs      # 「インターフェイス」タブ（テーマ、UI / コードのフォントと文字サイズ）
+      interface.rs      # 「インターフェイス」タブ（表示言語の language-select、テーマ、UI / コードのフォントと文字サイズ）
       providers/        # 「プロバイダー」タブ（内側タブで genai と独自プロバイダーを切替）
         mod.rs          # 内側タブ（genai / 独自プロバイダー）
         genai.rs        # genai プロバイダー一覧（検索・カード・API キー・モデル一覧）
@@ -86,6 +88,7 @@ AGENTS.md               # エージェント向けの入口（読むべき docs 
 
 - `core/`・`agent/`（`agent/helper/` を含む）は NSH UI に依存させない（`cargo test` で検証するため）。`agent/genai_provider.rs` は genai crate に、`agent/mcp/mod.rs` は rmcp crate に、`core/custom_provider.rs` は reqwest crate に依存するが NSH には依存しない
 - `core/` は設定・セッション・ワークスペース・スキル・プロンプトなど NSH 非依存のドメインを、`agent/` はプロバイダ抽象とその実装・MCP・補助モデル（`agent/helper/`）を置く。`agent/helper/` の各モジュールは `complete_text` を通じて Chat モードのワンショット呼び出しだけを行う
+- オンボーディング: `Controller::onboarding: Signal<Option<OnboardingStep>>`（`Theme` / `SendKey` / `NotifyResponse`）が `Some` の間、`ui/mod.rs` の `shell` は `onboarding::onboarding_page` をワークスペースと設定ページの代わりに表示する。`Controller::new` は `nsh_core::storage::Storage::get_item(ONBOARDING_STORAGE_KEY)` を `settings::parse_onboarding` で読み、無ければ最初のステップから表示し、あればテーマ・送信キー・通知の保存値を `AppSettings::with_onboarding` で反映して起動する（ヘッドレステストは `open` の `storage` オプションがこのストレージを初期化する）。`Controller::onboarding_next` / `onboarding_back` がステップを進め・戻し、最後の `onboarding_next`（`finish_onboarding`）が選択を `Storage::set_item` で保存して `onboarding` を閉じる
 - `ui/controller.rs` は状態（シグナル）と `Controller::new` を持ち、アクションは `ui/controller/` のトピック別サブモジュール（`providers` / `custom_providers` / `sessions` / `app_settings` / `input` / `mcp_servers` / `subagents` / `turns` / `sending` / `proposals`）へ `impl Controller` で分けて実装する。NSH のウィジェット（`button` / `input` / `diff_view` など）は描画しない。各 view モジュールは `Controller` のシグナルを読み、`pub(super)` のアクションメソッドを呼ぶ。`ui/mod.rs` の `shell` は `show_settings` が true の間、ワークスペース（サイドバー + チャット + レビュー）の代わりに設定フルページ（`settings::settings_page`）を `dynamic` で表示し、閉じると元のワークスペース表示へ戻る。設定ページのタブは `nsh_base` の `Tabs` / `Tab`（`tabs()` / `tab()`）を使い、`Tab` の `selected` と `on_press` を `Controller::settings_tab` に接続する。設定ページの各タブは `ui/settings/` の 1 ファイル 1 タブ（`general` / `interface` / `providers` / `mcp` / `system_prompt` / `skills` / `about`）に分かれ、`mod.rs` はタブの縦並びとパネルの切替だけを持つ
 - `Controller` のフィールドと UI から使うメソッドは `pub(super)`（`ui` サブツリー内で共有）、`Controller::new` と `ui::shell` は `pub(crate)`（`lib.rs` から利用）
 - UI（`src/ui/`）は `Controller` 経由で状態を更新し、プロバイダ固有の実装（genai の型）をビューに持ち込まない（プロバイダー一覧のラベルや環境変数名は `agent::genai_provider` のヘルパー経由）
@@ -100,7 +103,9 @@ AGENTS.md               # エージェント向けの入口（読むべき docs 
 - `Cargo.toml` の package name: `fhrk78-harness`（Rust のクレート識別子は `fhrk78_harness`、`src/main.rs` は `fhrk78_harness::App` を参照）
 - `nsh.json` の `"name"`: `fhrk78-harness`（`/` を含めると NSH がパッケージ名として使えず無視する）。実際に表示するウィンドウは `App` が開く `app_window()` で、そのタイトルは `src/lib.rs` の `.title("fhrk-78/harness")` が決める（`main.rs` の `AppOptions.title` だけでは空タイトルになる）
 - native module 名（`src/lib.rs`）: `fhrk78-harness/native`
-- アイコン: `resources/icon.png`（128×128 の正方形 PNG）を `nsh.json` の `"icon"` に指定する。Windows の `nsh run` は `.nsh/rust/run/nsh/icon.ico` を生成し、ウィンドウ（タイトルバー・タスクバー）に使う。`nsh package --icon` は SVG または正方形 PNG（1024×1024 推奨）を受け付ける
+- TUI パッケージの実行ファイル名: `f7h`（Windows は `f7h.exe`）。`nsh package --target tui` が出力する実行ファイル名は `nsh.json` の `"name"` から `executable_name`（ASCII 英数字のみ、小文字）で決まり `fhrk78harness` になるため、リリースワークフロー（`.github/workflows/release.yml`）と README のビルド手順で `fhrk78-harness/fhrk78harness(.exe)` を `f7h(.exe)` にリネームし、Linux は `.tar.gz` を作り直す。TUI ホストは実行ファイルの隣の `nsh/app.json` を探すので、名前を変えても同じフォルダ構成なら動作する
+- アイコン: `resources/icon.png`（128×128 の正方形 PNG）を `nsh.json` の `"icon"` に指定する。Windows の `nsh run` は `.nsh/rust/run/nsh/icon.ico` を生成し、ウィンドウ（タイトルバー・タスクバー）に使う。`nsh package --icon` は SVG または正方形 PNG（1024×1024 推奨）を受け付ける。Linux のパッケージは 256×256 に拡大して `<id>.png` に入れる（`nsh publish doctor linux` は 128×128 を警告する）
+- Linux の AppImage / Flatpak 用メタデータ: `nsh.json` の `store.locales`（AppStream の summary / description / keywords）と `store.linux`（license / developer / homepage / categories）、Flatpak のサンドボックス権限は `linux.flatpak.finishArgs` に置く。`finishArgs` を書くと NSH の既定 5 つ（`--share=ipc` / `--socket=wayland` / `--socket=fallback-x11` / `--device=dri` / `--share=network`）が置き換わるため、自前で全部書く（このアプリは既定に `--filesystem=home` と `--talk-name=org.freedesktop.Notifications` を足している）
 - `nsh.json` の `"capabilities": { "windows": true }` は `nsh run` で `app_window()` のウィンドウを開くために必要（未許可だとウィンドウが開かない）。`"application": true` はチャット入力欄の `/exit`（`nsh_core::element::desktop::quit()`）でアプリを終了するために必要。`"openUrl": { "schemes": ["https"] }` は設定「情報」タブのウェブサイト・リポジトリリンクを既定のブラウザで開くために、`"clipboard": true` はチャットのコピー（`set_clipboard_text`）に、`"picker": true` はチャットのファイル添付（`nsh_core::element::pick_files`）に、`"notifications": true` はレスポンス通知（`show_notification`）に必要。`homeDir` と `${homeDir}` の `fs` read/write は E2E テスト（`tests/`）が一時ワークスペースを作るためにも使う
 
 ## プロバイダ非依存の設計
@@ -119,6 +124,17 @@ UI とコアは `AgentProvider` trait と共通イベント（`TextDelta` / `Too
 - コンテキスト圧縮は `src/agent/helper/compact.rs` が会話の古い接頭辞を現在のチャットモデル（Chat モード・ツールなし）で要約し、`ProviderMessage::Summary` 1件 + 直近 `KEEP_RECENT_MESSAGES`（4）件のメッセージに置き換える。分割位置はツール結果やツール呼び出しの途中にならない安全な境界に調整する。`Controller::compact_context` が手動、`maybe_auto_compact` がターン終了時の自動圧縮（`AppSettings::auto_compact` がオンでコンテキスト上限が有効、かつ推定使用率が `AUTO_COMPACT_PERCENT`（80%）以上）を担当する（上限が無効なら自動圧縮しない、[providers.md](providers.md) 参照）
 - `AgentMode` はセッションごとの実行モード。`Action` はツールカタログ付き（現在のエージェント動作）、`Chat` はツール定義・ツール用プロンプトセグメント・スキルカタログを送らない通常チャット。Chat モードのシステムプロンプトは `CHAT_MODE_SEGMENT` + ユーザー追加セグメント + `AGENTS.md` になる。モードは `Controller::mode` に保持し、`SessionData::mode` として保存・復元する（旧セッションファイルは `Action`）
 
+## ローカライズ（表示言語）
+
+- 文字列カタログは NSH 標準の i18n: リポジトリ直下の `locales/`（rust-i18n の形式、`en.yml` / `ja.yml` など 1 言語 1 ファイル）を NSH のビルドが読み込み、`nsh_core::t!`（Rust）/ `nsh/i18n` の `t`（TSX）で引く。`nsh check` は `locales/` から `.nsh/types/nsh/translations.d.ts` を生成してキーを型検査する。キーが無い言語は英語（`en`）へフォールバックし、`%{name}` が引数になる
+- 言語の切り替えは `nsh_core::i18n::set_locale`（`Controller::apply_language` が呼ぶ）。`t!` を読むビューは言語の変更に追従して再描画される。`Controller::new` で保存値（`settings.json` の `language`、`None` は OS の優先言語に従う）を適用する
+- 表示言語の一覧は `src/core/localization.rs` の `LANGUAGES`（タグ・自称）。設定「インターフェイス」タブの `language-select` は「OS の設定に従う（既定）」の下に一覧の言語をそのまま並べ、`locales/` にだけ存在するタグ（`available_locales()`）はタグ名で追加する
+- 自分の言語を選んでいないとき（`language: None`）は、OS の優先言語（`nsh_core::element::locale_settings().languages`）を `localization::match_tag` で利用可能な言語へ突き合わせ、一致しなければ英語にする（`Controller::shown_language`）
+- UI の文字列は `locales/ja.yml` のキーを `t!` で読む（ビュー・設定タブ・コントローラーのエラーメッセージ・スラッシュコマンド説明・`widgets` の共通ラベル）。`t!` を含む純粋ヘルパー（`controller/helpers.rs` のフォントサイズ検証・コマンド結果整形・添付エラーなど、単体テストが NSH ランタイムなしで呼ぶもの）は `widgets::translate_or_key_args` を使い、ランタイムが無いときはキーをそのまま返して panic しない
+- 表示言語に追従させるラベルはクロージャで渡す（`text(move || t!("key"))`、`label(glyph, move || t!("key"))`、`icon_label(glyph, move || t!("key"), color)`、`labeled_icon_reactive(icon, move || t!("key"))`、`modal_frame(t!("key"), panel)`、`field_caption(move || t!("key"))`）。文字列を直接渡すと最初の描画で確定し、言語を切り替えても再描画されない
+- ドメイン列挙のラベルはコア/エージェント側にカタログキーを返す `label_key()`（`ApprovalPolicy` / `SendKey` / `ThemeMode` / `TodoStatus` / `TemplateCategory` / `McpPurpose` / `AgentMode`）を置き、UI が `t!(x.label_key())` で翻訳する
+- カタログの言語: `locales/ja.yml` が日本語、`locales/en.yml` が英語。英語以外の言語用のファイルはまだ無く、選ぶと `en` にフォールバックする。`LANGUAGES` でコメントアウト中の言語（简体中文 / 繁體中文 / 한국어 / Deutsch / Français / Español / Português / Русский）は翻訳ファイルを追加してコメントを外すと選べるようになる
+- エージェントへ返すツール結果・LLM 向けプロンプト・システムプロンプトのデフォルトセグメントは英語/日本語の直値のまま（UI ではないため）
 ## 非同期・スレッドモデルと NSH の作法（`src/ui/`）
 
 - 状態は `signal(...)`。`Signal` / `ReadSignal` は `Copy`

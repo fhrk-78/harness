@@ -48,7 +48,7 @@ fn provider_tabs(ctrl: &Controller) -> impl IntoElement + use<> {
 	let ctrl = ctrl.clone();
 	view().test_id("provider-source-tabs").w_full().child(
 		tabs()
-			.accessibility_label("プロバイダー種別")
+			.accessibility_label(t!("providers.source_tabs_a11y"))
 			.orientation(Axis::Horizontal)
 			.flex_row()
 			.gap_1()
@@ -74,7 +74,7 @@ fn provider_tabs(ctrl: &Controller) -> impl IntoElement + use<> {
 				ProviderTab::Custom,
 				"provider-tab-custom",
 				Tabler::World,
-				"独自プロバイダー",
+				t!("providers.custom_tab"),
 			)),
 	)
 }
@@ -84,8 +84,8 @@ fn provider_tab_item(
 	provider_tab: ProviderTab,
 	test_id: &str,
 	glyph: Icon,
-	title: &str,
-) -> impl IntoElement + use<> {
+	title: impl IntoReactive<SharedString> + 'static,
+) -> impl IntoElement {
 	let select_ctrl = ctrl.clone();
 	let press_ctrl = ctrl.clone();
 	let color_ctrl = ctrl.clone();

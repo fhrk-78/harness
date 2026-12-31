@@ -1,8 +1,8 @@
-﻿# 概要・使い方
+# 概要・使い方
 
 **fhrk-78/harness** は、AI コーディングエージェントとチャットし、ファイル変更やコマンド実行を**差分・内容で確認して承認してから適用**できるデスクトップアプリです。Rust + [NSH](https://nsh.dev) で書かれており、UI は Rust（`src/lib.rs` の `App` と `src/ui/`）です。
 
-現在は **Windows 向け MVP** として、以下を実装しています。
+現在は **Windows / Linux 向け MVP** として、以下を実装しています。
 
 - [genai](https://github.com/jeremychone/rust-genai) crate（0.7）によるマルチプロバイダ対応。OpenAI / OpenAI Responses / Anthropic / Gemini / xAI / Groq / Qwen Cloud / OpenRouter / Ollama / OpenCode Go など `AdapterKind` の各プロバイダーを利用でき、ストリーミング表示・ツール呼び出し・補助モデル呼び出しに対応
 - プロバイダー: 設定の「プロバイダー」タブに genai のプロバイダー一覧を表示し、一覧上部の検索欄でプロバイダーを絞り込める。各プロバイダーのオン/オフと API キー上書きを設定できる。API キーは既定で genai 標準の環境変数（`OPENAI_API_KEY` / `GROQ_API_KEY` / `XAI_API_KEY` / `OPEN_ROUTER_API_KEY` など）を使い、入力した上書きキーがあれば優先する。オフのプロバイダーはモデル選択肢・補助モデル・送信から除外される
@@ -11,7 +11,7 @@
 - ファイル検索: 読み取り専用ツール `search_files` で正規表現（Rust regex）による内容検索ができる。`path` がファイルなら単一ファイル、フォルダなら複数ファイルを再帰検索、省略時はワークスペース全体を検索し、`include` でワークスペース相対パスを正規表現フィルタできる。`path:line: text` 形式の一致行を最大 200 件返し、承認は不要
 - サブエージェント: `subagent` ツールで読み取り専用のサブエージェントをバックグラウンド起動・管理できる（`action` は `run` / `status` / `wait` / `cancel` / `list`）。サブエージェントは現在のモデル・プロンプト設定で動き、読み取り専用ツール（`list_files` / `search_files` / `read_file` / `read_skill`）だけを使える（ファイル変更・コマンド実行・MCP ツールは渡されない）。結果は `wait` / `status` で回収でき、実行中のサブエージェントは右レビューペインの一覧から停止できる
 - 質問確認: `ask_user` ツールで、エージェントが依頼の不明瞭な点を最初のターンに確認できる（Action モードのみ）。呼び出されると右レビューペインに質問パネルが表示され、質問文を確認して回答欄に入力し「回答する」で送信するとターンが再開する。空の回答はエラーになり、回答待ちの間は「停止」でキャンセルできる（セッション切替・再起動後も待機中の質問を復元する）
-- 目標と TODO: `set_goal` ツールでセッションの目標を、`set_todo` ツールで TODO リスト（`pending` / `in_progress` / `completed`）を設定できる（どちらも Action モードの自動実行ツールで承認不要）。目標はエージェントのための状態で画面には表示せず、TODO リストは右レビューペイン上部に表示される。どちらも Action モードのシステムプロンプトに `# Goal` / `# Todo` として載り、`sessions/<id>.json` の `goal` / `todos` にセッションごとに保存される
+- 目標と TODO: `set_goal` ツールでセッションの目標を、`set_todo` ツールで TODO リスト（`pending` / `in_progress` / `completed`）を設定できる（どちらも Action モードの自動実行ツールで承認不要）。目標はエージェントのための状態で画面には表示せず、TODO リストは右レビューペイン上部に表示される。どちらも Action モードのシステムプロンプトに `# Goal` / `# Todo` として載り、`sessions/<id>.json` の `goal` / `todos` にセッションごとに保存される。全項目が完了（`completed`）になった TODO リストは次のユーザーメッセージを送るときに自動でクリアされる
 - モデル切替: 各プロバイダーのモデル一覧は genai の `all_model_names` から取得し（ヘッドレステストでは決定的なモック一覧）、チャット入力欄の下・設定の「全般」タブのミニモデル選択・プロバイダーカード内のモデル一覧から切り替えられる。いずれも文字入力でモデル名を絞り込める
 - ストリーミング表示（Markdown として描画）と自動スクロール
 - 応答中は入力した依頼をキュー（現在のタスク完了後に順番に送信）へ追加できる。即時送信は通常の応答ストリームを中断して入力内容をすぐ次のユーザーメッセージとして送る。承認・ツール実行・ユーザー確認の待機中は即時送信できず、キューを使う
@@ -19,6 +19,7 @@
 - チャットの選択とコピー: チャットのスレッドは `view().selectable(true)` でテキストをドラッグ選択でき、ユーザーメッセージと AI の返信をまたいでコピーできる。各ユーザー/AI メッセージの下にコピーボタン（ユーザーは右寄せ、AI は左寄せ）があり、そのメッセージ本文だけをクリップボードへコピーできる（ツール結果・要約は対象外）。コピーすると画面上部に「コピーしました」という数秒だけの通知が表示される
 - 会話エクスポート: チャットヘッダーの「エクスポート」ボタンで保存先を確認し、会話を Markdown ファイルとして書き出せる。出力にはタイトル・ワークスペース・ユーザーメッセージと添付（`@` メンション・ファイル添付）・エージェント本文・ツール呼び出し（JSON コードブロック）・ツール結果・会話の要約が時系列で含まれる。既定の保存先はワークスペース内のセッションタイトル + `.md`（開いていなければホーム）。モーダルの「参照」で OS の保存ダイアログも使える。成功時は「エクスポートしました」を表示する
 - チャットのツール折りたたみ: ユーザーのメッセージとエージェントのメッセージは常に表示し、エージェントのツール呼び出しと結果は、途中のツール呼び出しステップも含めた一続きのツール実行をまとめて1つのアコーディオン（`toggle-tool-calls-{start_index}`、ヘッダー「ツール呼び出し・結果（N 件）」）に格納し既定で折りたたむ。押すとツール引数と結果本文を展開し、再度押すと畳む（`Controller::expanded_tool_groups`）。ToolEntry は10件ごとに区切り、展開直後は最新の10件（ページ内は時系列順）だけを表示し、古い10件は「もっと表示」（`show-more-tool-calls-{start_index}`）を押すたびに表示する。ツールのログでチャット欄が埋まるのを防ぐ
+- 初回起動のオンボーディング: 初めて起動したときは、ワークスペースの代わりにオンボーディング画面を表示し、テーマ（システム / ライト / ダーク）・送信キー（Enter / Enter+Ctrl）・レスポンス通知（オン / オフ）を 3 ステップで順に選べる（各ステップは「次へ」「戻る」で移動し、最後のステップは「はじめる」）。選択は即時に反映され、完了すると ~/.fhrk78-harness のキーバリューストレージ（storage.json の onboarding）に記録して次回起動からはオンボーディングを表示しない。選んだ値は設定の「インターフェイス」「全般」タブと同じ項目なので後から変更できる
 - ワークスペース（フォルダ）の選択とオープン。初回起動などセッションが無い・復元できないときは、`~/.fhrk78-harness/defaultworkspace` をデフォルトワークスペースとして自動作成して開き、そのまま使えるようにする。サイドバーのワークスペース欄を空のまま Enter したときも同じデフォルトワークスペースを開く
 - エージェントのファイル変更提案を `DiffView` で表示し、承認して適用 / 拒否
 - エージェントのコマンド実行提案（Windows は `pwsh.exe` → `powershell.exe` → `cmd.exe` の順に利用可能なシェル、非 Windows は `sh -c`、タイムアウト 120 秒）を承認して実行 / 拒否し、出力を会話に反映
@@ -30,6 +31,7 @@
 - 設定の「全般」タブからセッションタイトル生成用と承認判定用のミニモデル（有効なプロバイダー・モデル単位）、送信キー（`Enterで送信（デフォルト）` / `Enter+Ctrlで送信`）、自動圧縮のオン/オフ、「インターフェイス」タブからテーマ（`システム` / `ライト` / `ダーク`）と UI / コードのフォント（ファミリーとフォールバック、文字サイズ pt）を設定できる。「スキル」タブでは認識しているスキルをオン/オフできる
 - テーマは `settings.json` の `theme_mode` に保存され、`システム` は OS のライト/ダーク設定に従い、`ライト` / `ダーク` は固定の外観になる（NSH のテーマトークンで全画面を描画）
 - フォントは `settings.json` の `ui_font_family` / `ui_font_size` / `code_font_family` / `code_font_size` に保存され、UI 用とコード用（Markdown のコード・差分ビュー）を別々に指定できる。未設定・空欄なら従来のフォントとサイズ（UI は OS の文字サイズ、コードは 13pt）のまま
+- 表示言語: 設定の「インターフェイス」タブで表示言語を選べる。一覧は「OS の設定に従う（既定）」の下に日本語 / English を並べ（他の言語は `LANGUAGES` でコメントアウト中）、`locales/` にだけ存在する言語も追加される。選択は `settings.json` の `language` に保存され、NSH 標準の i18n（`locales/` の rust-i18n 形式ファイルを `t!` / `set_locale` で読む）で即時に反映される。未翻訳のキーは英語（`en`）へフォールバックする。UI の文字列は `locales/ja.yml` のキーを `t!` で読む形に移行済み
 - 設定画面: ワークスペース表示と入れ替わる**フルページ**として表示し、「戻る」で元のワークスペースに戻る。左に `nsh/base` の `Tabs` / `Tab` による縦タブ（全般 / インターフェイス / プロバイダー / MCP / システムプロンプト / スキル / 情報、上下キーと Home/End で移動、選択インジケータ付き）、右に最大幅 760 で中央寄せしたスクロール可能な設定内容を置く。「インターフェイス」タブにテーマとフォント設定がある。「プロバイダー」タブは genai と独自プロバイダーの内側タブに分かれ、独自プロバイダー側にテンプレート（クラウド / ゲートウェイ / ローカル）・追加フォーム・一覧（オン/オフ・API キー編集・再取得・削除・料金と最大コンテキスト付きモデル一覧）がある
 - 設定の「情報」タブにアプリ名（`fhrk-78/harness`）とバージョン（`Cargo.toml` の package version）、作者（春原はぴ / `https://hapichan.dev`）、ソースリポジトリ（`https://github.com/fhrk-78/harness`）への外部リンクを表示する
 - チャット入力欄: 複数行入力に対応し、Shift+Enter で改行できる。既定は Enter で送信し、設定の「全般」タブで「Enter+Ctrlで送信」を選ぶと Enter は改行・Ctrl+Enter で送信になる。TUI では端末が Ctrl+Enter を区別できないため「Enter+Ctrlで送信」は無効化され、常に Enter で送信する
@@ -47,7 +49,7 @@
 
 ## 必要なもの
 
-- Windows
+- Windows または Linux（Linux の GUI は GTK 4 / WebKitGTK が必要。AppImage はシステムのものを使い、Flatpak は GNOME ランタイムに含まれる）
 - [nsh](https://nsh.dev) 0.10.1（`nsh --version` で確認）
 - Rust ツールチェーン（`nsh` / `cargo` がビルドに使う）
 - 利用するプロバイダーの API キー（環境変数、または設定の「プロバイダー」タブでの上書き）
@@ -82,12 +84,13 @@ cargo run     # Win32 バックエンドで直接起動
 
 ```
 ~/.fhrk78-harness/
-  settings.json               # ミニモデル、テーマ、UI/コードのフォント（ファミリー・文字サイズ）、送信キー、自動圧縮、プロバイダーのオン/オフと API キー上書き、独自プロバイダーとモデル料金/最大コンテキスト（custom_providers）、オフにしたスキル（disabled_skills）、MCP サーバー設定（mcp_servers）
+  settings.json               # ミニモデル、表示言語（language）、テーマ、UI/コードのフォント（ファミリー・文字サイズ）、送信キー、自動圧縮、プロバイダーのオン/オフと API キー上書き、独自プロバイダーとモデル料金/最大コンテキスト（custom_providers）、オフにしたスキル（disabled_skills）、MCP サーバー設定（mcp_servers）
   system_prompt.json          # デフォルトセグメントのオン/オフと、タイトル・内容付き追加セグメント
   sessions/
     index.json                # アクティブなセッションIDと、セッション→フォルダの対応表
     <session-id>.json         # 各セッションの会話・提案・選択プロバイダー/モデル・Action/Chat モード
   defaultworkspace/             # デフォルトワークスペース（初回起動・空パスで使う。ワークスペース欄を空で Enter したときも開く）
+  storage.json                  # NSH のキーバリューストレージ（オンボーディング完了の記録 onboarding）
 ```
 
 - 旧バージョンの `session.json` が残っている場合は、初回起動時に `sessions/` 配下の新形式へ自動移行されます
@@ -99,10 +102,12 @@ genai ベースのプロバイダー管理・モデル切替・独自プロバ�
 
 ## 現時点の制限
 
-- 対応 OS は Windows のみ（MVP）
+- 対応 OS は Windows と Linux（MVP）。Linux GUI の配布は AppImage（システムの GTK 4 / WebKitGTK を使う）と Flatpak（GNOME ランタイム同梱）の2形式。Windows での利用が中心で、Linux は動作検証中
+- Flatpak 版のサンドボックスでは `--filesystem=home` が見えているだけで、ホストのツール（`git` / `node` / `cargo` など）はランタイムに入っていない。`run_command` と MCP stdio はランタイム内の `sh` で動くため、ホストのツールを使うタスクは AppImage 版で実行する
 - プロバイダーは genai 0.7 の組み込みアダプター（`AdapterKind`）に加え、設定「プロバイダー」タブの「独自プロバイダー」内タブで OpenAI 互換エンドポイントを登録できる（旧 `providers.json`・プリセット一覧は持たない。genai のカスタムアダプターや ServiceTargetResolver は未使用）
 - ハンク単位の採否、実行中コマンドのキャンセル、履歴からのロールバックは未実装
 - セッションのリネーム・検索は未実装
+- ローカライズは NSH 標準の i18n（`locales/` + `t!` + 表示言語の設定）で、UI の文字列は `locales/ja.yml` のキーを `t!` で読む形に移行済み。カタログは日本語（`locales/ja.yml`）と英語（`locales/en.yml`）のみ。日本語・英語以外の言語のファイルはまだ無く、選ぶと `en` にフォールバックする
 - コンテキスト使用率は文字数ベースの概算（非 ASCII は約1文字/トークン、ASCII は単語文字の連続を約4文字/トークンとして区切り、句読点や改行は1トークンとして数える）で、選択中の独自プロバイダーモデルの最大コンテキスト（`/models` のメタデータ）を基準にした目安。genai プロバイダーや最大コンテキスト未取得のモデルでは表示を無効にし、実際のトークン数・上限はプロバイダやモデルにより異なる
 - コンテキスト圧縮はこの推定使用率で 80% 以上を判定し、要約には現在選択中のチャットモデルを Chat モード（ツールなし）で使う。圧縮後の元の履歴の復元や、圧縮をまたいだ過去の詳細の検索は未実装。要約プロンプトでは 1 メッセージあたり 4,000 文字・全体で 80,000 文字に切り詰める
 - MCP はツールのみ対応（resources / prompts / sampling / elicitation / OAuth は未対応）。接続は起動時と設定変更時のみで、`tools/list_changed` の自動反映・エラー後の自動リトライはない。設定 UI の stdio 引数は空白区切りのみ（空白を含む引数は `settings.json` に直接記述）。stdio の環境変数と HTTP のカスタムヘッダーはサーバー追加時・編集モーダルの両方で設定できる
@@ -121,14 +126,24 @@ genai ベースのプロバイダー管理・モデル切替・独自プロバ�
 
 ## リリース
 
-`*.alpha-*` / `*.beta-*` / `*.release-*`（例: `26.beta-2`）のタグを push すると、`.github/workflows/release.yml` が windows-latest と ubuntu-latest でパッケージをビルドし、GitHub Release を作成して以下の 4 ファイルを添付する。`alpha` / `beta` は prerelease として作成される。
+`v26.2.0` のような **semver の `v*` タグ**（`v<major>.<minor>.<patch>`、任意で `-<prerelease>` を付けた `v26.3.0-beta.1` など）を push すると、`.github/workflows/release.yml` が windows-latest と ubuntu-latest でパッケージをビルドし、GitHub Release を作成して以下の 7 ファイルを添付する。`-` を含むタグは prerelease として作成される。
 
-最初にタグのバージョン（`<year>.<alpha|beta|release>-<n>`）が `Cargo.toml` と `nsh.json` の `version` に一致するか検証する（例: `26.beta-2` は `26.1.1` が必須）。一致しない場合はビルドせず失敗する。
+最初にタグのバージョン（先頭の `v` を除いた文字列）が `Cargo.toml` と `nsh.json` の `version` に一致するか検証する（例: `v26.2.0` は `26.2.0` が必須）。一致しない場合はビルドせず失敗する。
+最初にタグのバージョン（先頭の `v` を除いた文字列）が `Cargo.toml` と `nsh.json` の `version` に一致するか検証する（例: `v26.2.0` は `26.2.0` が必須）。一致しない場合はビルドせず失敗する。この検証と Release 本文の生成は `scripts/release.mjs` が行う（`node scripts/release.mjs check <tag>` / `node scripts/release.mjs body <tag>`）。Release 本文は `CHANGELOG.md` の該当バージョンの見出し（`# v<version>` または `# <version>`、旧 `26.beta-2` 形式は `# 26.beta-2`）から次の `# ` 見出しまでの内容を取得し、`softprops/action-gh-release` に `body_path: release-notes.md` として渡す（`generate_release_notes: true` は使わない）。`CHANGELOG.md` に該当する見出しが無ければ Release へのリンクにフォールバックする
 
 - Windows GUI: `fhrk78-harness-setup.exe`
-- Windows TUI: `fhrk78-harness-tui-windows.zip`
-- Linux GUI: `fhrk78-harness-linux.tar.gz`
-- Linux TUI: `fhrk78-harness-tui-linux.tar.gz`
+- Windows TUI: `fhrk78-harness-tui-windows.zip`（展開した中の実行ファイルは `f7h.exe`）
+- Linux GUI: `fhrk78-harness-x86_64.AppImage`（`nsh package --target linux --format appimage`）
+- Linux GUI: `fhrk78-harness.flatpak`（`nsh package --target linux --format flatpak`。マニフェストは `out/linux-flatpak/flatpak/dev.hapichan.harness.yml` に書かれるがリリースには添付しない）
+- Linux TUI: `fhrk78-harness-tui-linux.tar.gz`（展開した中の実行ファイルは `f7h`）
+- インストールスクリプト: `install.ps1`（Windows TUI）/ `install.sh`（Linux TUI）。`releases/latest/download` から `.zip` / `.tar.gz` を取得し、`%LOCALAPPDATA%\Programs\harness\bin` / `~/.local/bin` に `f7h`（Windows は `f7h.exe`）を配置して PATH に登録する（Linux は `~/.local/share/harness/f7h` へのシンボリックリンク、Windows はユーザー PATH に追加）
+
+Linux GUI の `.tar.gz`（`out/linux/fhrk78-harness.tar.gz`）はリリースに含めない。
+
+- `--format appimage` は `appimagetool` を必要とする（`PATH` か `NSH_APPIMAGETOOL`）。ワークフローは `AppImage/appimagetool` 1.9.1（x86_64、SHA-256 検証付き）を入れてから実行する
+- `--format flatpak` は `flatpak-builder` と `flatpak` があり Flathub の GNOME ランタイム（`nsh` 0.10.1 の既定はバージョン 49）を取得できる場合に `.flatpak` バンドルまで作る。無ければマニフェストだけ書いて警告する。ワークフローは `apt-get` で `flatpak` / `flatpak-builder` を入れ、`flatpak remote-add --user flathub ...` と `sysctl kernel.apparmor_restrict_unprivileged_userns=0`（Ubuntu 24.04 の AppArmor が bubblewrap の user namespace を止めないように）を設定してから `--format appimage` と `--format flatpak` を別々に実行する
+- Flatpak のサンドボックス権限は `nsh.json` の `linux.flatpak.finishArgs` で、既定の 5 つ（`--share=ipc` / `--socket=wayland` / `--socket=fallback-x11` / `--device=dri` / `--share=network`）に `--filesystem=home`（`~/.fhrk78-harness`・ワークスペース・スキル・`AGENTS.md` の読み書き）と `--talk-name=org.freedesktop.Notifications`（レスポンス通知）を足している。ホストのツール（`git` / `node` / `cargo` など）は Flatpak ランタイムに入っていないため、`run_command` と MCP stdio はランタイム内の `sh` で動く。ホストのツールを使いたいときは AppImage を使う
+- Flatpak / AppStream の掲載情報（summary・description・ライセンス・開発者・カテゴリ・キーワード）は `nsh.json` の `store` セクションに置く。`nsh publish doctor linux` で検証できる（スクリーンショットは Flathub 向けのため未設定）
 
 `nsh` は `native-shell/setup-nsh@v1` で `v0.10.1` に固定し、Windows は Inno Setup を使ってセットアップ exe を作る（未導入なら winget でインストール）。`nsh package --target tui` の前に、バンドルされる `nsh-icon` / `nsh-icon-tabler` の `nsh-core >= 0.7` 依存が新しい `nsh-core` を解決しないよう `=0.10.1` に固定する（`nshms` 配下の各バージョンフォルダを探索して置換する）。
 

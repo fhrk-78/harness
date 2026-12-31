@@ -132,6 +132,70 @@ impl Controller {
 		self.save_settings();
 	}
 
+	/// The languages the app's selector offers: the listed languages plus
+	/// any extra tag the app's `locales/` files carry.
+	pub(in crate::ui) fn language_options(&self) -> Vec<localization::Language> {
+		localization::options(&available_locales())
+	}
+
+	/// The language tag the app currently shows its text in: the one chosen
+	/// in the settings, else the first of the user's preferred languages the
+	/// app offers, else English.
+	pub(in crate::ui) fn shown_language(&self) -> String {
+		let available: Vec<String> = available_locales();
+		if let Some(chosen) = self.language.get()
+			&& localization::is_available(&chosen, &available)
+		{
+			return chosen;
+		}
+		let preferred: Vec<String> = nsh_core::element::locale_settings()
+			.languages
+			.iter()
+			.map(|locale| locale.as_str().to_string())
+			.collect();
+		localization::match_tag(preferred.iter().map(String::as_str), &available)
+			.unwrap_or_else(|| localization::DEFAULT_LOCALE.to_string())
+	}
+
+	/// The text the language selector's trigger shows: the shown language's
+	/// own name (`日本語`, `English`).
+	pub(in crate::ui) fn language_trigger_label(&self) -> String {
+		let shown = self.shown_language();
+		match self
+			.language_options()
+			.into_iter()
+			.find(|language| language.tag == shown)
+		{
+			Some(language) => language.display_name().to_string(),
+			None => shown,
+		}
+	}
+
+	/// Selects the language the app shows its text in and saves it. `None`
+	/// follows the user's preferred languages again.
+	pub(in crate::ui) fn select_language(&self, language: Option<String>) {
+		let language = language
+			.map(|tag| tag.trim().to_string())
+			.filter(|tag| !tag.is_empty());
+		if self.language.get_untracked() == language {
+			return;
+		}
+		self.language.set(language);
+		self.apply_language();
+		self.save_settings();
+	}
+
+	/// Applies the chosen language to NSH's `t!` texts (and the layout
+	/// direction and number formatting that follow the shown language):
+	/// `None` follows the user's preferred languages again.
+	pub(in crate::ui) fn apply_language(&self) {
+		let locale = self
+			.language
+			.get_untracked()
+			.and_then(|tag| nsh_core::platform::Locale::parse(&tag));
+		set_locale(locale);
+	}
+
 	/// Sets the custom UI font family stack (committed on blur / Enter) and
 	/// applies it at once. Blank restores the system font.
 	pub(in crate::ui) fn commit_ui_font_family(&self) {
@@ -312,6 +376,7 @@ impl Controller {
 			code_font_family: apply_font_family(&self.code_font_family.get_untracked())
 				.map(str::to_string),
 			code_font_size: self.code_font_size.get_untracked(),
+			language: self.language.get_untracked(),
 			provider_api_keys: self.provider_api_keys.get_untracked(),
 			provider_enabled: self.provider_enabled.get_untracked(),
 			disabled_skills: self.disabled_skills.get_untracked(),
@@ -359,6 +424,55 @@ impl Controller {
 			self.edit_mcp_error.set(None);
 			self.error.set(None);
 		});
+	}
+
+	/// Advances the first-launch onboarding screen to its next step, or
+	/// finishes it after the last one. Finishing writes the chosen theme,
+	/// send key and response notifications to the app's storage so later
+	/// launches skip the screen, and saves the settings file too.
+	pub(in crate::ui) fn onboarding_next(&self) {
+		let Some(step) = self.onboarding.get_untracked() else {
+			return;
+		};
+		match step.next() {
+			Some(next) => self.onboarding.set(Some(next)),
+			None => self.finish_onboarding(),
+		}
+	}
+
+	/// Steps the onboarding screen back to the previous step; ignored on the
+	/// first step.
+	pub(in crate::ui) fn onboarding_back(&self) {
+		let Some(step) = self.onboarding.get_untracked() else {
+			return;
+		};
+		let previous = OnboardingStep::ALL
+			.iter()
+			.position(|candidate| *candidate == step)
+			.and_then(|index| index.checked_sub(1))
+			.and_then(|index| OnboardingStep::ALL.get(index))
+			.copied();
+		if let Some(previous) = previous {
+			self.onboarding.set(Some(previous));
+		}
+	}
+
+	/// Leaves the onboarding screen from its final step, keeping the choices
+	/// made so far (the theme, send key and response notifications already
+	/// applied as they were picked).
+	pub(in crate::ui) fn finish_onboarding(&self) {
+		let choices = settings::OnboardingSettings {
+			theme_mode: self.theme_mode.get_untracked(),
+			send_key: self.send_key.get_untracked(),
+			notify_response: self.notify_response.get_untracked(),
+			..Default::default()
+		};
+		let _ = nsh_core::storage::Storage::set_item(
+			settings::ONBOARDING_STORAGE_KEY,
+			settings::onboarding_to_json(&choices),
+		);
+		self.save_settings();
+		self.onboarding.set(None);
 	}
 
 	/// Appends a new user system prompt segment (title + content) and saves it.

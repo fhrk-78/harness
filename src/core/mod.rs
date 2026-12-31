@@ -7,6 +7,7 @@
 pub mod context;
 pub mod custom_provider;
 pub mod export;
+pub mod localization;
 pub mod mentions;
 pub mod session;
 pub mod settings;

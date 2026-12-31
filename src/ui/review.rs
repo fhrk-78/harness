@@ -42,14 +42,18 @@ pub(super) fn review_pane(ctrl: &Controller) -> impl IntoElement {
 					let ctrl = ctrl.clone();
 					move || {
 						if ctrl.pending_question.get().is_some() {
-							icon_label(Tabler::MessageQuestion, "確認", move || {
-								theme().card_foreground
-							})
+							icon_label(
+								Tabler::MessageQuestion,
+								move || t!("review.check"),
+								move || theme().card_foreground,
+							)
 							.into_element()
 						} else {
-							icon_label(Tabler::FileDiff, "変更のレビュー", move || {
-								theme().card_foreground
-							})
+							icon_label(
+								Tabler::FileDiff,
+								move || t!("review.title"),
+								move || theme().card_foreground,
+							)
 							.into_element()
 						}
 					}
@@ -80,7 +84,7 @@ pub(super) fn review_pane(ctrl: &Controller) -> impl IntoElement {
 							.p_4()
 							.child(icon_label(
 								Tabler::Loader2,
-								&format!("実行中: {}", proposal_title(&running.kind)),
+								t!("review.running", target = proposal_title(&running.kind)),
 								move || theme().muted_foreground,
 							))
 							.into_element();
@@ -90,7 +94,7 @@ pub(super) fn review_pane(ctrl: &Controller) -> impl IntoElement {
 						.p_4()
 						.child(icon_label(
 							Tabler::CircleCheck,
-							"承認待ちの変更はありません。",
+							move || t!("review.no_pending"),
 							move || theme().muted_foreground,
 						))
 						.into_element();
@@ -100,19 +104,21 @@ pub(super) fn review_pane(ctrl: &Controller) -> impl IntoElement {
 					ProposalKind::File { path, before, .. } => (
 						path.clone(),
 						if before.is_none() {
-							"新規ファイル"
+							t!("review.new_file")
 						} else {
-							"更新"
+							t!("review.updated")
 						},
-						"承認して適用",
+						t!("review.approve_apply"),
 					),
-					ProposalKind::Command { .. } => {
-						("コマンド".to_string(), "実行の承認", "承認して実行")
-					}
+					ProposalKind::Command { .. } => (
+						t!("review.command"),
+						t!("review.command_note"),
+						t!("review.approve_run"),
+					),
 					ProposalKind::McpCall { server, tool, .. } => (
 						format!("MCP: {server}/{tool}"),
-						"外部ツール実行の承認",
-						"承認して実行",
+						t!("review.mcp_note"),
+						t!("review.approve_run"),
 					),
 				};
 				let body: AnyElement = match &proposal.kind {
@@ -173,10 +179,13 @@ pub(super) fn review_pane(ctrl: &Controller) -> impl IntoElement {
 						arguments,
 						..
 					} => {
-						let details = format!(
-							"MCP サーバー: {server}\nツール: {tool}\n引数:\n{}",
-							serde_json::to_string_pretty(arguments)
-								.unwrap_or_else(|_| arguments.to_string())
+						let args = serde_json::to_string_pretty(arguments)
+							.unwrap_or_else(|_| arguments.to_string());
+						let details = t!(
+							"review.mcp_details",
+							server = server,
+							tool = tool,
+							args = args
 						);
 						let details = truncate(&details, 4_000);
 						view()
@@ -262,9 +271,11 @@ pub(super) fn review_pane(ctrl: &Controller) -> impl IntoElement {
 									.border_color(move || theme().border)
 									.bg(move || theme().secondary)
 									.on_press(move || reject_ctrl.resolve_proposal(id, false))
-									.child(icon_label(Tabler::X, "拒否", move || {
-										theme().secondary_foreground
-									})),
+									.child(icon_label(
+										Tabler::X,
+										move || t!("review.reject"),
+										move || theme().secondary_foreground,
+									)),
 							),
 					)
 					.into_element()
@@ -312,28 +323,28 @@ fn question_panel(ctrl: &Controller) -> AnyElement {
 		.p_4()
 		.child(icon_label(
 			Tabler::MessageQuestion,
-			"エージェントからの質問",
+			move || t!("review.question_title"),
 			move || theme().card_foreground,
 		))
 		.child(
-			text("不明瞭な点を確認します。回答を入力して送信してください。")
+			text(move || t!("review.question_description"))
 				.text_size(px(12.0))
 				.text_color(move || theme().muted_foreground),
 		)
 		.child(questions)
-		.child(field_caption("回答"))
+		.child(field_caption(move || t!("review.answer")))
 		.child(
 			input()
 				.test_id("question-answer-input")
 				.w_full()
 				.multiline(true)
 				.min_h(px(80.0))
-				.placeholder("回答を入力…")
+				.placeholder(move || t!("review.answer_placeholder"))
 				.value(move || answer_value.question_answer.get())
 				.on_change(move |value: &str| answer_change.set_question_answer(value)),
 		)
 		.child(dynamic(move || match error_ctrl.question_error.get() {
-			Some(error) => text(format!("エラー: {error}"))
+			Some(error) => text(t!("common.error", error = error))
 				.test_id("question-error")
 				.text_size(px(12.0))
 				.text_color(move || theme().destructive)
@@ -349,9 +360,11 @@ fn question_panel(ctrl: &Controller) -> AnyElement {
 					.rounded_md()
 					.bg(move || theme().primary)
 					.on_press(move || submit_ctrl.answer_question())
-					.child(icon_label(Tabler::Send, "回答する", move || {
-						theme().primary_foreground
-					})),
+					.child(icon_label(
+						Tabler::Send,
+						move || t!("review.answer_submit"),
+						move || theme().primary_foreground,
+					)),
 			),
 		)
 		.into_element()
@@ -375,7 +388,7 @@ fn subagent_section(ctrl: &Controller) -> AnyElement {
 		.border_color(move || theme().border)
 		.child(icon_label(
 			Tabler::Robot,
-			"サブエージェント",
+			move || t!("review.subagents"),
 			move || theme().card_foreground,
 		));
 	for agent in agents {
@@ -436,7 +449,11 @@ fn subagent_section(ctrl: &Controller) -> AnyElement {
 					.border_color(move || theme().border)
 					.bg(move || theme().card)
 					.on_press(move || cancel_ctrl.cancel_subagent(&id))
-					.child(icon_label(Tabler::X, "停止", move || theme().foreground)),
+					.child(icon_label(
+						Tabler::X,
+						move || t!("common.stop"),
+						move || theme().foreground,
+					)),
 			);
 		}
 		section = section.child(row);
@@ -522,7 +539,7 @@ fn todo_section(ctrl: &Controller) -> AnyElement {
 						}),
 				)
 				.child(
-					text(status.label())
+					text(t!(status.label_key()))
 						.text_size(px(11.0))
 						.text_color(move || theme().muted_foreground),
 				),
@@ -566,7 +583,7 @@ fn context_footer(ctrl: &Controller) -> impl IntoElement + use<> {
 									.justify_between()
 									.child(icon_label(
 										Tabler::Gauge,
-										"コンテキスト",
+										move || t!("review.context"),
 										move || theme().muted_foreground,
 									))
 									.child(
@@ -575,7 +592,7 @@ fn context_footer(ctrl: &Controller) -> impl IntoElement + use<> {
 											.items_center()
 											.gap_2()
 											.child(
-												text("無効")
+												text(move || t!("review.context_disabled"))
 													.test_id("context-usage-disabled")
 													.text_size(px(12.0))
 													.font_weight(FontWeight::SEMIBOLD)
@@ -600,7 +617,7 @@ fn context_footer(ctrl: &Controller) -> impl IntoElement + use<> {
 										.justify_between()
 										.child(icon_label(
 											Tabler::Gauge,
-											"コンテキスト",
+											move || t!("review.context"),
 											move || theme().muted_foreground,
 										))
 										.child(
@@ -645,10 +662,10 @@ fn context_footer(ctrl: &Controller) -> impl IntoElement + use<> {
 								)
 								.child(
 									view().test_id("context-usage-summary").child(
-										text(format!(
-											"推定 {} / {} トークン",
-											context::format_tokens(used),
-											context::format_tokens(limit)
+										text(t!(
+											"review.context_summary",
+											used = context::format_tokens(used),
+											limit = context::format_tokens(limit)
 										))
 										.text_size(px(11.0))
 										.text_color(move || theme().muted_foreground),
@@ -692,9 +709,9 @@ fn compact_context_button(ctrl: &Controller) -> impl IntoElement + use<> {
 				.child(
 					text(move || {
 						if label_ctrl.compacting.get() {
-							"圧縮中…".to_string()
+							t!("review.compacting")
 						} else {
-							"圧縮".to_string()
+							t!("review.compact")
 						}
 					})
 					.text_size(px(12.0)),

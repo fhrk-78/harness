@@ -1,4 +1,4 @@
-﻿//! The controller: all state of one app instance and the actions that change it.
+//! The controller: all state of one app instance and the actions that change it.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
@@ -26,6 +26,7 @@ use crate::agent::{
 use crate::core::context;
 use crate::core::custom_provider::{self, CustomProviderConfig};
 use crate::core::export;
+use crate::core::localization;
 use crate::core::mentions;
 use crate::core::session::{self, PendingQuestion, SessionData, SessionMeta};
 use crate::core::settings::{
@@ -59,6 +60,45 @@ pub(super) enum SettingsTab {
 	Skills,
 	/// App version, author and source repository information.
 	About,
+}
+
+/// The steps of the first-launch onboarding screen, in screen order: theme,
+/// send key and response notifications.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum OnboardingStep {
+	/// Choose the appearance (system, light or dark).
+	#[default]
+	Theme,
+	/// Choose which key sends a chat message.
+	SendKey,
+	/// Choose whether to show OS notifications when a response completes.
+	NotifyResponse,
+}
+
+impl OnboardingStep {
+	/// Every step, in screen order.
+	pub(super) const ALL: &'static [OnboardingStep] = &[
+		OnboardingStep::Theme,
+		OnboardingStep::SendKey,
+		OnboardingStep::NotifyResponse,
+	];
+
+	/// The 1-based position shown in the step caption.
+	pub(super) fn number(self) -> usize {
+		Self::ALL
+			.iter()
+			.position(|step| *step == self)
+			.map_or(1, |index| index + 1)
+	}
+
+	/// The step after this one (`None` on the last step).
+	pub(super) fn next(self) -> Option<OnboardingStep> {
+		Self::ALL
+			.iter()
+			.position(|step| *step == self)
+			.and_then(|index| Self::ALL.get(index + 1))
+			.copied()
+	}
 }
 
 /// The provider settings tab's inner tabs: genai adapters or custom
@@ -201,6 +241,9 @@ pub(crate) struct Controller {
 	/// Draft text of the font-size inputs (kept while the text is invalid).
 	pub(super) ui_font_size_draft: Signal<String>,
 	pub(super) code_font_size_draft: Signal<String>,
+	/// The language the app shows its text in (a BCP 47 tag, `None`: follow
+	/// the user's preferred languages).
+	pub(super) language: Signal<Option<String>>,
 	/// Validation errors shown under the font inputs in the interface tab.
 	pub(super) ui_font_size_error: Signal<Option<String>>,
 	pub(super) code_font_size_error: Signal<Option<String>>,
@@ -279,6 +322,9 @@ pub(crate) struct Controller {
 	/// Text of the short-lived notice shown at the top of the screen after
 	/// copying a chat message (`None`: hidden).
 	pub(super) copy_notice: Signal<Option<String>>,
+	/// Where the first-launch onboarding screen stands: `Some(step)` while it
+	/// is shown (`None`: main screen).
+	pub(super) onboarding: Signal<Option<OnboardingStep>>,
 	/// Whether the conversation export modal is open, the chosen save path,
 	/// and its validation/write error.
 	pub(super) export_open: Signal<bool>,
@@ -341,7 +387,26 @@ impl Controller {
 			.as_deref()
 			.map(system_prompt::load)
 			.unwrap_or_default();
-		let app_settings = data_dir.as_deref().map(settings::load).unwrap_or_default();
+		// First-launch onboarding: its stored choices put the theme, send key
+		// and notifications in place before the first paint; with nothing
+		// stored the onboarding screen is shown.
+		let stored_onboarding = settings::parse_onboarding(
+			nsh_core::storage::Storage::get_item(settings::ONBOARDING_STORAGE_KEY).as_deref(),
+		);
+		let app_settings = match data_dir.as_deref().map(settings::load) {
+			// The settings file is the source of truth when it exists (it is
+			// written during onboarding too, so a quit mid-way keeps the picks).
+			Some(saved) => saved,
+			// Without a settings file (headless runs), the stored onboarding
+			// choices are the saved values.
+			None => AppSettings::default()
+				.with_onboarding(&stored_onboarding.clone().unwrap_or_default()),
+		};
+		// The stored entry marks onboarding as finished; without it the screen
+		// is shown again (even with a settings file from a quit mid-way).
+		let onboarding_step = stored_onboarding
+			.is_none()
+			.then_some(OnboardingStep::default());
 		let auto_compact = app_settings.auto_compact;
 		let send_key = app_settings.send_key;
 		let theme_mode = app_settings.theme_mode;
@@ -349,6 +414,7 @@ impl Controller {
 		let ui_font_size = app_settings.ui_font_size;
 		let code_font_family = app_settings.code_font_family.clone().unwrap_or_default();
 		let code_font_size = app_settings.code_font_size;
+		let language = app_settings.language.clone();
 		let base_tokens = Rc::new(untracked(|| (*nsh_core::element::tokens()).clone()));
 		let loaded = data_dir
 			.as_deref()
@@ -421,6 +487,7 @@ impl Controller {
 			code_font_family: signal(code_font_family.clone()),
 			code_font_family_draft: signal(code_font_family),
 			code_font_size: signal(code_font_size),
+			language: signal(language),
 			ui_font_size_draft: signal(format_font_size(ui_font_size)),
 			code_font_size_draft: signal(format_font_size(code_font_size)),
 			ui_font_size_error: signal(None),
@@ -458,6 +525,7 @@ impl Controller {
 			expanded_tool_groups: signal(BTreeSet::new()),
 			tool_group_pages: signal(BTreeMap::new()),
 			copy_notice: signal(None),
+			onboarding: signal(onboarding_step),
 			export_open: signal(false),
 			export_path: signal(String::new()),
 			export_error: signal(None),
@@ -487,6 +555,7 @@ impl Controller {
 			data_dir: data_dir.clone(),
 		};
 		set_color_scheme(theme_appearance(theme_mode));
+		ctrl.apply_language();
 		ctrl.apply_font_settings();
 		ctrl.reconcile_model_settings();
 		ctrl.start_mcp_events(mcp_events_rx);

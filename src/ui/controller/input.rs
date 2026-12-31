@@ -174,14 +174,16 @@ impl Controller {
 			match mention {
 				mentions::Mention::File(path) => {
 					let Some(workspace) = workspace.as_ref() else {
-						errors.push(format!("{label}: ワークスペースが開かれていません"));
+						errors.push(t!("controller.mention_no_workspace", label = label));
 						continue;
 					};
 					match workspace.read(&path) {
 						Ok(Some(content)) => {
 							attachments.push(mentions::ContextAttachment::new(&label, &content))
 						}
-						Ok(None) => errors.push(format!("{label}: ファイルが見つかりません")),
+						Ok(None) => {
+							errors.push(t!("controller.mention_file_not_found", label = label))
+						}
 						Err(error) => errors.push(format!("{label}: {error}")),
 					}
 				}
@@ -195,7 +197,9 @@ impl Controller {
 						Ok(content) => {
 							attachments.push(mentions::ContextAttachment::new(&label, &content))
 						}
-						Err(_) => errors.push(format!("{label}: スキルが見つかりません")),
+						Err(_) => {
+							errors.push(t!("controller.mention_skill_not_found", label = label))
+						}
 					}
 				}
 			}
@@ -210,7 +214,7 @@ impl Controller {
 			return;
 		};
 		let _ = set_clipboard_text(text.to_string());
-		self.show_copy_notice("コピーしました");
+		self.show_copy_notice(&t!("controller.copied"));
 	}
 
 	/// Shows a short-lived notice at the top of the screen that hides itself
@@ -292,10 +296,10 @@ impl Controller {
 			.filter(|parent| !parent.as_os_str().is_empty())
 			.map(Path::to_path_buf);
 		let mut dialog = SaveDialog::new()
-			.title("会話をエクスポート")
+			.title(t!("export.title"))
 			.file_name(file_name)
 			.filter(FileFilter::new("Markdown", [export::EXPORT_EXTENSION]))
-			.button_label("エクスポート");
+			.button_label(t!("export.action"));
 		if let Some(directory) = directory {
 			dialog = dialog.directory(directory);
 		}
@@ -313,7 +317,7 @@ impl Controller {
 					Ok(None) => {}
 					Err(error) => {
 						ctrl.export_error
-							.set(Some(format!("保存先を選択できません: {error}")));
+							.set(Some(t!("export.pick_failed", error = error)));
 					}
 				}
 			});
@@ -325,14 +329,12 @@ impl Controller {
 	pub(in crate::ui) fn confirm_export(&self) {
 		let raw_path = self.export_path.get_untracked().trim().to_string();
 		if raw_path.is_empty() {
-			self.export_error
-				.set(Some("保存先を入力してください。".into()));
+			self.export_error.set(Some(t!("export.path_required")));
 			return;
 		}
 		let messages = self.conversation.get_untracked();
 		if messages.is_empty() {
-			self.export_error
-				.set(Some("エクスポートできる会話がありません。".into()));
+			self.export_error.set(Some(t!("export.empty")));
 			return;
 		}
 		let title = self.current_conversation_title();
@@ -346,11 +348,11 @@ impl Controller {
 					self.export_path.set(String::new());
 					self.export_error.set(None);
 				});
-				self.show_copy_notice("エクスポートしました");
+				self.show_copy_notice(&t!("export.done"));
 			}
 			Err(error) => {
 				self.export_error
-					.set(Some(format!("エクスポートできません: {error}")));
+					.set(Some(t!("export.failed", error = error)));
 			}
 		}
 	}
@@ -371,8 +373,7 @@ impl Controller {
 		};
 		let answer = self.question_answer.get_untracked().trim().to_string();
 		if answer.is_empty() {
-			self.question_error
-				.set(Some("回答を入力してください。".into()));
+			self.question_error.set(Some(t!("review.answer_required")));
 			return;
 		}
 		batch(|| {

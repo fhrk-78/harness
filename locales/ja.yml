@@ -1,0 +1,327 @@
+# 日本語の翻訳。
+#
+# ここに無いキーは英語（locales/en.yml）へフォールバックする。UI の文字列は
+# `t!`（Rust）で読み、カタログはこのファイルが持つ。英語は後日手で翻訳する。
+common:
+  add: 追加
+  cancel: キャンセル
+  clear: クリア
+  close: 閉じる
+  delete: 削除
+  edit: 編集
+  error: "エラー: %{error}"
+  off: オフ
+  on: オン
+  stop: 停止
+  truncated: "…(省略)"
+  update: 更新
+sidebar:
+  delete_confirm: "「%{title}」を削除しますか？"
+  delete_confirm_button: 削除する
+  delete_irreversible: この操作は取り消せません。
+  delete_session: セッションを削除
+  no_folder: フォルダ未選択
+  no_sessions: まだセッションがありません
+  pick_folder: フォルダを選択
+  sessions: セッション
+  settings: 設定
+  workspace: ワークスペース
+  workspace_placeholder: フォルダのパス (Enter で適用)
+chat:
+  chat_mode_no_tools: Chat モードではツールを利用できません。
+  compact_busy: 応答中はコンテキストを圧縮できません。
+  compact_failed: "コンテキストの圧縮に失敗しました: %{error}"
+  compact_nothing: 圧縮できる会話がありません。
+  compact_receive_failed: 要約の結果を受け取れませんでした
+  copy_ai_message: AI のメッセージをコピー
+  copy_user_message: ユーザーメッセージをコピー
+  empty: メッセージを入力して、エージェントに依頼してください。
+  input_placeholder: エージェントに依頼する…
+  model_not_selected: モデルが選択されていません。
+  new_conversation: 新しい会話
+  provider_disabled: "プロバイダはオフになっています: %{provider}"
+  provider_not_found: "プロバイダが見つかりません: %{provider}"
+  provider_not_selected: プロバイダが選択されていません。設定の「プロバイダー」タブでプロバイダをオンにして API キーを設定するか、環境変数を設定してください。
+  queue: キュー
+  response_timeout: 応答がタイムアウトしました (300秒)
+  resume_queue: "キュー再開 (%{count})"
+  scroll_to_latest: 最新のメッセージを表示する
+  send: 送信
+  send_now: 即時送信
+  send_now_unavailable: ツールや確認の処理中は即時送信できません。キューに追加してください。
+  show_more: もっと表示
+  status_responding: 応答中
+  status_running_tools: ツール実行中
+  stop: 停止
+  summary: 会話の要約
+  title: チャット
+  tool_call_summary: "ツール: %{name} %{args}"
+  tool_group_a11y: ツール呼び出し・結果
+  tool_group_title: "ツール呼び出し・結果（%{count} 件）"
+  tool_result_error: ツール結果（失敗）
+  tool_result_ok: ツール結果（成功）
+  waiting_response: 応答を待っています…
+  workspace_required: 先にワークスペースを開いてください。
+composer:
+  approval_policy_a11y: 承認ポリシー
+  attach_file: ファイルを添付
+  candidate_hint: ↑↓ 選択 / Enter・Tab 決定
+  mention_title: ファイル・スキルを追加
+  model_a11y: モデル
+  model_no_match: 一致するモデルがありません
+  model_search: モデルを検索
+  remove_attachment: 添付を削除
+  select_model: モデルを選択
+  slash_title: スラッシュコマンド
+controller:
+  attachment_too_large: "%{name}: ファイルが大きすぎます（最大 1 MiB）"
+  command_cancelled: キャンセルされました
+  command_exit_code: "終了コード %{code}"
+  command_result_receive_failed: コマンドの結果を受け取れませんでした
+  command_timeout: タイムアウト (120秒)
+  copied: コピーしました
+  mcp_config_changed: MCP サーバーの設定が提案の作成後に変更されました。再度依頼してください。
+  mcp_result_receive_failed: MCP ツールの結果を受け取れませんでした
+  mention_file: ファイル
+  mention_file_not_found: "%{label}: ファイルが見つかりません"
+  mention_no_workspace: "%{label}: ワークスペースが開かれていません"
+  mention_skill: スキル
+  mention_skill_not_found: "%{label}: スキルが見つかりません"
+review:
+  answer: 回答
+  answer_placeholder: 回答を入力…
+  answer_required: 回答を入力してください。
+  answer_submit: 回答する
+  approve_apply: 承認して適用
+  approve_run: 承認して実行
+  check: 確認
+  command: コマンド
+  command_note: 実行の承認
+  compact: 圧縮
+  compacting: 圧縮中…
+  context: コンテキスト
+  context_disabled: 無効
+  context_summary: "推定 %{used} / %{limit} トークン"
+  mcp_details: |-
+    MCP サーバー: %{server}
+    ツール: %{tool}
+    引数:
+    %{args}
+  mcp_note: 外部ツール実行の承認
+  new_file: 新規ファイル
+  no_pending: 承認待ちの変更はありません。
+  question_description: 不明瞭な点を確認します。回答を入力して送信してください。
+  question_title: エージェントからの質問
+  reject: 拒否
+  running: "実行中: %{target}"
+  subagents: サブエージェント
+  title: 変更のレビュー
+  updated: 更新
+export:
+  action: エクスポート
+  browse: 参照
+  description: 会話を Markdown ファイルとして保存します。
+  done: エクスポートしました
+  empty: エクスポートできる会話がありません。
+  failed: "エクスポートできません: %{error}"
+  path: 保存先
+  path_placeholder: "例: C:\\Users\\...\\conversation.md"
+  path_required: 保存先を入力してください。
+  pick_failed: "保存先を選択できません: %{error}"
+  title: 会話をエクスポート
+general:
+  auto_compact: 自動圧縮
+  auto_compact_description: モデルのコンテキスト上限が取得できるとき、コンテキスト使用量が80%以上になったらターン終了後に古い会話を自動で要約します。
+  judge_model: 承認判定モデル
+  judge_model_a11y: 承認判定モデル
+  judge_model_description: 「自動判断」の承認ポリシーで提案のリスクレベルを判定するミニモデルを選択します。未設定の場合は手動承認になります。
+  judge_model_unset: 未設定（手動承認へフォールバック）
+  model_no_match: 一致するモデルがありません
+  model_search: モデルを検索
+  notify_response: レスポンス通知
+  notify_response_description: エージェントの応答が完了したとき、OS の通知で知らせます。TUI では通知されません。
+  send_key: 送信キー
+  send_key_description: メッセージを送信するキーを選択します。どちらの設定でも Shift+Enter で改行できます。
+  send_key_tui_note: TUI では Ctrl+Enter を区別できないため、Enter で送信します。
+  send_key_unavailable: "%{label}（TUI では利用不可）"
+  title_model: セッションタイトル
+  title_model_a11y: タイトル生成モデル
+  title_model_description: セッションタイトルを生成するミニモデルを選択します。未設定の場合は最初のユーザーメッセージから生成します。
+  title_model_unset: 使用しない（先頭のメッセージから生成）
+interface:
+  code_font: コードフォント
+  code_font_description: Markdown のコードブロック・インラインコードと差分ビューに使うフォントです。カンマ区切りでフォールバックを指定でき、空欄なら従来のフォントのままです。文字サイズは pt で、空欄なら 13pt のままです。
+  code_font_family_placeholder: "例: 'JetBrains Mono', Consolas, monospace"
+  code_font_size_placeholder: 既定 (13)
+  font_family_label: フォントファミリー（フォールバックもカンマ区切り）
+  font_size_label: 文字サイズ (pt)
+  font_size_not_number: "文字サイズは数値で入力してください: %{text}"
+  font_size_out_of_range: "文字サイズは %{min}〜%{max} pt の範囲で入力してください。"
+  theme: テーマ
+  theme_description: アプリの外観を選択します。システムは OS のライト/ダーク設定に従います。
+  ui_font: UI フォント
+  ui_font_description: アプリの文字に使うフォントです。カンマ区切りでフォールバックを指定でき、空欄なら従来のフォントのままです。文字サイズは pt で、空欄なら OS の文字サイズに従います。
+  ui_font_family_placeholder: "例: Inter, 'Noto Sans JP', sans-serif"
+  ui_font_size_placeholder: 既定 (14)
+mcp:
+  args_label: 引数（空白区切り）
+  args_placeholder: "例: -y @modelcontextprotocol/server-filesystem ."
+  command_label: コマンド
+  command_placeholder: "例: npx"
+  command_required: MCP サーバーのコマンドを入力してください。
+  duplicate_name: "同じ名前の MCP サーバーが既にあります: %{name}"
+  edit_description: 登録済みの MCP サーバー設定を変更します。保存すると新しい設定で再接続します。
+  edit_title: MCP サーバーを編集
+  env_label: 環境変数（KEY=VALUE、1行に1つ）
+  env_names: "環境変数: %{names}"
+  env_placeholder: "例: API_KEY=xxx"
+  general_category: MCP一覧
+  general_empty: 登録済みの MCP サーバーはありません。
+  header_names: "ヘッダー: %{names}"
+  headers_label: "HTTP ヘッダー（Name: Value、1行に1つ）"
+  headers_placeholder: "例: Authorization: Bearer xxx"
+  name_label: 名前
+  name_placeholder: "例: filesystem"
+  name_required: MCP サーバー名を入力してください。
+  no_description: (説明なし)
+  no_match: 一致する MCP サーバーがありません
+  no_servers: MCP サーバーは登録されていません。
+  search_placeholder: MCP サーバーを検索…
+  server_description: 外部の MCP サーバー（stdio コマンドまたは Streamable HTTP の URL）を登録します。接続済みサーバーのツールは Action モードで mcp__<サーバー名>__<ツール名> として公開され、実行前に必ず承認を求めます。
+  server_title: MCP サーバー
+  state_connected: "接続済み（%{count} ツール）"
+  state_connecting: 接続中…
+  state_disconnected: 未接続
+  state_error: "接続エラー: %{error}"
+  transport_label: 接続方式
+  url_placeholder: "例: http://localhost:8000/mcp"
+  url_required: MCP サーバーの URL を入力してください。
+mcp_templates:
+  add_server: サーバーを追加
+  browser_a11y: ブラウザ操作 MCP テンプレート
+  browser_description: ブラウザ操作（Browser-Use）用の MCP サーバーをテンプレートから追加します。選ぶと下の「サーバーを追加」フォームに設定が入るので、内容を確認して追加してください。登録済みのテンプレートは選べません。
+  browser_title: ブラウザ操作 MCP を追加
+  registered: 登録済み
+  search_a11y: 検索 MCP テンプレート
+  search_description: 検索用の MCP サーバーをテンプレートから追加します。選ぶと下の「サーバーを追加」フォームに設定が入るので、必須のトークンや API キーを入力して追加してください。登録済みのテンプレートは選べません。
+  search_title: 検索 MCP を追加
+providers:
+  api_key_hide: APIキーを隠す
+  api_key_placeholder_env: "APIキー（未入力なら %{name}）"
+  api_key_placeholder_optional: APIキー（不要・任意）
+  api_key_show: APIキーを表示
+  custom_tab: 独自プロバイダー
+  env_hint: "環境変数: %{name}"
+  env_none_local: APIキー不要（ローカル）
+  genai_description: genai が対応するプロバイダです。API キーは環境変数を使い、ここで入力したキーがあれば上書きします。オンのプロバイダのモデルが選択肢に表示されます。
+  genai_no_match: 一致するプロバイダーがありません
+  genai_search_placeholder: プロバイダーを検索…
+  models_error: "モデルを取得できません: %{error}"
+  models_label: "モデル（%{provider}）"
+  models_loading: モデルを読み込み中…
+  models_receive_failed: モデル一覧の取得結果を受け取れませんでした
+  no_models: モデルがありません
+  source_tabs_a11y: プロバイダー種別
+custom_providers:
+  api_key_label: API キー（任意）
+  api_key_placeholder: "例: sk-...（不要なら空）"
+  base_url_label: ベース URL
+  base_url_placeholder: "例: https://example.com/v1"
+  card_api_key_placeholder: API キー（ローカルなら不要）
+  description: OpenAI 互換の /models エンドポイントからモデル一覧・最大コンテキスト・料金を取得して保持します。追加したプロバイダは genai と同様にモデル選択へ表示されます。
+  duplicate_name: 同じ名前の独自プロバイダーがすでにあります。
+  empty: 独自プロバイダーは登録されていません。
+  model_count: "%{count} 件"
+  models_accordion: "モデル（%{name}）"
+  models_list_a11y: モデル一覧
+  models_ready: モデル・料金・最大コンテキストを保持しています
+  name_label: 名前
+  name_placeholder: "例: My Gateway"
+  name_required: 独自プロバイダーの名前を入力してください。
+  refresh: 再取得
+  summary: "%{url} / モデル %{count} 件"
+  templates_title: テンプレートから追加
+settings:
+  back: 戻る
+  categories: カテゴリ
+  title: 設定
+  tab_about: 情報
+  tab_general: 全般
+  tab_interface: インターフェイス
+  tab_providers: プロバイダー
+  tab_skills: スキル
+  tab_system_prompt: システムプロンプト
+  interface:
+    language: 表示言語
+    language_description: アプリの表示に使う言語を選択します。未翻訳の項目は英語で表示されます。
+  language:
+    empty: 一致する言語がありません
+    follow_system: OS の設定に従う（既定）
+    search: 言語を検索
+skills:
+  description: 現在認識しているスキルです。オフにしたスキルはスキルカタログと read_skill から除外されます。
+  empty: 認識しているスキルはありません。~/.agents/skills やワークスペースの .agents/skills に <name>/SKILL.md を置くと表示されます。
+  scope: "スコープ: %{scope}"
+  scope_user: ユーザー
+  scope_workspace: ワークスペース
+  title: スキル
+system_prompt:
+  add: 追加
+  add_description: タイトルと内容を入力して追加します。追加したセグメントもオン/オフを切り替えられます。
+  add_title: 追加セグメント
+  content_label: 内容
+  content_placeholder: "例: Reply in the user's language"
+  default_description: 基本の指示です。オン/オフを切り替えられます。
+  default_title: デフォルトセグメント
+  empty: 追加されたセグメントはありません。「Reply in the user's language」や「Don't ask too much」などを追加できます。
+  title_label: タイトル
+  title_placeholder: "例: 応答言語"
+about:
+  title: アプリ情報
+  app_name: アプリ名
+  version: バージョン
+  author: 作者
+  website: ウェブサイト
+  repository: リポジトリ
+slash:
+  compact: 古い会話を要約してコンテキストを圧縮
+  exit: アプリを終了
+notify:
+  question: 質問があります
+  response_done: 応答が完了しました
+session:
+  workspace_missing: "セッションのワークスペースが見つかりません: %{path}"
+enum:
+  agent_mode_action: Action
+  agent_mode_chat: Chat
+  approval_policy_manual: 手動承認
+  approval_policy_auto: 自動判断
+  approval_policy_full_access: フルアクセス
+  send_key_enter: Enterで送信（デフォルト）
+  send_key_ctrl_enter: Enter+Ctrlで送信
+  theme_mode_system: システム
+  theme_mode_light: ライト
+  theme_mode_dark: ダーク
+  todo_status_pending: 未着手
+  todo_status_in_progress: 進行中
+  todo_status_completed: 完了
+  template_category_cloud: クラウド
+  template_category_gateway: ゲートウェイ
+  template_category_local: ローカル
+  mcp_purpose_search: 検索プロバイダー
+  mcp_purpose_browseruse: ブラウザ操作
+  mcp_purpose_search_empty: 登録済みの検索プロバイダーはありません。
+  mcp_purpose_browseruse_empty: 登録済みのブラウザ操作プロバイダーはありません。
+onboarding:
+  back: 戻る
+  description: 使い始める前に、テーマ・送信キー・レスポンス通知を設定します。
+  next: 次へ
+  notify_response_description: エージェントの応答が完了したとき、OS の通知で知らせます。TUI では通知されません。
+  notify_response_title: レスポンス通知
+  send_key_description: メッセージを送信するキーを選択します（Shift+Enter で改行）。TUI では Enter で送信します。
+  send_key_title: 送信キー
+  start: はじめる
+  step: "ステップ %{current} / %{total}"
+  theme_description: アプリの外観を選択します。システムは OS のライト/ダーク設定に従います。
+  theme_title: テーマ
+  title: fhrk-78/harness へようこそ

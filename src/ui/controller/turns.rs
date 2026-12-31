@@ -1,4 +1,4 @@
-﻿//! Chat turns: provider building, context tokens, compaction, notifications and cancellation.
+//! Chat turns: provider building, context tokens, compaction, notifications and cancellation.
 
 use super::*;
 
@@ -13,13 +13,13 @@ impl Controller {
 		if let Some(id) = custom_provider::provider_id_from_key(provider_key) {
 			let provider = self
 				.custom_provider_untracked(id)
-				.ok_or_else(|| format!("プロバイダが見つかりません: {provider_key}"))?;
+				.ok_or_else(|| t!("chat.provider_not_found", provider = provider_key))?;
 			if !provider.enabled {
-				return Err(format!("プロバイダはオフになっています: {}", provider.name));
+				return Err(t!("chat.provider_disabled", provider = provider.name));
 			}
 			let model = model.trim();
 			if model.is_empty() {
-				return Err("モデルが選択されていません。".into());
+				return Err(t!("chat.model_not_selected"));
 			}
 			return Ok(CompletionTarget {
 				provider_key: custom_provider::provider_key(id),
@@ -32,13 +32,13 @@ impl Controller {
 			});
 		}
 		let kind = genai_provider::parse_adapter_key(provider_key)
-			.ok_or_else(|| format!("プロバイダが見つかりません: {provider_key}"))?;
+			.ok_or_else(|| t!("chat.provider_not_found", provider = provider_key))?;
 		if !self.provider_enabled_untracked(kind) {
-			return Err(format!("プロバイダはオフになっています: {}", kind.as_str()));
+			return Err(t!("chat.provider_disabled", provider = kind.as_str()));
 		}
 		let model = model.trim();
 		if model.is_empty() {
-			return Err("モデルが選択されていません。".into());
+			return Err(t!("chat.model_not_selected"));
 		}
 		Ok(CompletionTarget {
 			provider_key: genai_provider::adapter_key(kind),
@@ -53,10 +53,7 @@ impl Controller {
 	pub(super) fn active_helper_target(&self) -> Result<Option<CompletionTarget>, String> {
 		match self.selected_provider.get_untracked() {
 			None if self.mock_available => Ok(None),
-			None => Err(
-				"プロバイダが選択されていません。設定の「プロバイダー」タブでプロバイダをオンにして API キーを設定するか、環境変数を設定してください。"
-					.into(),
-			),
+			None => Err(t!("chat.provider_not_selected").into()),
 			Some(key) => {
 				let model = self.selected_model.get_untracked();
 				self.make_completion_target(&key, &model).map(Some)
@@ -85,17 +82,14 @@ impl Controller {
 	) -> Result<Box<dyn AgentProvider>, String> {
 		let mode = self.mode.get_untracked();
 		match self.selected_provider.get_untracked() {
-			None if self.mock_available => {
-				Ok(Box::new(agent::mock::MockProvider::new(mode).with_scope(tool_scope)))
-			}
-			None => Err(
-				"プロバイダが選択されていません。設定の「プロバイダー」タブでプロバイダをオンにして API キーを設定するか、環境変数を設定してください。"
-					.into(),
-			),
+			None if self.mock_available => Ok(Box::new(
+				agent::mock::MockProvider::new(mode).with_scope(tool_scope),
+			)),
+			None => Err(t!("chat.provider_not_selected").into()),
 			Some(key) => {
 				let model = self.selected_model.get_untracked().trim().to_string();
 				if model.is_empty() {
-					return Err("モデルが選択されていません。".into());
+					return Err(t!("chat.model_not_selected"));
 				}
 				let workspace = self
 					.workspace
@@ -117,12 +111,9 @@ impl Controller {
 					if let Some(id) = custom_provider::provider_id_from_key(&key) {
 						let provider = self
 							.custom_provider_untracked(id)
-							.ok_or_else(|| format!("プロバイダが見つかりません: {key}"))?;
+							.ok_or_else(|| t!("chat.provider_not_found", provider = key))?;
 						if !provider.enabled {
-							return Err(format!(
-								"プロバイダはオフになっています: {}",
-								provider.name
-							));
+							return Err(t!("chat.provider_disabled", provider = provider.name));
 						}
 						(
 							AdapterKind::OpenAI,
@@ -133,12 +124,9 @@ impl Controller {
 						)
 					} else {
 						let kind = genai_provider::parse_adapter_key(&key)
-							.ok_or_else(|| format!("プロバイダが見つかりません: {key}"))?;
+							.ok_or_else(|| t!("chat.provider_not_found", provider = key))?;
 						if !self.provider_enabled_untracked(kind) {
-							return Err(format!(
-								"プロバイダはオフになっています: {}",
-								kind.as_str()
-							));
+							return Err(t!("chat.provider_disabled", provider = kind.as_str()));
 						}
 						(kind, None)
 					};
@@ -222,8 +210,7 @@ impl Controller {
 			return;
 		}
 		if self.busy.get_untracked() {
-			self.error
-				.set(Some("応答中はコンテキストを圧縮できません。".into()));
+			self.error.set(Some(t!("chat.compact_busy")));
 			return;
 		}
 		if let Err(error) = self.start_compaction() {
@@ -296,7 +283,7 @@ impl Controller {
 		}
 		let session_title = self.current_conversation_title();
 		let preview = notification_preview(&self.conversation.get_untracked());
-		let body = notification_body(&session_title, preview, "応答が完了しました");
+		let body = notification_body(&session_title, preview, &t!("notify.response_done"));
 		self.notify_user(self.session_notification_id("response"), body);
 	}
 
@@ -308,7 +295,7 @@ impl Controller {
 		}
 		let session_title = self.current_conversation_title();
 		let preview = collapse_preview(&questions.join(" / "), 120);
-		let body = notification_body(&session_title, preview, "質問があります");
+		let body = notification_body(&session_title, preview, &t!("notify.question"));
 		self.notify_user(self.session_notification_id("question"), body);
 	}
 
@@ -316,7 +303,7 @@ impl Controller {
 	/// and replaces it with a `Summary` message on success.
 	pub(super) fn start_compaction(&self) -> Result<(), String> {
 		if !compact::can_compress(&self.conversation.get_untracked()) {
-			return Err("圧縮できる会話がありません。".into());
+			return Err(t!("chat.compact_nothing"));
 		}
 		let target = self.active_helper_target()?;
 		let messages = self.conversation.get_untracked();
@@ -344,7 +331,7 @@ impl Controller {
 			spawn(async move {
 				let result = rx
 					.await
-					.unwrap_or_else(|_| Err("要約の結果を受け取れませんでした".into()));
+					.unwrap_or_else(|_| Err(t!("chat.compact_receive_failed")));
 				if ctrl.generation.get() != generation {
 					return;
 				}
@@ -367,7 +354,7 @@ impl Controller {
 							ctrl.compacting.set(false);
 							ctrl.busy.set(false);
 							ctrl.error
-								.set(Some(format!("コンテキストの圧縮に失敗しました: {error}")));
+								.set(Some(t!("chat.compact_failed", error = error)));
 						});
 					}
 				}

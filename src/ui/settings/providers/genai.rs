@@ -22,7 +22,7 @@ pub(super) fn genai_providers_panel(ctrl: &Controller) -> AnyElement {
 		.flex_col()
 		.gap_2()
 		.child(
-			text("genai が対応するプロバイダです。API キーは環境変数を使い、ここで入力したキーがあれば上書きします。オンのプロバイダのモデルが選択肢に表示されます。")
+			text(move || t!("providers.genai_description"))
 				.text_size(px(12.0))
 				.text_color(move || theme().muted_foreground),
 		)
@@ -30,11 +30,9 @@ pub(super) fn genai_providers_panel(ctrl: &Controller) -> AnyElement {
 			input()
 				.test_id("provider-search-input")
 				.w_full()
-				.placeholder("プロバイダーを検索…")
+				.placeholder(move || t!("providers.genai_search_placeholder"))
 				.value(move || search_ctrl.provider_search.get())
-				.on_change(move |value: &str| {
-					change_ctrl.provider_search.set(value.to_string())
-				}),
+				.on_change(move |value: &str| change_ctrl.provider_search.set(value.to_string())),
 		)
 		.child(dynamic(move || provider_cards(&cards_ctrl)))
 		.into_element()
@@ -55,7 +53,7 @@ pub(super) fn provider_cards(ctrl: &Controller) -> AnyElement {
 	}
 	if shown == 0 {
 		providers = providers.child(
-			text("一致するプロバイダーがありません")
+			text(move || t!("providers.genai_no_match"))
 				.text_size(px(12.0))
 				.text_color(move || theme().muted_foreground),
 		);
@@ -96,9 +94,9 @@ pub(super) fn api_key_visibility_button(
 			labeled_icon(
 				if visible { Tabler::EyeOff } else { Tabler::Eye },
 				if visible {
-					"APIキーを隠す"
+					t!("providers.api_key_hide")
 				} else {
-					"APIキーを表示"
+					t!("providers.api_key_show")
 				},
 			)
 			.size(px(16.0))
@@ -111,12 +109,12 @@ pub(super) fn provider_card(ctrl: &Controller, kind: AdapterKind) -> AnyElement 
 	let label_text = kind.as_str().to_string();
 	let env_name = genai_provider::adapter_env_name(kind).map(str::to_string);
 	let env_hint = match &env_name {
-		Some(name) => format!("環境変数: {name}"),
-		None => "APIキー不要（ローカル）".to_string(),
+		Some(name) => t!("providers.env_hint", name = name),
+		None => t!("providers.env_none_local"),
 	};
 	let placeholder = match &env_name {
-		Some(name) => format!("APIキー（未入力なら {name}）"),
-		None => "APIキー（不要・任意）".to_string(),
+		Some(name) => t!("providers.api_key_placeholder_env", name = name),
+		None => t!("providers.api_key_placeholder_optional"),
 	};
 	let key_input_id = format!("provider-key-input-{key}");
 
@@ -255,13 +253,13 @@ pub(super) fn provider_card(ctrl: &Controller, kind: AdapterKind) -> AnyElement 
 		.child(dynamic(move || {
 			let state = status_ctrl.provider_model_state(kind);
 			if state.loading {
-				return text("モデルを読み込み中…")
+				return text(t!("providers.models_loading"))
 					.text_size(px(11.0))
 					.text_color(move || theme().muted_foreground)
 					.into_element();
 			}
 			if let Some(error) = state.error {
-				return text(format!("モデルを取得できません: {error}"))
+				return text(t!("providers.models_error", error = error))
 					.text_size(px(11.0))
 					.text_color(move || theme().destructive)
 					.into_element();
@@ -279,14 +277,14 @@ pub(super) fn provider_card(ctrl: &Controller, kind: AdapterKind) -> AnyElement 
 
 pub(super) fn provider_models_section(ctrl: &Controller, kind: AdapterKind) -> AnyElement {
 	let state = ctrl.provider_model_state(kind);
-	let mut column = view()
-		.flex_col()
-		.gap_2()
-		.child(label(Tabler::Cpu, &format!("モデル（{}）", kind.as_str())));
+	let mut column = view().flex_col().gap_2().child(label(
+		Tabler::Cpu,
+		t!("providers.models_label", provider = kind.as_str()),
+	));
 	if state.loading && state.models.is_empty() {
 		return column
 			.child(
-				text("モデルを読み込み中…")
+				text(t!("providers.models_loading"))
 					.text_size(px(12.0))
 					.text_color(move || theme().muted_foreground),
 			)
@@ -294,7 +292,7 @@ pub(super) fn provider_models_section(ctrl: &Controller, kind: AdapterKind) -> A
 	}
 	if let Some(error) = &state.error {
 		column = column.child(
-			text(format!("モデルを取得できません: {error}"))
+			text(t!("providers.models_error", error = error))
 				.text_size(px(12.0))
 				.text_color(move || theme().destructive),
 		);
@@ -302,7 +300,7 @@ pub(super) fn provider_models_section(ctrl: &Controller, kind: AdapterKind) -> A
 	if state.models.is_empty() {
 		if state.error.is_none() {
 			column = column.child(
-				text("モデルがありません")
+				text(t!("providers.no_models"))
 					.text_size(px(12.0))
 					.text_color(move || theme().muted_foreground),
 			);
@@ -343,13 +341,13 @@ pub(super) fn provider_model_select(ctrl: &Controller, kind: AdapterKind) -> Any
 				Some(SharedString::from(model))
 			}
 		})
-		.accessibility_label("モデル")
+		.accessibility_label(t!("composer.model_a11y"))
 		.searchable(true)
-		.search_placeholder("モデルを検索")
-		.search_accessibility_label("モデルを検索")
+		.search_placeholder(t!("composer.model_search"))
+		.search_accessibility_label(t!("composer.model_search"))
 		.search_test_id("provider-model-search")
 		.empty(
-			text("一致するモデルがありません")
+			text(move || t!("composer.model_no_match"))
 				.text_size(px(12.0))
 				.text_color(move || theme().muted_foreground),
 		)
