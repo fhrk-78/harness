@@ -25,13 +25,20 @@ impl Controller {
 		});
 	}
 
-	/// Updates the draft base URL of the add-custom-provider form.
+	/// Updates the draft base URL of the add-custom-provider form. The API
+	/// shape is no longer guessed from the URL; it follows the dropdown
+	/// (or a template).
 	pub(in crate::ui) fn set_custom_provider_url(&self, value: &str) {
 		batch(|| {
 			self.new_custom_provider_url.set(value.to_string());
-			// Typing a URL by hand clears the API shape chosen by a template;
-			// the host is detected again when the provider is added.
-			self.new_custom_provider_api.set(None);
+			self.custom_provider_error.set(None);
+		});
+	}
+
+	/// Updates the API shape chosen in the add form's dropdown.
+	pub(in crate::ui) fn set_custom_provider_api(&self, api: custom_provider::CustomProviderApi) {
+		batch(|| {
+			self.new_custom_provider_api.set(api);
 			self.custom_provider_error.set(None);
 		});
 	}
@@ -50,7 +57,8 @@ impl Controller {
 			self.new_custom_provider_name.set(String::new());
 			self.new_custom_provider_url.set(String::new());
 			self.new_custom_provider_key.set(String::new());
-			self.new_custom_provider_api.set(None);
+			self.new_custom_provider_api
+				.set(custom_provider::CustomProviderApi::OpenAi);
 			self.custom_provider_error.set(None);
 		});
 	}
@@ -66,7 +74,7 @@ impl Controller {
 		batch(|| {
 			self.new_custom_provider_name.set(name.to_string());
 			self.new_custom_provider_url.set(base_url.to_string());
-			self.new_custom_provider_api.set(Some(api));
+			self.new_custom_provider_api.set(api);
 			self.custom_provider_error.set(None);
 		});
 	}
@@ -124,11 +132,7 @@ impl Controller {
 			.get_untracked()
 			.trim()
 			.to_string();
-		let api = self
-			.new_custom_provider_api
-			.get_untracked()
-			.or_else(|| custom_provider::api_from_base_url(&base_url))
-			.unwrap_or_default();
+		let api = self.new_custom_provider_api.get_untracked();
 		let provider = CustomProviderConfig {
 			id: id.clone(),
 			name,
@@ -148,7 +152,8 @@ impl Controller {
 			self.new_custom_provider_name.set(String::new());
 			self.new_custom_provider_url.set(String::new());
 			self.new_custom_provider_key.set(String::new());
-			self.new_custom_provider_api.set(None);
+			self.new_custom_provider_api
+				.set(custom_provider::CustomProviderApi::OpenAi);
 			self.custom_provider_error.set(None);
 		});
 		self.save_settings();

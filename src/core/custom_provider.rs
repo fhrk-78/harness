@@ -31,7 +31,35 @@ pub enum CustomProviderApi {
 }
 
 impl CustomProviderApi {
-	/// Display label key (`locales/`) for provider cards.
+	/// Every API shape, in the order offered in the add-form dropdown.
+	pub const ALL: &'static [CustomProviderApi] = &[
+		CustomProviderApi::OpenAi,
+		CustomProviderApi::Gemini,
+		CustomProviderApi::Claude,
+	];
+
+	/// Stable identifier stored in `settings.json` and used as the
+	/// dropdown value (`openai`, `gemini`, `claude`).
+	pub fn key(self) -> &'static str {
+		match self {
+			CustomProviderApi::OpenAi => "openai",
+			CustomProviderApi::Gemini => "gemini",
+			CustomProviderApi::Claude => "claude",
+		}
+	}
+
+	/// Parses a dropdown value back into an API shape.
+	pub fn from_key(key: &str) -> Option<Self> {
+		match key.trim() {
+			"openai" => Some(CustomProviderApi::OpenAi),
+			"gemini" => Some(CustomProviderApi::Gemini),
+			"claude" => Some(CustomProviderApi::Claude),
+			_ => None,
+		}
+	}
+
+	/// Display label key (`locales/`) for provider cards and the add-form
+	/// dropdown.
 	pub fn label_key(self) -> &'static str {
 		match self {
 			CustomProviderApi::OpenAi => "custom_providers.api_openai",
@@ -331,22 +359,6 @@ pub fn validate_base_url(raw: &str) -> Result<String, String> {
 		return Err("ベース URL にユーザー名やパスワードは含められません。".into());
 	}
 	Ok(normalize_base_url(parsed.as_str()))
-}
-
-/// Detects the API shape of a base URL when it is known from the host:
-/// `generativelanguage.googleapis.com` speaks the native Gemini API and
-/// `api.anthropic.com` speaks the Anthropic (Claude) Messages API. Other URLs
-/// keep the default OpenAI-compatible shape.
-pub fn api_from_base_url(base_url: &str) -> Option<CustomProviderApi> {
-	let url = reqwest::Url::parse(&normalize_base_url(base_url)).ok()?;
-	let host = url.host_str()?;
-	if host.eq_ignore_ascii_case("generativelanguage.googleapis.com") {
-		Some(CustomProviderApi::Gemini)
-	} else if host.eq_ignore_ascii_case("api.anthropic.com") {
-		Some(CustomProviderApi::Claude)
-	} else {
-		None
-	}
 }
 
 /// The `/models` endpoint URL for a provider base URL.

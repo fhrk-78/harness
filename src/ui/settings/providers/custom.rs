@@ -2,8 +2,8 @@
 //! form and the list of user-defined OpenAI-compatible providers.
 
 use nsh_base::{
-	accordion, accordion_header, accordion_item, accordion_panel, accordion_trigger, button, input,
-	theme,
+	SelectEntry, SelectItem, accordion, accordion_header, accordion_item, accordion_panel,
+	accordion_trigger, button, input, select, theme,
 };
 use nsh_core::prelude::*;
 use nsh_icon_tabler::{Tabler, icon};
@@ -66,6 +66,11 @@ pub(super) fn custom_providers_section(ctrl: &Controller) -> AnyElement {
 						.value(move || url_value.new_custom_provider_url.get())
 						.on_change(move |value: &str| url_change.set_custom_provider_url(value)),
 				)
+				.child(field_caption(move || t!("custom_providers.api_label")))
+				.child(dynamic({
+					let api_ctrl = ctrl.clone();
+					move || custom_provider_api_select(&api_ctrl)
+				}))
 				.child(field_caption(move || t!("custom_providers.api_key_label")))
 				.child(
 					view()
@@ -143,6 +148,67 @@ pub(super) fn custom_providers_section(ctrl: &Controller) -> AnyElement {
 				),
 		)
 		.child(dynamic(move || custom_provider_cards(&cards_ctrl)))
+		.into_element()
+}
+
+/// The API-shape dropdown of the add-provider form: OpenAI-compatible
+/// (default), Gemini API or Claude API.
+fn custom_provider_api_select(ctrl: &Controller) -> AnyElement {
+	let items: Vec<SelectItem> = custom_provider::CustomProviderApi::ALL
+		.iter()
+		.map(|api| SelectItem::new(api.key(), t!(api.label_key())))
+		.collect();
+	let value_ctrl = ctrl.clone();
+	let trigger_ctrl = ctrl.clone();
+	let change_ctrl = ctrl.clone();
+	select()
+		.test_id("custom-provider-api-select")
+		.items(items)
+		.value(move || {
+			Some(SharedString::from(
+				value_ctrl.new_custom_provider_api.get().key(),
+			))
+		})
+		.accessibility_label(t!("custom_providers.api_label"))
+		.trigger(
+			view()
+				.test_id("custom-provider-api-trigger")
+				.w_full()
+				.flex_row()
+				.items_center()
+				.gap_2()
+				.px_3()
+				.py_2()
+				.rounded_md()
+				.border_1()
+				.border_color(move || theme().border)
+				.bg(move || theme().card)
+				.text_color(move || theme().foreground)
+				.child(
+					text(move || t!(trigger_ctrl.new_custom_provider_api.get().label_key()))
+						.text_size(px(12.0))
+						.number_of_lines(1),
+				)
+				.child(icon(Tabler::ChevronDown).size(px(14.0))),
+		)
+		.render_item(|entry: &SelectEntry| text(entry.title.clone()))
+		.popup_style(|style| {
+			style
+				.bg(move || theme().popover)
+				.text_color(move || theme().popover_foreground)
+				.border_1()
+				.border_color(move || theme().border)
+				.rounded_md()
+				.p_1()
+		})
+		.on_change(move |value: &Option<SharedString>| {
+			if let Some(value) = value
+				&& let Some(api) = custom_provider::CustomProviderApi::from_key(value)
+			{
+				change_ctrl.set_custom_provider_api(api);
+			}
+		})
+		.w_full()
 		.into_element()
 }
 

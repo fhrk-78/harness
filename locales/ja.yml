@@ -227,6 +227,7 @@ custom_providers:
   api_gemini: Gemini API
   api_key_label: API キー（任意）
   api_key_placeholder: "例: sk-...（不要なら空）"
+  api_label: API 形式
   api_openai: OpenAI 互換
   base_url_label: ベース URL
   base_url_placeholder: "例: https://example.com/v1"

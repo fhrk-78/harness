@@ -228,6 +228,7 @@ custom_providers:
   api_gemini: Gemini API
   api_key_label: API key (optional)
   api_key_placeholder: "e.g. sk-... (leave blank if not required)"
+  api_label: API format
   api_openai: OpenAI-compatible
   base_url_label: Base URL
   base_url_placeholder: "e.g. https://example.com/v1"

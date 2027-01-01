@@ -72,25 +72,21 @@ fn defaults_missing_api_to_openai_and_serializes_gemini() {
 }
 
 #[test]
-fn detects_the_gemini_api_from_its_host() {
+fn api_shapes_have_keys_round_trip_and_endpoints() {
 	assert_eq!(
-		api_from_base_url("https://generativelanguage.googleapis.com/v1beta"),
-		Some(CustomProviderApi::Gemini)
+		CustomProviderApi::ALL,
+		&[
+			CustomProviderApi::OpenAi,
+			CustomProviderApi::Gemini,
+			CustomProviderApi::Claude,
+		]
 	);
-	assert_eq!(
-		api_from_base_url("https://GENERATIVELANGUAGE.googleapis.com/v1/"),
-		Some(CustomProviderApi::Gemini)
-	);
-	assert_eq!(
-		api_from_base_url("https://api.anthropic.com/v1"),
-		Some(CustomProviderApi::Claude)
-	);
-	assert_eq!(
-		api_from_base_url("https://API.ANTHROPIC.COM/v1/"),
-		Some(CustomProviderApi::Claude)
-	);
-	assert_eq!(api_from_base_url("https://api.openai.com/v1"), None);
-	assert_eq!(api_from_base_url("not a url"), None);
+	for &api in CustomProviderApi::ALL {
+		assert_eq!(CustomProviderApi::from_key(api.key()), Some(api));
+		assert!(api.label_key().starts_with("custom_providers.api_"));
+	}
+	assert_eq!(CustomProviderApi::default(), CustomProviderApi::OpenAi);
+	assert_eq!(CustomProviderApi::from_key(" unknown "), None);
 	assert_eq!(
 		gemini_endpoint("https://generativelanguage.googleapis.com/v1beta/"),
 		"https://generativelanguage.googleapis.com/v1beta/"
