@@ -10,6 +10,7 @@
 
 | 作業内容 | 読むドキュメント |
 |---|---|
+| ビルド方法 | `CONTRIBUTING.md` |
 | 全体像・機能・使い方・制限・ロードマップ | `docs/overview.md` |
 | モジュール配置・依存の向き・非同期と owner・ブランディング | `docs/architecture.md` |
 | セッションの保存先・ファイル形式・復元・切替・削除 | `docs/sessions.md` |
