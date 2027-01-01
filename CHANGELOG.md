@@ -1,3 +1,9 @@
+# v26.2.1
+
+- Enhance: 独自プロバイダーの追加フォームに API 形式のドロップダウン（`custom-provider-api-select` / `custom-provider-api-trigger`）を追加。OpenAI 互換を既定として Gemini API・Claude API を選べるようにし、保存する `api` は常にドロップダウンの値にする（URL のホストからの自動判定 `api_from_base_url` は削除。テンプレートは従来どおり API 形式も埋める）
+- Enhance: 独自プロバイダーが Claude API（Anthropic Messages API）に対応し、テンプレートに「Claude」（`https://api.anthropic.com/v1`）を追加。`CustomProviderApi::Claude` は `x-api-key` と `anthropic-version` で `/models` を取得（`has_more` / `last_id` のページング対応）し、genai の Anthropic アダプター経由で `{base_url}/messages` を呼ぶ。カードに「Claude API」を表示
+- Enhance: 独自プロバイダーが Gemini API に対応し、テンプレートに「Gemini」（`https://generativelanguage.googleapis.com/v1beta`）を追加。`CustomProviderApi`（`openai` / `gemini`）を `settings.json` に保存し、Gemini は `x-goog-api-key` で `/models` を取得（`models/` 前置き除去・`inputTokenLimit`・`generateContent` 非対応モデルを除外）、genai の Gemini アダプター経由で `:streamGenerateContent` / `:generateContent` を呼ぶ。カードに API 形式を表示
+
 # v26.2.0
 
 - Enhance: インストールスクリプト `install/install.ps1` と `install/install.sh` を追加し、GitHub Release に `install.ps1` / `install.sh` として添付する。`releases/latest/download` から TUI の `.zip`（Windows）または `.tar.gz`（Linux）をダウンロードし、`%LOCALAPPDATA%\Programs\harness\bin`（Windows）または `~/.local/bin`（Linux、`~/.local/share/harness/f7h` へのシンボリックリンク）に `f7h` / `f7h.exe` を配置して PATH に登録する。README と `docs/overview.md` に使い方を追記
@@ -70,7 +76,3 @@
 - Enhance: 高頻度でメンテされている`genai`crateを採用し、多数のプロバイダーに対応しました
 - Feat: テーマ変更ができるようになりました
 - Feat: 圧縮機能を追加
-
-
-
-

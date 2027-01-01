@@ -74,7 +74,13 @@ fn stores_api_key_overrides_on_the_genai_client() {
 
 #[test]
 fn builds_custom_endpoint_clients_with_the_provider_token() {
-	let client = build_custom_client("https://gateway.test/v1/", "custom-key").unwrap();
+	use crate::core::custom_provider::CustomProviderApi;
+	let client = build_custom_client(
+		CustomProviderApi::OpenAi,
+		"https://gateway.test/v1/",
+		"custom-key",
+	)
+	.unwrap();
 	let target =
 		block_on(client.resolve_service_target(ModelIden::new(AdapterKind::OpenAI, "model-a")))
 			.unwrap();
@@ -84,12 +90,46 @@ fn builds_custom_endpoint_clients_with_the_provider_token() {
 
 	// Empty keys use a placeholder token because the OpenAI adapter
 	// requires auth data; local servers that need no auth ignore it.
-	let client = build_custom_client("http://localhost:11434/v1", "").unwrap();
+	let client =
+		build_custom_client(CustomProviderApi::OpenAi, "http://localhost:11434/v1", "").unwrap();
 	let target =
 		block_on(client.resolve_service_target(ModelIden::new(AdapterKind::OpenAI, "local")))
 			.unwrap();
 	assert_eq!(target.endpoint.base_url(), "http://localhost:11434/v1/");
 	assert!(matches!(target.auth, AuthData::Key(key) if key == "local"));
+
+	// Gemini custom providers use genai's Gemini adapter with the same
+	// trailing-slash endpoint and the provider key.
+	let client = build_custom_client(
+		CustomProviderApi::Gemini,
+		"https://generativelanguage.googleapis.com/v1beta",
+		"gemini-key",
+	)
+	.unwrap();
+	let target = block_on(
+		client.resolve_service_target(ModelIden::new(AdapterKind::Gemini, "gemini-2.5-flash")),
+	)
+	.unwrap();
+	assert_eq!(
+		target.endpoint.base_url(),
+		"https://generativelanguage.googleapis.com/v1beta/"
+	);
+	assert!(matches!(target.auth, AuthData::Key(key) if key == "gemini-key"));
+
+	// Claude custom providers use genai's Anthropic adapter with the same
+	// trailing-slash endpoint and the provider key.
+	let client = build_custom_client(
+		CustomProviderApi::Claude,
+		"https://api.anthropic.com/v1",
+		"claude-key",
+	)
+	.unwrap();
+	let target = block_on(
+		client.resolve_service_target(ModelIden::new(AdapterKind::Anthropic, "claude-sonnet-4-5")),
+	)
+	.unwrap();
+	assert_eq!(target.endpoint.base_url(), "https://api.anthropic.com/v1/");
+	assert!(matches!(target.auth, AuthData::Key(key) if key == "claude-key"));
 }
 
 #[test]
@@ -399,6 +439,7 @@ fn sends_opencode_go_session_for_custom_provider_streaming_and_completion() {
 	config.custom_endpoint = Some(crate::agent::CustomEndpoint {
 		base_url: custom_url.into(),
 		api_key: "sk-custom".into(),
+		api: crate::core::custom_provider::CustomProviderApi::OpenAi,
 	});
 	let client = test_client(AdapterKind::OpenAI, addr);
 	let provider = GenaiProvider::with_client(config, client);
@@ -472,6 +513,320 @@ fn sends_opencode_go_session_for_custom_provider_streaming_and_completion() {
 	.unwrap();
 	server.join().unwrap();
 	assert_eq!(answer, "Hi");
+}
+
+#[test]
+fn completes_text_through_a_gemini_custom_endpoint() {
+	let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+	let addr = listener.local_addr().unwrap();
+	let server = std::thread::spawn(move || {
+		let (mut stream, _) = listener.accept().unwrap();
+		let mut request = Vec::new();
+		let mut buffer = [0u8; 4096];
+		loop {
+			let n = stream.read(&mut buffer).unwrap();
+			if n == 0 {
+				break;
+			}
+			request.extend_from_slice(&buffer[..n]);
+			let text = String::from_utf8_lossy(&request);
+			if let Some(head) = text.find("\r\n\r\n") {
+				let length = text[..head]
+					.lines()
+					.find_map(|line| {
+						line.to_ascii_lowercase()
+							.strip_prefix("content-length:")
+							.and_then(|v| v.trim().parse::<usize>().ok())
+					})
+					.unwrap_or(0);
+				if request.len() >= head + 4 + length {
+					break;
+				}
+			}
+		}
+		let raw = String::from_utf8_lossy(&request).into_owned();
+		assert!(
+			raw.starts_with("POST /v1beta/models/gemini-2.5-flash:generateContent HTTP/1.1"),
+			"{raw}"
+		);
+		assert!(
+			raw.to_ascii_lowercase()
+				.contains("x-goog-api-key: gemini-key"),
+			"{raw}"
+		);
+		let body = r#"{"candidates":[{"content":{"role":"model","parts":[{"text":"Hi"}]}}]}"#;
+		write!(
+			stream,
+			"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+			body.len(),
+			body
+		)
+		.unwrap();
+	});
+	let client = Client::builder()
+		.append_provider_config(
+			AdapterKind::Gemini,
+			(
+				genai::resolver::Endpoint::from_owned(format!("http://{addr}/v1beta/")),
+				AuthData::from_single("gemini-key"),
+			),
+		)
+		.build()
+		.unwrap();
+	let answer = complete_text_with_client(
+		&client,
+		AdapterKind::Gemini,
+		None,
+		"gemini-2.5-flash",
+		"hello",
+	)
+	.unwrap();
+	server.join().unwrap();
+	assert_eq!(answer, "Hi");
+}
+
+#[test]
+fn completes_text_through_a_claude_custom_endpoint() {
+	let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+	let addr = listener.local_addr().unwrap();
+	let server = std::thread::spawn(move || {
+		let (mut stream, _) = listener.accept().unwrap();
+		let mut request = Vec::new();
+		let mut buffer = [0u8; 4096];
+		loop {
+			let n = stream.read(&mut buffer).unwrap();
+			if n == 0 {
+				break;
+			}
+			request.extend_from_slice(&buffer[..n]);
+			let text = String::from_utf8_lossy(&request);
+			if let Some(head) = text.find("\r\n\r\n") {
+				let length = text[..head]
+					.lines()
+					.find_map(|line| {
+						line.to_ascii_lowercase()
+							.strip_prefix("content-length:")
+							.and_then(|v| v.trim().parse::<usize>().ok())
+					})
+					.unwrap_or(0);
+				if request.len() >= head + 4 + length {
+					break;
+				}
+			}
+		}
+		let raw = String::from_utf8_lossy(&request).into_owned();
+		assert!(raw.starts_with("POST /v1/messages HTTP/1.1"), "{raw}");
+		let lower = raw.to_ascii_lowercase();
+		assert!(lower.contains("x-api-key: claude-key"), "{raw}");
+		assert!(lower.contains("anthropic-version: 2023-06-01"), "{raw}");
+		assert!(!lower.contains("authorization:"), "{raw}");
+		assert!(raw.contains("\"model\":\"claude-sonnet-4-5\""), "{raw}");
+		let body = r#"{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-4-5","content":[{"type":"text","text":"Hi"}],"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":2}}"#;
+		write!(
+			stream,
+			"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+			body.len(),
+			body
+		)
+		.unwrap();
+	});
+	let client = Client::builder()
+		.append_provider_config(
+			AdapterKind::Anthropic,
+			(
+				genai::resolver::Endpoint::from_owned(format!("http://{addr}/v1/")),
+				AuthData::from_single("claude-key"),
+			),
+		)
+		.build()
+		.unwrap();
+	let answer = complete_text_with_client(
+		&client,
+		AdapterKind::Anthropic,
+		None,
+		"claude-sonnet-4-5",
+		"hello",
+	)
+	.unwrap();
+	server.join().unwrap();
+	assert_eq!(answer, "Hi");
+}
+
+#[test]
+fn sends_claude_custom_provider_streaming_requests() {
+	let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+	let addr = listener.local_addr().unwrap();
+	let server = std::thread::spawn(move || {
+		let (mut stream, _) = listener.accept().unwrap();
+		let mut request = Vec::new();
+		let mut buffer = [0u8; 4096];
+		loop {
+			let n = stream.read(&mut buffer).unwrap();
+			if n == 0 {
+				break;
+			}
+			request.extend_from_slice(&buffer[..n]);
+			let text = String::from_utf8_lossy(&request);
+			if let Some(head) = text.find("\r\n\r\n") {
+				let length = text[..head]
+					.lines()
+					.find_map(|line| {
+						line.to_ascii_lowercase()
+							.strip_prefix("content-length:")
+							.and_then(|v| v.trim().parse::<usize>().ok())
+					})
+					.unwrap_or(0);
+				if request.len() >= head + 4 + length {
+					break;
+				}
+			}
+		}
+		let raw = String::from_utf8_lossy(&request).into_owned();
+		assert!(raw.starts_with("POST /v1/messages HTTP/1.1"), "{raw}");
+		let lower = raw.to_ascii_lowercase();
+		assert!(lower.contains("x-api-key: claude-key"), "{raw}");
+		assert!(lower.contains("anthropic-version: 2023-06-01"), "{raw}");
+		assert!(raw.contains("\"stream\":true"), "{raw}");
+		let body = concat!(
+			"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-sonnet-4-5\",\"content\":[],\"stop_reason\":null,\"usage\":{\"input_tokens\":10,\"output_tokens\":1}}}\n\n",
+			"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+			"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hi\"}}\n\n",
+			"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" there\"}}\n\n",
+			"event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+			"event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":3}}\n\n",
+			"event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+		);
+		write!(
+			stream,
+			"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+			body.len(),
+			body
+		)
+		.unwrap();
+	});
+	let client = Client::builder()
+		.append_provider_config(
+			AdapterKind::Anthropic,
+			(
+				genai::resolver::Endpoint::from_owned(format!("http://{addr}/v1/")),
+				AuthData::from_single("claude-key"),
+			),
+		)
+		.build()
+		.unwrap();
+	let mut config = base_config();
+	config.kind = AdapterKind::Anthropic;
+	config.model = "claude-sonnet-4-5".into();
+	config.custom_endpoint = Some(crate::agent::CustomEndpoint {
+		base_url: format!("http://{addr}/v1"),
+		api_key: "claude-key".into(),
+		api: crate::core::custom_provider::CustomProviderApi::Claude,
+	});
+	let provider = GenaiProvider::with_client(config, client);
+	let cancel = Arc::new(AtomicBool::new(false));
+	let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+	let messages = vec![ProviderMessage::User {
+		content: "hi".into(),
+		attachments: Vec::new(),
+	}];
+	provider.stream_turn(&messages, cancel, tx.clone());
+	drop(tx);
+	let mut events = Vec::new();
+	while let Some(event) = rx.blocking_recv() {
+		events.push(event);
+	}
+	server.join().unwrap();
+	assert_eq!(events[0], ProviderEvent::TextDelta("Hi".into()));
+	assert_eq!(events[1], ProviderEvent::TextDelta(" there".into()));
+	assert_eq!(events[2], ProviderEvent::Done);
+}
+
+#[test]
+fn sends_gemini_custom_provider_requests_with_the_goog_api_key_header() {
+	let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+	let addr = listener.local_addr().unwrap();
+	let server = std::thread::spawn(move || {
+		let (mut stream, _) = listener.accept().unwrap();
+		let mut request = Vec::new();
+		let mut buffer = [0u8; 4096];
+		loop {
+			let n = stream.read(&mut buffer).unwrap();
+			if n == 0 {
+				break;
+			}
+			request.extend_from_slice(&buffer[..n]);
+			let text = String::from_utf8_lossy(&request);
+			if let Some(head) = text.find("\r\n\r\n") {
+				let length = text[..head]
+					.lines()
+					.find_map(|line| {
+						line.to_ascii_lowercase()
+							.strip_prefix("content-length:")
+							.and_then(|v| v.trim().parse::<usize>().ok())
+					})
+					.unwrap_or(0);
+				if request.len() >= head + 4 + length {
+					break;
+				}
+			}
+		}
+		let raw = String::from_utf8_lossy(&request).into_owned();
+		assert!(
+			raw.starts_with(
+				"POST /v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse HTTP/1.1"
+			),
+			"{raw}"
+		);
+		let lower = raw.to_ascii_lowercase();
+		assert!(lower.contains("x-goog-api-key: gemini-key"), "{raw}");
+		assert!(!lower.contains("authorization:"), "{raw}");
+		let body = concat!(
+			"data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"Hi\"}]}}]}\n\n",
+			"data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\" there\"}]},\"finishReason\":\"STOP\"}]}\n\n",
+		);
+		write!(
+			stream,
+			"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+			body.len(),
+			body
+		)
+		.unwrap();
+	});
+	let client = Client::builder()
+		.append_provider_config(
+			AdapterKind::Gemini,
+			(
+				genai::resolver::Endpoint::from_owned(format!("http://{addr}/v1beta/")),
+				AuthData::from_single("gemini-key"),
+			),
+		)
+		.build()
+		.unwrap();
+	let mut config = base_config();
+	config.kind = AdapterKind::Gemini;
+	config.model = "gemini-2.5-flash".into();
+	config.custom_endpoint = Some(crate::agent::CustomEndpoint {
+		base_url: format!("http://{addr}/v1beta"),
+		api_key: "gemini-key".into(),
+		api: crate::core::custom_provider::CustomProviderApi::Gemini,
+	});
+	let provider = GenaiProvider::with_client(config, client);
+	let cancel = Arc::new(AtomicBool::new(false));
+	let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+	let messages = vec![ProviderMessage::User {
+		content: "hi".into(),
+		attachments: Vec::new(),
+	}];
+	provider.stream_turn(&messages, cancel, tx.clone());
+	drop(tx);
+	let mut events = Vec::new();
+	while let Some(event) = rx.blocking_recv() {
+		events.push(event);
+	}
+	server.join().unwrap();
+	assert_eq!(events[0], ProviderEvent::TextDelta("Hi".into()));
+	assert_eq!(events[1], ProviderEvent::TextDelta(" there".into()));
+	assert_eq!(events[2], ProviderEvent::Done);
 }
 
 #[test]

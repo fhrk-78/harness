@@ -224,12 +224,16 @@ providers:
   no_models: No models available
   source_tabs_a11y: Provider type
 custom_providers:
+  api_claude: Claude API
+  api_gemini: Gemini API
   api_key_label: API key (optional)
   api_key_placeholder: "e.g. sk-... (leave blank if not required)"
+  api_label: API format
+  api_openai: OpenAI-compatible
   base_url_label: Base URL
   base_url_placeholder: "e.g. https://example.com/v1"
   card_api_key_placeholder: API key (not required for local providers)
-  description: Retrieve and store the model list, maximum context length, and pricing from an OpenAI-compatible /models endpoint. Added providers appear in the model selector, just like genai providers.
+  description: Retrieve and store the model list, maximum context length, and pricing from an OpenAI-compatible, Gemini API or Claude API /models endpoint. Added providers appear in the model selector, just like genai providers.
   duplicate_name: A custom provider with this name already exists.
   empty: No custom providers have been registered.
   model_count: "%{count} models"

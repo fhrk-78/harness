@@ -203,12 +203,14 @@ impl ApprovalPolicy {
 	}
 }
 
-/// A custom provider connection: an OpenAI-compatible base URL and optional
-/// Bearer token.
+/// A custom provider connection: a base URL, optional API key and the API
+/// shape it speaks (OpenAI-compatible or the native Gemini API).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CustomEndpoint {
 	pub base_url: String,
 	pub api_key: String,
+	/// Which API shape the provider speaks (`OpenAi` default).
+	pub api: crate::core::custom_provider::CustomProviderApi,
 }
 
 /// The resolved provider/model target for one-shot helper completions
@@ -268,9 +270,10 @@ pub struct ProviderConfig {
 	/// Which tools are offered (`All` for normal turns, `ReadOnly` for
 	/// sub-agents, `None` for plain chat).
 	pub tool_scope: ToolScope,
-	/// Custom OpenAI-compatible endpoint (`None` for built-in genai
-	/// providers; when set, `kind` is `AdapterKind::OpenAI` and requests use
-	/// this base URL and Bearer token).
+	/// Custom provider endpoint (`None` for built-in genai providers; when
+	/// set, requests use this base URL and API key with the adapter matching
+	/// `api` — `AdapterKind::OpenAI` for OpenAI-compatible providers,
+	/// `AdapterKind::Gemini` for the native Gemini API).
 	pub custom_endpoint: Option<CustomEndpoint>,
 }
 

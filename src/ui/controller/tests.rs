@@ -36,6 +36,7 @@ fn resolves_context_limit_only_for_enabled_custom_models_with_metadata() {
 		id: "custom-1".into(),
 		name: "Custom".into(),
 		base_url: "https://custom.test/v1".into(),
+		api: custom_provider::CustomProviderApi::OpenAi,
 		api_key: String::new(),
 		enabled: true,
 		models: vec![

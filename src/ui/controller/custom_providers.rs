@@ -25,10 +25,20 @@ impl Controller {
 		});
 	}
 
-	/// Updates the draft base URL of the add-custom-provider form.
+	/// Updates the draft base URL of the add-custom-provider form. The API
+	/// shape is no longer guessed from the URL; it follows the dropdown
+	/// (or a template).
 	pub(in crate::ui) fn set_custom_provider_url(&self, value: &str) {
 		batch(|| {
 			self.new_custom_provider_url.set(value.to_string());
+			self.custom_provider_error.set(None);
+		});
+	}
+
+	/// Updates the API shape chosen in the add form's dropdown.
+	pub(in crate::ui) fn set_custom_provider_api(&self, api: custom_provider::CustomProviderApi) {
+		batch(|| {
+			self.new_custom_provider_api.set(api);
 			self.custom_provider_error.set(None);
 		});
 	}
@@ -47,16 +57,24 @@ impl Controller {
 			self.new_custom_provider_name.set(String::new());
 			self.new_custom_provider_url.set(String::new());
 			self.new_custom_provider_key.set(String::new());
+			self.new_custom_provider_api
+				.set(custom_provider::CustomProviderApi::OpenAi);
 			self.custom_provider_error.set(None);
 		});
 	}
 
-	/// Fills the custom provider add form from a template (name and base
-	/// URL; the API key draft is left untouched).
-	pub(in crate::ui) fn apply_custom_provider_template(&self, name: &str, base_url: &str) {
+	/// Fills the custom provider add form from a template (name, base URL and
+	/// API shape; the API key draft is left untouched).
+	pub(in crate::ui) fn apply_custom_provider_template(
+		&self,
+		name: &str,
+		base_url: &str,
+		api: custom_provider::CustomProviderApi,
+	) {
 		batch(|| {
 			self.new_custom_provider_name.set(name.to_string());
 			self.new_custom_provider_url.set(base_url.to_string());
+			self.new_custom_provider_api.set(api);
 			self.custom_provider_error.set(None);
 		});
 	}
@@ -114,10 +132,12 @@ impl Controller {
 			.get_untracked()
 			.trim()
 			.to_string();
+		let api = self.new_custom_provider_api.get_untracked();
 		let provider = CustomProviderConfig {
 			id: id.clone(),
 			name,
 			base_url,
+			api,
 			api_key: api_key.clone(),
 			enabled: true,
 			models: Vec::new(),
@@ -132,6 +152,8 @@ impl Controller {
 			self.new_custom_provider_name.set(String::new());
 			self.new_custom_provider_url.set(String::new());
 			self.new_custom_provider_key.set(String::new());
+			self.new_custom_provider_api
+				.set(custom_provider::CustomProviderApi::OpenAi);
 			self.custom_provider_error.set(None);
 		});
 		self.save_settings();
@@ -322,6 +344,7 @@ impl Controller {
 		});
 		let base_url = provider.base_url;
 		let api_key = provider.api_key;
+		let api = provider.api;
 		let id_owned = id.to_string();
 		let generation = {
 			let mut seqs = self.custom_provider_fetch_seqs.borrow_mut();
@@ -331,7 +354,7 @@ impl Controller {
 		};
 		let (tx, rx) = tokio::sync::oneshot::channel();
 		std::thread::spawn(move || {
-			let result = custom_provider::fetch_models(&base_url, &api_key);
+			let result = custom_provider::fetch_models(api, &base_url, &api_key);
 			let _ = tx.send(result);
 		});
 		let ctrl = self.clone();

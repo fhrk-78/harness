@@ -249,6 +249,8 @@ test("fills custom provider templates grouped by category", async () => {
   expect(app.texts()).toContain("ローカル");
   for (const id of [
     "openai",
+    "gemini",
+    "claude",
     "deepseek",
     "xai",
     "groq",
@@ -263,6 +265,77 @@ test("fills custom provider templates grouped by category", async () => {
   ]) {
     expect(app.shows(`id:custom-provider-template-${id}`)).toBe(true);
   }
+
+  // The API-shape dropdown defaults to OpenAI-compatible and offers the
+  // Gemini and Claude APIs; a template sets it, and it can be changed back.
+  await app.waitFor("id:custom-provider-api-select");
+  expect(app.shows("id:custom-provider-api-trigger")).toBe(true);
+  expect(app.texts()).toContain("OpenAI 互換");
+  await app.press("id:custom-provider-api-trigger");
+  await app.waitFor("role:option[Gemini API]");
+  expect(app.shows("role:option[Claude API]")).toBe(true);
+  await app.press("role:option[Gemini API]");
+  await app.waitUntil(() => app.texts().some((t) => t === "Gemini API"));
+
+  // The Gemini template fills the native Gemini API base URL and selects
+  // the Gemini API; adding it creates a provider card labelled as Gemini API.
+  await app.press("id:custom-provider-template-gemini");
+  expect(app.value("id:custom-provider-name-input")).toBe("Gemini");
+  expect(app.value("id:custom-provider-url-input")).toBe(
+    "https://generativelanguage.googleapis.com/v1beta",
+  );
+  await app.type("id:custom-provider-key-input", "gem-key");
+  await app.press("id:add-custom-provider");
+  await app.waitFor("id:custom-provider-0");
+  expect(
+    app.texts().some((t) => t.includes("Gemini API / https://generativelanguage.googleapis.com/v1beta")),
+  ).toBe(true);
+  await app.press("id:remove-custom-provider-0");
+  await app.waitUntil(() => !app.shows("id:custom-provider-0"));
+  await app.clear("id:custom-provider-key-input");
+
+  // The Claude template fills the Anthropic API base URL and selects the
+  // Claude API; adding it creates a provider card labelled as Claude API.
+  await app.press("id:custom-provider-template-claude");
+  expect(app.value("id:custom-provider-name-input")).toBe("Claude");
+  expect(app.value("id:custom-provider-url-input")).toBe("https://api.anthropic.com/v1");
+  expect(app.texts()).toContain("Claude API");
+  await app.type("id:custom-provider-key-input", "sk-ant");
+  await app.press("id:add-custom-provider");
+  await app.waitFor("id:custom-provider-0");
+  expect(app.texts().some((t) => t.includes("Claude API / https://api.anthropic.com/v1"))).toBe(true);
+  await app.press("id:remove-custom-provider-0");
+  await app.waitUntil(() => !app.shows("id:custom-provider-0"));
+  await app.clear("id:custom-provider-key-input");
+
+  // After adding, the dropdown returns to the OpenAI-compatible default, and
+  // the API shape follows the dropdown rather than the URL host.
+  await app.waitFor("id:custom-provider-api-trigger");
+  expect(app.texts()).toContain("OpenAI 互換");
+  await app.type("id:custom-provider-name-input", "Manual Gemini");
+  await app.type("id:custom-provider-url-input", "https://generativelanguage.googleapis.com/v1beta");
+  await app.press("id:custom-provider-api-trigger");
+  await app.waitFor("role:option[Gemini API]");
+  await app.press("role:option[Gemini API]");
+  await app.press("id:add-custom-provider");
+  await app.waitFor("id:custom-provider-0");
+  expect(
+    app.texts().some((t) => t.includes("Gemini API / https://generativelanguage.googleapis.com/v1beta")),
+  ).toBe(true);
+  await app.press("id:remove-custom-provider-0");
+  await app.waitUntil(() => !app.shows("id:custom-provider-0"));
+  // The Gemini URL typed by hand with the default dropdown stays OpenAI-compatible.
+  await app.type("id:custom-provider-name-input", "Manual URL");
+  await app.type("id:custom-provider-url-input", "https://generativelanguage.googleapis.com/v1beta");
+  await app.press("id:add-custom-provider");
+  await app.waitFor("id:custom-provider-0");
+  expect(
+    app.texts().some((t) => t.includes("OpenAI 互換 / https://generativelanguage.googleapis.com/v1beta")),
+  ).toBe(true);
+  await app.press("id:remove-custom-provider-0");
+  await app.waitUntil(() => !app.shows("id:custom-provider-0"));
+  await app.press("id:clear-custom-provider-draft");
+  await app.waitUntil(() => app.value("id:custom-provider-name-input") === "");
 
   // Pressing a template fills the name and base URL in the add form.
   await app.press("id:custom-provider-template-deepseek");

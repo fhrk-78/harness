@@ -182,6 +182,9 @@ pub(crate) struct Controller {
 	pub(super) new_custom_provider_name: Signal<String>,
 	pub(super) new_custom_provider_url: Signal<String>,
 	pub(super) new_custom_provider_key: Signal<String>,
+	/// API shape chosen in the add form's dropdown (OpenAI-compatible by
+	/// default; a template also sets it).
+	pub(super) new_custom_provider_api: Signal<custom_provider::CustomProviderApi>,
 	pub(super) custom_provider_error: Signal<Option<String>>,
 	/// The inner tab selected in the provider settings tab.
 	pub(super) provider_tab: Signal<ProviderTab>,
@@ -461,6 +464,7 @@ impl Controller {
 			new_custom_provider_name: signal(String::new()),
 			new_custom_provider_url: signal(String::new()),
 			new_custom_provider_key: signal(String::new()),
+			new_custom_provider_api: signal(custom_provider::CustomProviderApi::OpenAi),
 			custom_provider_error: signal(None),
 			provider_tab: signal(ProviderTab::Genai),
 			provider_search: signal(String::new()),
